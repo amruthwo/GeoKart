@@ -55,49 +55,53 @@ def globe(r):
     return out
 
 
-face = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-colors = {"GEO": [(255, 250, 150), (255, 205, 40), (255, 130, 10)], "KART": [(255, 150, 90), (255, 60, 70), (215, 10, 95)]}
-x = 80 * K
-for i, letter in enumerate("GEOKART"):
-    ramp = colors["GEO" if i < 3 else "KART"]
-    # Letters grow from both ends toward the middle and rise along a gentle arc.
-    middle = 1 - abs(i - 3) / 3
-    grow = 1.0 + 0.10 * (1 - middle)
-    y = H * 0.5 - 22 * K * middle
-    if letter == "O":
-        tile = globe(124 * K)
-        face.alpha_composite(tile, (int(x - 32 * K), int(y - tile.height / 2)))
-        x += 240 * K
-        continue
-    left, top, right, bottom = FONT.getbbox(letter)
-    w, h = right - left, bottom - top
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).text((-left, -top), letter, font=FONT, fill=255)
-    mask = mask.resize((int(w * 1.06), int(h * grow)), Image.LANCZOS)
-    tile = gradient(mask.size, ramp)
-    tile.putalpha(mask)
-    tile = tile.rotate((3 - i) * 1.6, expand=True, resample=Image.BICUBIC)
-    face.alpha_composite(tile, (int(x), int(y - tile.height / 2)))
-    # Slanted letters need tightening where a gap opens up.
-    x += mask.width + {"K": -34, "A": 0, "R": -14}.get(letter, 7) * K
-
-
 def spread(mask, r):
     """Grows a mask by r pixels with round corners."""
     return mask.filter(ImageFilter.GaussianBlur(r * 0.6)).point(lambda v: min(255, max(0, (v - 18) * 12)))
 
 
-shape = face.getchannel("A")
-white = spread(shape, 9 * K)
-ink = spread(white, 15 * K)
-block = Image.new("L", (W, H), 0)
-for k in range(0, 26 * K, 2):
-    block.paste(255, (int(-k * 0.35), k), ink)
-logo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-logo.paste(INK, (0, 0), block)
-logo.paste((255, 255, 255, 255), (0, 0), white)
-gap = spread(shape, 2 * K)
-logo.paste(INK, (0, 0), gap)
-logo.alpha_composite(face)
-logo = logo.crop(logo.getbbox())
-logo.resize((1200, round(logo.height * 1200 / logo.width)), Image.LANCZOS).save(sys.argv[1])
+def main():
+    face = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    colors = {"GEO": [(255, 250, 150), (255, 205, 40), (255, 130, 10)], "KART": [(255, 150, 90), (255, 60, 70), (215, 10, 95)]}
+    x = 80 * K
+    for i, letter in enumerate("GEOKART"):
+        ramp = colors["GEO" if i < 3 else "KART"]
+        # Letters grow from both ends toward the middle and rise along a gentle arc.
+        middle = 1 - abs(i - 3) / 3
+        grow = 1.0 + 0.10 * (1 - middle)
+        y = H * 0.5 - 22 * K * middle
+        if letter == "O":
+            tile = globe(124 * K)
+            face.alpha_composite(tile, (int(x - 32 * K), int(y - tile.height / 2)))
+            x += 240 * K
+            continue
+        left, top, right, bottom = FONT.getbbox(letter)
+        w, h = right - left, bottom - top
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).text((-left, -top), letter, font=FONT, fill=255)
+        mask = mask.resize((int(w * 1.06), int(h * grow)), Image.LANCZOS)
+        tile = gradient(mask.size, ramp)
+        tile.putalpha(mask)
+        tile = tile.rotate((3 - i) * 1.6, expand=True, resample=Image.BICUBIC)
+        face.alpha_composite(tile, (int(x), int(y - tile.height / 2)))
+        # Slanted letters need tightening where a gap opens up.
+        x += mask.width + {"K": -34, "A": 0, "R": -14}.get(letter, 7) * K
+
+    shape = face.getchannel("A")
+    white = spread(shape, 9 * K)
+    ink = spread(white, 15 * K)
+    block = Image.new("L", (W, H), 0)
+    for k in range(0, 26 * K, 2):
+        block.paste(255, (int(-k * 0.35), k), ink)
+    logo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    logo.paste(INK, (0, 0), block)
+    logo.paste((255, 255, 255, 255), (0, 0), white)
+    gap = spread(shape, 2 * K)
+    logo.paste(INK, (0, 0), gap)
+    logo.alpha_composite(face)
+    logo = logo.crop(logo.getbbox())
+    logo.resize((1200, round(logo.height * 1200 / logo.width)), Image.LANCZOS).save(sys.argv[1])
+
+
+if __name__ == "__main__":
+    main()

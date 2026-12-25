@@ -37,6 +37,8 @@ func _press(words: String) -> void:
 func _loaded(old: Node) -> void:
 	while current_scene == null or current_scene == old or not current_scene.is_node_ready():
 		await process_frame
+	while Curtain.up:
+		await process_frame
 
 
 ## Ends the race with the player in this place.

@@ -25,6 +25,8 @@ func _run() -> void:
 	folder = OS.get_cmdline_user_args()[0]
 	while current_scene == null or not current_scene.is_node_ready():
 		await process_frame
+	while Curtain.up:
+		await process_frame
 	var m := current_scene
 	m.solo = false
 	m.car = 0

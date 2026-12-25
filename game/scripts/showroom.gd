@@ -15,6 +15,7 @@ var _tilt := 0.24
 var _reach := 8.3
 var _spin := 0.35           ## turns by itself until touched
 var _touches := {}
+var _ink := MeshInstance3D.new()
 
 
 func _ready() -> void:
@@ -22,7 +23,9 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 	stretch = true
 	_view.own_world_3d = true
-	_view.msaa_3d = Viewport.MSAA_4X
+	# Reading the picture back for the ink look can come out blank on phones when edges are also smoothed.
+	_view.msaa_3d = Viewport.MSAA_DISABLED
+	_view.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	add_child(_view)
 	var air := WorldEnvironment.new()
 	air.environment = Environment.new()
@@ -56,15 +59,20 @@ func _ready() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2, 2)
 	quad.flip_faces = true
-	var ink := MeshInstance3D.new()
-	ink.mesh = quad
+	_ink.mesh = quad
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scripts/style.gdshader")
 	m.render_priority = -128
-	ink.material_override = m
-	ink.extra_cull_margin = 16384
-	ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_eye.add_child(ink)
+	_ink.material_override = m
+	_ink.extra_cull_margin = 16384
+	_ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_eye.add_child(_ink)
+
+
+## The same look as the race. Without ink, nothing is read back, so edges can be smoothed.
+func set_inked(on: bool) -> void:
+	_ink.visible = on
+	_view.msaa_3d = Viewport.MSAA_DISABLED if on else Viewport.MSAA_2X
 
 
 func _view_floor() -> Node3D:

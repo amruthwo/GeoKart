@@ -69,11 +69,22 @@ func _race(id: String, laps: int) -> void:
 	var drivers: Array[CpuDriver] = []
 	for i in 8:
 		drivers.append(CpuDriver.new(race, 1, 50 + i))
+	var tight := INF
+	var steep := 0.0
+	for i in range(2, track.size() - 2):
+		var a := Track._flat(track.centers[i] - track.centers[i - 1])
+		var b := Track._flat(track.centers[i + 1] - track.centers[i])
+		tight = minf(tight, a.length() / maxf(a.angle_to(b), 0.0001))
+		steep = maxf(steep, absf(track.centers[i + 1].y - track.centers[i].y) / b.length())
+	var highest := 0.0
 	while race.time < 420.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
 		var inputs: Array[KartInput] = []
 		for i in 8:
 			inputs.append(drivers[i].drive(race.karts[i], track))
 		race.step(inputs, 1.0 / 60.0)
+		for k in race.karts:
+			highest = maxf(highest, k.pos.y - k.hit.height)
 	var times := race.karts.map(func(k: KartSim) -> float: return k.finish_time)
 	var ok: bool = times.min() > 25.0 and times.max() < 400.0
 	check(ok, "%s: won in %.0f s, last home in %.0f s, average %.0f mph" % [id, times.min(), times.max(), track.lap_length * laps / maxf(times.min(), 1.0) * 2.237])
+	check(highest < 7.0 and tight > track.half_width + track.verge and steep < 0.35, "%s: nobody is launched (%.1f m), tightest corner %.0f m, steepest %.0f%%" % [id, highest, tight, steep * 100.0])

@@ -12,6 +12,8 @@ func _initialize() -> void:
 func _run() -> void:
 	while current_scene == null or not current_scene.is_node_ready():
 		await process_frame
+	while Curtain.up:
+		await process_frame
 	var m := current_scene
 	m.solo = false
 	m._menu.go_pressed.emit()

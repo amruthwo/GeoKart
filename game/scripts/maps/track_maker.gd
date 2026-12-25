@@ -9,7 +9,9 @@ const VERGE := 2.5
 const SHOULDER := WIDTH / 2.0 + VERGE
 const STEP := 3.0
 const TIGHTEST := 21.0
-const STEEPEST := 0.32
+const HAIRPIN := 16.0        ## the tightest corner allowed where the road doubles back. The inside edge needs room too
+const STEEPEST := 0.2
+const CLIMB := 0.11          ## the steepest average slope. Mountains above that are scaled down, road and land together
 const RUN_UP := 50.0        ## road before the start line and after the finish on A to B tracks
 const RUN_OUT := 80.0
 const LIFT := 8.5           ## how far a flyover clears the road below
@@ -18,7 +20,7 @@ const SIGHT := 420.0        ## how close famous buildings must be to show up
 const SHORTEST := 450.0
 const LONGEST := 9000.0         ## one lap
 const LONGEST_OPEN := 20000.0   ## A to B
-const VERSION := 3          ## tracks made by older versions are rebuilt when opened
+const VERSION := 4          ## tracks made by older versions are rebuilt when opened
 const DECK := 6.5           ## height of each bridge level
 const RAMP := 0.11          ## how steeply roads climb to bridges and dip into tunnels
 const NEARBY := 170.0       ## how far out streets are drawn
@@ -138,6 +140,32 @@ func _radius(i: int) -> float:
 func _smooth_out() -> String:
 	if _path.size() < 12:
 		return "THAT'S TOO SHORT TO RACE"
+	var raw := _path.duplicate()
+	var raw_kinds := _kinds.duplicate()
+	var said := _round_off()
+	if _path.size() >= raw.size() * 0.86:
+		return said
+	# Rounding off flattened a road full of hairpins. Try again, swelling them open instead.
+	var plain := _path
+	var plain_kinds := _kinds
+	_path = raw
+	_kinds = raw_kinds
+	for k in 6:
+		_path[0] = raw[0]
+		var old := _path.duplicate()
+		for i in _path.size():
+			if _loop or (i > 0 and i < _path.size() - 1):
+				_path[i] = old[i].lerp((old[_at(i - 1)] + old[_at(i + 1)]) / 2.0, 0.6)
+	_even_out()
+	if _open_hairpins(120) == "" and _path.size() > plain.size() * 1.1:
+		return ""
+	_path = plain
+	_kinds = plain_kinds
+	_push_apart()
+	return said
+
+
+func _round_off() -> String:
 	for pass_count in 26:
 		for k in 24:
 			var busy := {}
@@ -163,8 +191,57 @@ func _smooth_out() -> String:
 		var worst := _push_apart()
 		progress = 0.1 + 0.3 * pass_count / 26.0
 		if worst < 0.5:
-			return ""
+			return _open_hairpins()
 	return "THE ROAD RUNS TOO CLOSE TO ITSELF. TRY MOVING A STOP"
+
+
+## Pushing stretches apart can pinch the hairpins between them. This swells each pinched corner outward,
+## the way real switchbacks are built, while keeping the points evenly spaced and the legs apart.
+func _open_hairpins(tries := 40) -> String:
+	for round_count in tries:
+		var n := _path.size()
+		var busy := {}
+		for i in n:
+			if (_loop or (i > 0 and i < n - 1)) and _radius(i) < HAIRPIN * (0.94 if round_count < 25 else 0.85):
+				for j in range(-24, 25):
+					busy[_at(i + j)] = true
+		if busy.is_empty() and _push_apart() < 0.8:
+			return ""
+		var list := PackedInt32Array(busy.keys())
+		list.sort()
+		for again in 30:
+			for i in list:
+				# Points this far apart along the road can't be closer than on a circle of the smallest size.
+				for reach: int in [1, 2, 4, 7]:
+					var a := _at(i - reach)
+					var b := _at(i + reach)
+					if b - a != reach * 2 and not _loop:
+						continue
+					_hold(a, b, 2.0 * HAIRPIN * sin(reach * STEP / HAIRPIN), INF)
+				if _at(i + 1) != i:
+					_hold(i, _at(i + 1), STEP * 0.9, STEP * 1.3)
+				# Spread sharp kinks along the corner.
+				if (_loop or (i > 0 and i < n - 1)) and _radius(i) < HAIRPIN:
+					_path[i] = _path[i].lerp((_path[_at(i - 1)] + _path[_at(i + 1)]) / 2.0, 0.4)
+			if again % 10 == 9:
+				_push_apart()
+		_even_out()
+	return "THE CORNERS HERE ARE TOO TIGHT FOR KARTS. TRY MOVING A STOP"
+
+
+## Moves two points of the road so their distance is within range.
+func _hold(a: int, b: int, least: float, most: float) -> void:
+	var between := _path[b] - _path[a]
+	var gap := between.length()
+	var want := clampf(gap, least, most)
+	if absf(gap - want) < 0.001 or gap < 0.001:
+		return
+	var move := between / gap * (want - gap) * 0.5
+	var last := _path.size() - 1
+	if _loop or (a > 0 and a < last):
+		_path[a] -= move
+	if _loop or (b > 0 and b < last):
+		_path[b] += move
 
 
 ## Finds crossings, and nudges apart stretches that would overlap. Returns the worst overlap left in meters.
@@ -246,8 +323,11 @@ func _texel(x: int, y: int) -> float:
 	return maxf((c.r8 * 256.0 + c.g8 + c.b8 / 256.0) - 32768.0, -2.0)
 
 
+var _squash := 1.0
+
+
 func _height(at: Vector2) -> float:
-	return (_elevation(at) - _base) * SCALE
+	return (_elevation(at) - _base) * SCALE * _squash
 
 
 func _blur(values: PackedFloat32Array, times: int) -> PackedFloat32Array:
@@ -271,6 +351,12 @@ func _raise() -> void:
 	for i in n:
 		land[i] = (land[i] - _base) * SCALE
 	land = _blur(land, 14)
+	var up_and_down := 0.0
+	for i in n - 1:
+		up_and_down += absf(land[i + 1] - land[i])
+	_squash = clampf(CLIMB * n * STEP / maxf(up_and_down, 0.01), 0.35, 1.0)
+	for i in n:
+		land[i] *= _squash
 	_tall = land.duplicate()
 	_find_spans()
 	for span in _spans:
@@ -489,7 +575,7 @@ func _dress(title: String, look: String) -> Dictionary:
 			cover_out.append(3)
 			continue
 		var land := _elevation(at)
-		var h := (land - _base) * SCALE - 0.5
+		var h := (land - _base) * SCALE * _squash - 0.5
 		if cover[id] == 2:
 			hit_water += 1
 			if land < 1.6:
@@ -563,7 +649,7 @@ func _dress(title: String, look: String) -> Dictionary:
 		"ground": {"x": snappedf(low.x, 0.1), "z": snappedf(low.y, 0.1), "cell": snappedf(cell, 0.0001), "cols": cols, "h": ground, "g": cover_out, "u": Marshalls.raw_to_base64(_zones), "tint": Marshalls.raw_to_base64(tints)},
 	}
 	if sea_near:
-		city["sea"] = snappedf((0.4 - _base) * SCALE - 0.6, 0.1)
+		city["sea"] = snappedf((0.4 - _base) * SCALE * _squash - 0.6, 0.1)
 	progress = 1.0
 	return {
 		"version": VERSION, "name": title, "open": not _loop, "width": WIDTH, "verge": VERGE, "points": points, "boost_pads": _pads(),
@@ -1419,6 +1505,6 @@ func _skyline() -> Array:
 			var f := (g - g.floor()) * 256.0
 			var c := image.get_pixel(clampi(int(f.x), 0, 255), clampi(int(f.y), 0, 255))
 			if c.r8 >= 80:
-				best = maxf(best, (c.r8 * 256.0 + c.g8 - 32768.0 - _base) / far)
+				best = maxf(best, (c.r8 * 256.0 + c.g8 - 32768.0 - _base) * _squash / far)
 		out.append(snappedf(best, 0.001))
 	return out

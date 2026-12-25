@@ -22,6 +22,8 @@ func _snap() -> void:
 func _run() -> void:
 	while current_scene == null or not current_scene.is_node_ready():
 		await process_frame
+	while Curtain.up:
+		await process_frame
 	var m := current_scene
 	Shop.path = "user://shot_records.cfg"
 	Shop.bank = 5000

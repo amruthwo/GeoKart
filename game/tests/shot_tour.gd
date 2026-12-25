@@ -18,6 +18,8 @@ func _run() -> void:
 	var began := Time.get_ticks_msec()
 	while current_scene == null or not current_scene.is_node_ready():
 		await process_frame
+	while Curtain.up:
+		await process_frame
 	print("loaded in ", Time.get_ticks_msec() - began, " ms")
 	var main := current_scene
 	main.bot = AutoDriver.new()

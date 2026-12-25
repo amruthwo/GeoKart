@@ -191,6 +191,7 @@ Four races each, listed in `game/scripts/cups.gd`.
 - **Trophies:** gold, silver and bronze, kept separately for each difficulty, with 300, 150 or 75 coins (doubled on Normal, tripled on Hard).
 - **Progress** is saved after every race, for one cup at a time. Any track can also be raced alone.
 - **Building them:** 36 of the 40 come from the same map maker players use. Their stops are in `game/tests/data/places.json`, and `tests/build_cups.gd` builds them. `tests/test_cups.gd` races eight CPU cars on every one.
+- **Hairpins:** corners are at least 12.5 m in radius. Roads that double back swell open into proper switchbacks. The steepest slope is 20%, and mountains that average more than 11% are scaled down.
 - **Still to do:** lap records in cups, landmarks and jokes for each place, and reverse or night versions.
 
 ## Phases

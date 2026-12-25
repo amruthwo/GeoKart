@@ -15,6 +15,8 @@ func _run() -> void:
 	var folder: String = OS.get_cmdline_user_args()[0]
 	while current_scene == null or not current_scene.is_node_ready():
 		await process_frame
+	while Curtain.up:
+		await process_frame
 	var main := current_scene
 	main.bot = AutoDriver.new()
 	main.set_view(0)

@@ -363,7 +363,10 @@ func _update_height(dt: float) -> void:
 	var gap := pos.y - hit.height
 	if gap <= 0.0:
 		# Follow the road's rise and fall, so a sharp crest throws the kart into the air.
-		vertical = (hit.height - _ground) / dt
+		# Never faster than the slope itself, though: a jump in height, such as cutting the inside of a
+		# hairpin, must not fire the kart into the sky.
+		var along := speed * hit.forward.dot(Vector3(-sin(travel), 0, -cos(travel)))
+		vertical = minf((hit.height - _ground) / dt, maxf(hit.slope * along, 0.0) + 1.5)
 		pos.y = hit.height
 		grounded = true
 		_hopping = false

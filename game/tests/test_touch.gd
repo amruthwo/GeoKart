@@ -73,6 +73,8 @@ func pad_stick(y: float) -> void:
 func _run() -> void:
 	while current_scene == null or not current_scene.is_node_ready():
 		await process_frame
+	while Curtain.up:
+		await process_frame
 	var m := current_scene
 	m.solo = false
 	check(m.level == 0 or FileAccess.file_exists("user://settings.cfg"), "a fresh install starts on EASY")

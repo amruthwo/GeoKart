@@ -77,6 +77,8 @@ func _run() -> void:
 		await process_frame
 		while current_scene == null or not current_scene.is_node_ready():
 			await process_frame
+		while Curtain.up:
+			await process_frame
 		var m := current_scene
 		for layer in m.find_children("*", "CanvasLayer", true, false):
 			layer.visible = false

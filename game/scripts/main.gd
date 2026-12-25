@@ -46,6 +46,7 @@ var _drivers: Array[CpuDriver] = []
 var _menu := Menu.new()
 var _maker_screen: MapMaker
 var _alerts := Alerts.new()
+var _card := TitleCard.new()
 var _night := false
 var _smooth := false   ## up to 120 frames a second instead of 60
 var _music: Music
@@ -66,6 +67,7 @@ var _host: HostSync
 var _guest: GuestSync
 var _heard: Array[Array] = []   ## events for guests, or from the host
 var _finish_wait := 0.0
+var _leaving := false    ## another track is about to load
 var _name := ""
 var _map := MiniMap.new()
 var _showroom := Showroom.new()
@@ -94,6 +96,8 @@ static func _static_init() -> void:
 
 
 func _ready() -> void:
+	if not Curtain.up:
+		Curtain.raise(get_tree())
 	var saved := ConfigFile.new()
 	saved.load(SETTINGS)
 	if track_index < 0:
@@ -213,6 +217,7 @@ func _ready() -> void:
 		best = config.get_value("best_lap", _record_key(), 0.0)
 	Shop.restore()
 	_connect_net()
+	Curtain.built()
 	if _net.racing:
 		_join_grid()
 		return
@@ -277,6 +282,8 @@ func _set_phase(value: Phase) -> void:
 	_set_quality()
 	_coin_icon.visible = racing
 	_alerts.visible = racing
+	if not racing:
+		_card.visible = false
 	_fill_menu()
 	match phase:
 		Phase.PAUSED: _menu.open(Menu.Page.PAUSE)
@@ -416,6 +423,8 @@ func _set_up(cars: Array[int], looks: Array[Dictionary]) -> void:
 	for i in cars.size():
 		_map.rival_colors.append(Shop.PAINTS[looks[i].get("paint", 0)].get("color", Garage.CARS[cars[i]]["color"]))
 	countdown = 0.0 if phase == Phase.TITLE else 3.0
+	if phase != Phase.TITLE:
+		_announce()
 	_done_time = 0.0
 	_paid = false
 	_menu.prize = 0
@@ -447,7 +456,7 @@ func _build_karts(cars: Array[int], looks: Array[Dictionary]) -> void:
 
 
 func _physics_process(dt: float) -> void:
-	if _waiting:
+	if _waiting or Curtain.up:
 		return
 	if countdown > 0.0:
 		if phase != Phase.PAUSED or _online:
@@ -480,7 +489,7 @@ func _show_step(dt: float) -> void:
 	for e in race.events:
 		if e[0] == "bump" and (e[1] == race.me or e[2] == race.me):
 			_jolt = maxf(_jolt, clampf(e[3] / 16.0, 0.0, 1.0))
-			if e[3] > 5.0 and not bot and controls.mode != Controls.Mode.PAD:
+			if e[3] > 5.0 and phase == Phase.RACING and not bot and controls.mode != Controls.Mode.PAD:
 				Input.vibrate_handheld(int(clampf(e[3] * 5.0, 25.0, 90.0)))
 		elif e[0] == "hit" and e[1] == race.me:
 			_jolt = 1.0
@@ -531,7 +540,18 @@ func _music_pace() -> int:
 	return Music.pace(kart.progress / (track.lap_length * whole), kart.rank, solo)
 
 
+## Names the place at the start of a race.
+func _announce() -> void:
+	var about := "TIME TRIAL" if solo else "A TO B, %s" % Units.far(track.lap_length) if track.open else "%d %s, %s EACH" % [race.laps, "LAP" if race.laps == 1 else "LAPS", Units.far(track.lap_length)]
+	if Cups.playing:
+		about = "%s CUP, RACE %d OF 4" % [Cups.LIST[Cups.run["cup"]]["name"], int(Cups.run["race"]) + 1]
+	var known := TRACKS.find(_here)
+	_card.announce(TRACK_NAMES[known] if known >= 0 else track.name.to_upper(), Cups.where(_here), about)
+
+
 func _process(dt: float) -> void:
+	if phase == Phase.RACING and not _waiting and not Curtain.up:
+		_card.pass_time(dt)
 	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
 	var boosting := kart.boost_time > 0
 	var fov := BASE_FOV + 8.0 * pace + (24.0 if boosting else 0.0)
@@ -563,7 +583,30 @@ func _process(dt: float) -> void:
 	else:
 		_camera.h_offset = 0.0
 		_camera.v_offset = 0.0
+	if Curtain.up:
+		# Look all around behind the curtain, so nothing has to be prepared once the race is on.
+		_camera.rotate_y(Engine.get_frames_drawn() % 6 * PI / 3.0)
 	_update_hud()
+
+
+## Loads whichever track is chosen now, behind a picture of it.
+func _load_track() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	var id := TRACKS[track_index] if custom_id == "" else ""
+	if _net.racing:
+		id = _net.race["track"]
+	var known := TRACKS.find(id)
+	if known >= 0:
+		Curtain.raise(get_tree(), TRACK_NAMES[known], Cups.where(id), Cups.picture(id) if Cups.where(id) != "" else null)
+	else:
+		var mine := TrackShelf.all().filter(func(t: Dictionary) -> bool: return t["id"] == custom_id)
+		Curtain.raise(get_tree(), "CUSTOM MAP" if _net.racing or mine.is_empty() else String(mine[0]["name"]).to_upper())
+	# Building a track holds everything up, so let the curtain reach the screen first.
+	for i in 3:
+		await get_tree().process_frame
+	get_tree().reload_current_scene()
 
 
 ## A single race on one of the built-in tracks.
@@ -573,7 +616,7 @@ func pick_built_in(id: String) -> void:
 	track_index = TRACKS.find(id)
 	_save_setting("track", track_index)
 	open_page = Menu.Page.SETUP
-	get_tree().reload_current_scene()
+	_load_track()
 
 
 ## Goes to a cup's next race, or its first.
@@ -606,7 +649,7 @@ func pick_track(id: String, go := false) -> void:
 	custom_id = id
 	open_page = Menu.Page.SETUP
 	start_now = go
-	get_tree().reload_current_scene()
+	_load_track()
 
 
 func _open_maker(redo := "") -> void:
@@ -640,6 +683,7 @@ func set_view(value: View) -> void:
 func set_style(value: int) -> void:
 	style = value
 	_style_quad.visible = style > 0
+	_showroom.set_inked(style > 0)
 	var m: ShaderMaterial = _style_quad.material_override
 	m.set_shader_parameter("bands", 4.0 if style == 2 else 6.0)
 	m.set_shader_parameter("saturation", 1.5 if style == 2 else 1.25)
@@ -757,6 +801,7 @@ func _build_hud() -> void:
 	add_child(layer)
 	_alerts.camera = _camera
 	layer.add_child(_alerts)
+	layer.add_child(_card)
 	layer.add_child(controls)
 	_showroom.visible = false
 	layer.add_child(_showroom)
@@ -960,7 +1005,7 @@ func _on_net_started() -> void:
 	if _net.race["track"] == _here:
 		_join_grid()
 	else:
-		get_tree().reload_current_scene()
+		_load_track()
 
 
 ## The world is ready: line up and wait for the others.
@@ -971,7 +1016,15 @@ func _join_grid() -> void:
 	phase = Phase.RACING
 	restart()
 	_set_phase(Phase.RACING)
-	_net.loaded.call_deferred()
+	_report_loaded()
+
+
+func _report_loaded() -> void:
+	await get_tree().process_frame
+	while is_inside_tree() and Curtain.up:
+		await get_tree().process_frame
+	if is_inside_tree() and _online:
+		_net.loaded()
 
 
 func _restart_online() -> void:
@@ -1038,7 +1091,7 @@ func _on_net_ended(why: String) -> void:
 	if _borrowed:
 		# Back to the player's own track behind the menus.
 		open_page = Menu.Page.MULTI
-		get_tree().reload_current_scene()
+		_load_track()
 		return
 	if was_racing:
 		phase = Phase.TITLE
