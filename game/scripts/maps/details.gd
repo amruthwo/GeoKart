@@ -88,6 +88,10 @@ func _block() -> void:
 	for p: Array in city.get("props", []):
 		_fill(Vector2(p[1], p[3]), maxf(p[5], 1.0) if p[0] != "bunting" else 0.0)
 	for s: Dictionary in city.get("signs", []):
+		if s.get("style", "") == "gantry":
+			for way: float in [-1.0, 1.0]:
+				_fill(_beside(s["at"] * _track.length, way, 0.7), 1.0)
+			continue
 		_fill(_beside(s["at"] * _track.length, s["side"], 1.2 + s["wide"] * 0.45), s["wide"] / 2.0)
 
 

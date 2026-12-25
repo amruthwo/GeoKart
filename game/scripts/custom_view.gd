@@ -798,19 +798,20 @@ func _build_props() -> void:
 func _colored(mesh: Mesh, spots: Array[Transform3D], colors: PackedColorArray, material: Material) -> void:
 	if spots.is_empty():
 		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = spots.size()
-	for i in spots.size():
-		mm.set_instance_transform(i, spots[i])
-		mm.set_instance_color(i, colors[i])
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = mm
-	node.material_override = material
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(node)
+	for ids: PackedInt32Array in _patches(spots):
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh
+		mm.instance_count = ids.size()
+		for k in ids.size():
+			mm.set_instance_transform(k, spots[ids[k]])
+			mm.set_instance_color(k, colors[ids[k]])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.material_override = material
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
 
 
 func _build_crowd(groups: Array[Transform3D]) -> void:

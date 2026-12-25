@@ -115,9 +115,9 @@ func _test_race(name: String, delay: float, jitter: float, loss: float, limit: f
 		wire.rng.seed = 3
 	var drivers: Array[CpuDriver] = []
 	for i in 8:
-		drivers.append(CpuDriver.new(real, 1, i))
+		drivers.append(CpuDriver.new(real, 2, i))
 	# The guest is a CPU racer too, driving by what its own copy of the race shows.
-	var hands := CpuDriver.new(copy, 1, 99)
+	var hands := CpuDriver.new(copy, 2, 99)
 	var ahead := 0
 	var frames := 0
 	var missed := 0
@@ -280,14 +280,50 @@ func _test_lobby() -> void:
 	check(await wait_for(func() -> bool: return heard[nets[1]] == "go" and heard[nets[2]] == "go" and heard[host] == "go"), "then everyone goes")
 	var got := []
 	host.race_message.connect(func(seat: int, bytes: PackedByteArray) -> void: got.append([seat, bytes]))
-	nets[2].send_race(0, PackedByteArray([5, 6, 7]))
-	check(await wait_for(func() -> bool: return got == [[2, PackedByteArray([5, 6, 7])]]), "driving reaches the host with the right seat")
+	# Sent again and again like in a race, because this kind of message may get lost.
+	var send := func() -> bool:
+		nets[2].send_race(0, PackedByteArray([5, 6, 7]))
+		return not got.is_empty()
+	check(await wait_for(send) and got.all(func(g: Array) -> bool: return g == [2, PackedByteArray([5, 6, 7])]), "driving reaches the host with the right seat")
 	var gone := []
 	host.left.connect(func(seat: int) -> void: gone.append(seat))
 	nets[1].leave()
 	check(await wait_for(func() -> bool: return gone == [1] and host.players.size() == 2), "the host notices when someone leaves")
 	host.finish()
 	check(await wait_for(func() -> bool: return heard[nets[2]] == "lobby"), "everyone returns to the lobby")
+	# Votes: the most wins, and guests can't vote for what isn't there.
+	host.set_mode(Net.Mode.VOTE)
+	host.open_ballot([["istanbul", "ISTANBUL"], ["ankara", "ANKARA"], ["rome", "ROME"], ["paris", "PARIS"]])
+	check(await wait_for(func() -> bool: return nets[2].rules["ballot"].size() == 4 and nets[2].rules["mode"] == Net.Mode.VOTE), "four tracks are put to the vote")
+	nets[2]._tell(1, ["vote", 9])
+	nets[2].vote(2)
+	check(await wait_for(func() -> bool: return host.rules["votes"] == [0, 0, 1, 0]), "a guest's vote counts")
+	var won := []
+	host.ballot_won.connect(func(id: String) -> void:
+		won.append(id)
+		host.set_track(id, "ROME", 1))
+	host.vote(2)
+	check(await wait_for(func() -> bool: return won == ["rome"], 5.0), "voting closes soon after the last vote")
+	check(await wait_for(func() -> bool: return heard[nets[2]] == "start" and nets[2].race["track"] == "rome", 8.0), "and the race starts by itself")
+	host.finish()
+	var ties := {}
+	for i in 60:
+		ties[Net.winner([2, 0, 2, 1])] = true
+	check(ties.keys().size() == 2 and ties.has(0) and ties.has(2), "a tie is settled by luck")
+	# A cup adds up points over its races.
+	host.set_mode(Net.Mode.CUP)
+	host.begin_cup("TEST CUP", ["a", "b"])
+	host.rules["look"] = 3
+	host.start()
+	check(await wait_for(func() -> bool: return nets[2].race.get("look", 0) == 3), "the time of day reaches everyone")
+	var rivals: Array = host.race["cars"].slice(2)
+	check(host.score_cup([1, 0, 2, 3, 4, 5, 6, 7]) and host.rules["table"][0] == ["GUEST 2", 10] and host.rules["table"][1] == ["HOST", 8], "cup points go to the right people")
+	host.finish()
+	host.start()
+	check(host.race["cars"].slice(2) == rivals, "the rivals stay for the whole cup")
+	check(not host.score_cup([1, 0, 2, 3, 4, 5, 6, 7]) and host.rules["table"][0] == ["GUEST 2", 20] and "GUEST 2 WINS" in host.rules["stage"], "and the cup has a winner")
+	host.finish()
+	check(await wait_for(func() -> bool: return nets[2].rules["table"].size() == 8), "guests see the standings")
 	host.leave()
 	check(await wait_for(func() -> bool: return heard[nets[2]] == "THE HOST LEFT" and nets[2].role == Net.Role.OFF), "guests hear when the host leaves")
 	nets[1].join("127.0.0.1", {"name": "late"})

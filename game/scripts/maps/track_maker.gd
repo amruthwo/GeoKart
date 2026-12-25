@@ -20,7 +20,7 @@ const SIGHT := 420.0        ## how close famous buildings must be to show up
 const SHORTEST := 450.0
 const LONGEST := 9000.0         ## one lap
 const LONGEST_OPEN := 20000.0   ## A to B
-const VERSION := 4          ## tracks made by older versions are rebuilt when opened
+const VERSION := 5          ## tracks made by older versions are rebuilt when opened
 const DECK := 6.5           ## height of each bridge level
 const RAMP := 0.11          ## how steeply roads climb to bridges and dip into tunnels
 const NEARBY := 170.0       ## how far out streets are drawn
@@ -320,7 +320,13 @@ func _texel(x: int, y: int) -> float:
 	var c := image.get_pixel(posmod(x, 256), posmod(y, 256))
 	if c.r8 < 80:
 		return maxf(_base, 0.0) if _base < INF else 0.0   # a hole in the data
-	return maxf((c.r8 * 256.0 + c.g8 + c.b8 / 256.0) - 32768.0, -2.0)
+	var tall := (c.r8 * 256.0 + c.g8 + c.b8 / 256.0) - 32768.0
+	if tall < -40.0:
+		# Single pixels on land read as deep sea where the data was stitched together.
+		for step: Vector2i in [Vector2i(3, 0), Vector2i(-3, 0), Vector2i(0, 3), Vector2i(0, -3)]:
+			var other := image.get_pixel(clampi(posmod(x, 256) + step.x, 0, 255), clampi(posmod(y, 256) + step.y, 0, 255))
+			tall = maxf(tall, (other.r8 * 256.0 + other.g8) - 32768.0)
+	return maxf(tall, -2.0)
 
 
 var _squash := 1.0
@@ -350,6 +356,7 @@ func _raise() -> void:
 	_base = sorted[n / 50]
 	for i in n:
 		land[i] = (land[i] - _base) * SCALE
+	_doubt_tunnels(land)
 	land = _blur(land, 14)
 	var up_and_down := 0.0
 	for i in n - 1:
@@ -428,6 +435,57 @@ func _find_spans() -> void:
 		i = j
 
 
+## The map calls some streets tunnels that only have a building or another deck above them, such as the
+## lower level of a bridge. A tunnel is believed when there's a hill or water over it, or when it's long and
+## doesn't lead onto a bridge. The rest become part of the bridge they touch, or plain road.
+func _doubt_tunnels(land: PackedFloat32Array) -> void:
+	var n := _path.size()
+	var i := 0
+	while i < n:
+		if not RoadNet.is_tunnel(_kinds[i]) or (i > 0 and RoadNet.is_tunnel(_kinds[i - 1])):
+			i += 1
+			continue
+		var last := i
+		while last + 1 < n and RoadNet.is_tunnel(_kinds[last + 1]):
+			last += 1
+		var long := (last - i + 1) * STEP
+		var bridge := 0
+		for k in range(1, 16):
+			for at: int in [_at(i - k), _at(last + k)]:
+				if RoadNet.is_bridge(_kinds[at]):
+					bridge = maxi(bridge, _kinds[at])
+		var rise := 0.0
+		var wet := 0
+		for k in range(i, last + 1):
+			rise = maxf(rise, land[k] - lerpf(land[_at(i - 3)], land[_at(last + 3)], float(k - i + 3) / (last - i + 6)))
+			wet += int(_on_water(_path[k]))
+		var real := rise > 5.0 or wet * STEP > 60.0 or (long > 90.0 and bridge == 0)
+		if bridge > 0 and long < 240.0 and rise < 14.0:
+			real = false
+		if not real:
+			var beside := RoadNet.is_bridge(_kinds[_at(i - 1)]) and RoadNet.is_bridge(_kinds[_at(last + 1)])
+			for k in range(i, last + 1):
+				_kinds[k] = bridge if beside or wet > 0 else RoadNet.GROUND
+		i = last + 1
+
+
+## Whether the map has water at a spot.
+func _on_water(at: Vector2) -> bool:
+	var g := at / SCALE / _net.tile_size
+	var key := _net.origin + Vector2i(g.floor())
+	if not _tiles.has(key):
+		return false
+	var p := (g - g.floor()) * GeoTile.EXTENT
+	for f: Array in _tiles[key].layers.get("water", []):
+		var inside := false
+		for ring: PackedVector2Array in f[2]:
+			if Geometry2D.is_point_in_polygon(p, ring):
+				inside = not inside
+		if inside:
+			return true
+	return false
+
+
 ## Puts a bridge over whatever is below it, or a tunnel under what's above, with ramps at both ends.
 func _lay_span(land: PackedFloat32Array, first: int, last: int, kind: int) -> void:
 	var a := land[_at(first - 2)]
@@ -452,6 +510,8 @@ func _lay_span(land: PackedFloat32Array, first: int, last: int, kind: int) -> vo
 			var i := from + k * way
 			if not _loop and (i < 0 or i >= _path.size()):
 				break
+			if _kinds[_at(i)] != RoadNet.GROUND and RoadNet.is_bridge(_kinds[_at(i)]) != up:
+				break   # a tunnel's ramp must not dig up the bridge it leads to
 			y += (-RAMP if up else RAMP) * STEP
 			if (up and y <= _tall[_at(i)]) or (not up and y >= _tall[_at(i)]):
 				break
@@ -530,6 +590,8 @@ func _dress(title: String, look: String) -> Dictionary:
 	_zones.resize(cols * rows)
 	_leafy.resize(cols * rows)
 	_shops.resize(cols * rows)
+	var ocean := PackedByteArray()
+	ocean.resize(cols * rows)
 	# Later ones win. Whole towns can lie inside a national park, so zones come after parks.
 	for layer: String in ["park", "built", "open", "landcover", "water"]:
 		for key: Vector2i in _tiles:
@@ -558,9 +620,14 @@ func _dress(title: String, look: String) -> Dictionary:
 						zone = Zone.WOODS if use == "wood" else Zone.FIELD if use in FIELD_USES else Zone.OPEN
 						paint = 0 if use in ["sand", "rock", "ice"] else 1
 					"water": paint = 2
+				if layer == "water" and use == "swimming_pool":
+					continue   # often on a roof
+				if layer == "water":
+					_fill(ocean, cols, rows, low, cell, f[2], key, 1 if use == "ocean" else 2 if use == "river" else 3)
 				_fill(cover, cols, rows, low, cell, f[2], key, paint)
 				_fill(_zones, cols, rows, low, cell, f[2], key, zone)
 	_read_photos(cover, away, cols, low, cell)
+	var levels := _water_levels(cover, ocean, away, cols, low, cell)
 	progress = 0.6
 	var ground := []
 	var cover_out := []
@@ -575,10 +642,15 @@ func _dress(title: String, look: String) -> Dictionary:
 			cover_out.append(3)
 			continue
 		var land := _elevation(at)
+		if cover[id] == 2:
+			# Height data can't be trusted on water: some of it holds depths with the sign lost, or bridges.
+			land = -2.0 if ocean[id] == 1 else minf(land, levels[id] + 0.3)
+		elif RoadNet.is_bridge(_kinds[nearest[id]]) and away[id] < 55.0:
+			land = _under_bridge(land, at, nearest[id])
 		var h := (land - _base) * SCALE * _squash - 0.5
 		if cover[id] == 2:
 			hit_water += 1
-			if land < 1.6:
+			if land < 1.6 or ocean[id] == 1:
 				sea_near = true
 			h -= 1.5
 		if away[id] < SHOULDER + cell * 1.6:
@@ -606,6 +678,10 @@ func _dress(title: String, look: String) -> Dictionary:
 	var signs := _street_signs(long)
 	var clear: Array = []
 	for s: Dictionary in signs:
+		if s["style"] == "gantry":
+			for way: float in [-1.0, 1.0]:
+				clear.append([_beside(s["at"] * long, way, 0.7), 1.2])
+			continue
 		clear.append([_beside(s["at"] * long, s["side"], 1.2 + s["wide"] * 0.45), s["wide"] / 2.0 + 1.5])
 	_ground = {"low": low, "cell": cell, "cols": cols, "h": ground, "cover": cover, "away": away}
 	var streets := _drivable(_streets())
@@ -644,7 +720,7 @@ func _dress(title: String, look: String) -> Dictionary:
 		points.append([snappedf(_path[i].x, 0.01), snappedf(_tall[i], 0.01), snappedf(_path[i].y, 0.01)])
 	var city := {
 		"theme": "custom", "look": look, "buildings": buildings, "signs": signs, "landmarks": [], "trees": trees, "flowers": [],
-		"region": Region.at(_latitude(), _longitude()), "place": [snappedf(_latitude(), 0.001), snappedf(_longitude(), 0.001)], "streets": streets, "props": props, "horizon": _skyline(), "spans": _span_list(),
+		"region": Region.at(_latitude(), _longitude()), "place": [snappedf(_latitude(), 0.001), snappedf(_longitude(), 0.001)], "streets": streets, "props": props, "horizon": _skyline(), "spans": _span_list(), "dirt": _dirt(long),
 		"flyovers": _crossings.size(),
 		"ground": {"x": snappedf(low.x, 0.1), "z": snappedf(low.y, 0.1), "cell": snappedf(cell, 0.0001), "cols": cols, "h": ground, "g": cover_out, "u": Marshalls.raw_to_base64(_zones), "tint": Marshalls.raw_to_base64(tints)},
 	}
@@ -657,6 +733,113 @@ func _dress(title: String, look: String) -> Dictionary:
 		"source": "Map data (c) OpenStreetMap contributors, ODbL 1.0, by OpenFreeMap and OpenMapTiles. Elevation: Terrain Tiles.",
 		"city": city,
 	}
+
+
+const POOL := 60.0      ## meters across the squares that river levels are worked out in
+
+## How high rivers and lakes are, for each patch. A lake is flat, and no water stands above its own banks.
+## "kinds" is 1 for ocean, 2 for rivers and 3 for lakes.
+func _water_levels(cover: PackedByteArray, kinds: PackedByteArray, away: PackedFloat32Array, cols: int, low: Vector2, cell: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(cover.size())
+	out.fill(INF)
+	var seen := PackedByteArray()
+	seen.resize(cover.size())
+	var rivers := {}   # squares: [heights of the water, heights of the banks]
+	for from in cover.size():
+		if seen[from] or cover[from] != 2 or away[from] > REACH or kinds[from] < 2:
+			continue
+		# Everything joined to this patch.
+		var body := PackedInt32Array([from])
+		var water := PackedFloat32Array()
+		var banks := PackedFloat32Array()
+		seen[from] = 1
+		var k := 0
+		while k < body.size():
+			var id := body[k]
+			k += 1
+			var at := Vector2(id % cols, id / cols) * cell
+			water.append(_elevation(low + at))
+			var square := Vector2i((at / POOL).floor())
+			if kinds[from] == 2:
+				if not rivers.has(square):
+					rivers[square] = [PackedFloat32Array(), PackedFloat32Array()]
+				rivers[square][0].append(water[-1])
+			for step: int in [-1, 1, -cols, cols]:
+				var next := id + step
+				if next < 0 or next >= cover.size() or away[next] > REACH:
+					continue
+				if cover[next] != 2:
+					var shore := _elevation(low + Vector2(next % cols, next / cols) * cell)
+					banks.append(shore)
+					if kinds[from] == 2:
+						rivers[square][1].append(shore)
+				elif kinds[next] == kinds[from] and not seen[next]:
+					seen[next] = 1
+					body.append(next)
+		if kinds[from] == 3:
+			if body.size() < 4:
+				for id in body:
+					cover[id] = 1   # a puddle, drawn as grass
+				continue
+			var level := minf(_low_among(water, 0.2), _low_among(banks, 0.1))
+			for id in body:
+				out[id] = level
+	var levels := {}
+	for key: Vector2i in rivers:
+		var water := PackedFloat32Array()
+		var banks := PackedFloat32Array()
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				if rivers.has(key + Vector2i(x, y)):
+					water.append_array(rivers[key + Vector2i(x, y)][0])
+					banks.append_array(rivers[key + Vector2i(x, y)][1])
+		levels[key] = minf(_low_among(water, 0.2), _low_among(banks, 0.2))
+	for id in cover.size():
+		if cover[id] == 2 and kinds[id] == 2 and away[id] <= REACH:
+			out[id] = _level(levels, Vector2(id % cols, id / cols) * cell)
+	return out
+
+
+## A low value from a list, leaving out the very lowest. INF for an empty list.
+static func _low_among(values: PackedFloat32Array, share: float) -> float:
+	if values.is_empty():
+		return INF
+	var sorted := values.duplicate()
+	sorted.sort()
+	return sorted[int((sorted.size() - 1) * share)]
+
+
+## The water level at a spot, blended between the squares around it.
+func _level(levels: Dictionary, at: Vector2) -> float:
+	var g := at / POOL - Vector2(0.5, 0.5)
+	var c := Vector2i(g.floor())
+	var f := g - g.floor()
+	var sum := 0.0
+	var weight := 0.0
+	for x in 2:
+		for y in 2:
+			var share := absf(1.0 - x - f.x) * absf(1.0 - y - f.y) + 0.0001
+			if levels.has(c + Vector2i(x, y)):
+				sum += float(levels[c + Vector2i(x, y)]) * share
+				weight += share
+	return sum / weight if weight > 0.0 else INF
+
+
+## Height data often includes the bridges themselves. Away from its ends, a bridge has open air below it.
+func _under_bridge(land: float, at: Vector2, near: int) -> float:
+	var deck := _tall[near] / (SCALE * _squash) + _base
+	if land < deck - DECK:
+		return land
+	for way: int in [-1, 1]:
+		for k in range(1, 13):
+			if not RoadNet.is_bridge(_kinds[_at(near + k * way)]):
+				return land
+	var least := land
+	for k in 8:
+		for far: float in [40.0, 70.0]:
+			least = minf(least, _elevation(at + Vector2.from_angle(TAU * k / 8.0) * far))
+	return maxf(least, deck - 40.0)
 
 
 ## Colors in every patch inside a shape. Holes, such as islands, come out right by themselves.
@@ -701,6 +884,57 @@ func _gap(at: Vector2) -> float:
 	return sqrt(best)
 
 
+## Stretches without paving, as [from, to] shares of the track. Roads the map says nothing about count as paved.
+func _dirt(long: float) -> Array:
+	const FINE := 24.0
+	var grid := {}
+	for key: Vector2i in _tiles:
+		var corner := Vector2(key - _net.origin) * _net.tile_size * SCALE
+		for f: Array in _tiles[key].layers.get("transportation", []):
+			var rough := int(f[1].get("surface", "paved" if f[1].get("class", "") != "track" else "unpaved") == "unpaved")
+			for line: PackedVector2Array in f[2]:
+				for i in line.size() - 1:
+					var a := corner + line[i] * _net.tile_size * SCALE / GeoTile.EXTENT
+					var b := corner + line[i + 1] * _net.tile_size * SCALE / GeoTile.EXTENT
+					for t in int(a.distance_to(b) / FINE) + 2:
+						var cell := Vector2i((a.lerp(b, minf(t * FINE / maxf(a.distance_to(b), 0.1), 1.0)) / FINE).floor())
+						if not grid.has(cell):
+							grid[cell] = []
+						grid[cell].append([a, b, rough])
+	var n := _path.size()
+	var rough := PackedByteArray()
+	rough.resize(n)
+	for i in n:
+		var c := Vector2i((_path[i] / FINE).floor())
+		var best := 14.0
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for s: Array in grid.get(c + Vector2i(x, y), []):
+					var d := Geometry2D.get_closest_point_to_segment(_path[i], s[0], s[1]).distance_to(_path[i])
+					if d < best:
+						best = d
+						rough[i] = s[2]
+	# Short gaps close, and scraps go.
+	var runs: Array[Array] = []
+	for i in n:
+		if rough[i] == 1:
+			if not runs.is_empty() and (i - runs[-1][1]) * STEP < 60.0:
+				runs[-1][1] = i
+			else:
+				runs.append([i, i])
+	var out := []
+	for r in runs:
+		if (r[1] - r[0]) * STEP > 60.0:
+			out.append([snappedf(r[0] * STEP / long, 0.00001), snappedf(minf(r[1] * STEP / long, 1.0), 0.00001)])
+	return out
+
+
+## Whether a gantry fits: open road, with nothing crossing over it.
+func _open_sky(dist: float) -> bool:
+	var i := _at(int(dist / STEP))
+	return not RoadNet.is_tunnel(_kinds[i]) and not _crossings.any(func(c: Vector2i) -> bool: return absi(c.x - i) < 12 or absi(c.y - i) < 12)
+
+
 ## Signs carry the names of the streets being driven.
 func _street_signs(long: float) -> Array:
 	var names := []
@@ -708,21 +942,23 @@ func _street_signs(long: float) -> Array:
 		var corner := Vector2(key - _net.origin) * _net.tile_size * SCALE
 		for f: Array in _tiles[key].layers.get("transportation_name", []):
 			var title := GeoTile.name_of(f[1])
-			if title == "" or title.length() > 26:
+			if title == "" or title.length() > 26 or f[1].get("class", "") in ["path", "ferry", "aerialway", "rail"]:
 				continue
 			for line: PackedVector2Array in f[2]:
 				var moved := PackedVector2Array()
 				for p in line:
 					moved.append(corner + p * _net.tile_size * SCALE / GeoTile.EXTENT)
-				names.append([title, moved])
+				names.append([title, moved, f[1]])
 	var out := []
 	var seen := {}
 	var side := 1.0
 	var dist := 90.0
-	while dist < long - 90.0 and out.size() < 12:
+	var apart := maxf(110.0, long / 22.0)
+	while dist < long - 90.0:
 		var at := _path[_at(int(dist / STEP))]
 		var best := 13.0
 		var title := ""
+		var tags := {}
 		for entry: Array in names:
 			if seen.has(entry[0]):
 				continue
@@ -732,18 +968,38 @@ func _street_signs(long: float) -> Array:
 				if d < best:
 					best = d
 					title = entry[0]
-		if title != "":
-			var tall := out.size() % 3 == 2 and title.length() < 15
-			var wide := 5.4 if tall else maxf(title.length() * 0.95, 8.0)
+					tags = entry[2]
+		var big: bool = tags.get("class", "") in ["motorway", "trunk", "primary", "secondary"]
+		if title != "" and (big or out.size() % 3 == 2) and _open_sky(dist):
+			seen[title] = true
+			var over := {"text": _sign_text(title), "color": out.size() % 5, "style": "gantry", "at": snappedf(dist / long, 0.00001), "side": 1.0, "wide": 0.0}
+			if tags.get("ref", "") != "":
+				over["ref"] = str(tags["ref"]).get_slice(";", 0).left(7)
+				over["net"] = str(tags.get("network", ""))
+			if tags.get("class", "") == "motorway":
+				over["motorway"] = true
+			out.append(over)
+			dist += apart
+		elif title != "":
+			var wide := maxf(title.length() * 0.95, 8.0)
 			for way: float in [side, -side]:
 				if _gap(_beside(dist, way, 1.2 + wide * 0.45)) > SHOULDER + wide * 0.4:
 					seen[title] = true
-					out.append({"text": GeoTile.loud(title, float(_net.origin.x) / (1 << RoadNet.ZOOM), float(_net.origin.y) / (1 << RoadNet.ZOOM)), "color": out.size() % 5, "style": "pylon" if tall else "board", "at": snappedf(dist / long, 0.00001), "side": way, "wide": snappedf(wide, 0.01)})
+					out.append({"text": _sign_text(title), "color": out.size() % 5, "style": "board", "at": snappedf(dist / long, 0.00001), "side": way, "wide": snappedf(wide, 0.01)})
 					side = -way
-					dist += 110.0
+					dist += apart
 					break
 		dist += 24.0
+	# Big signs also announce the next street.
+	for i in out.size() - 1:
+		if out[i]["style"] == "gantry":
+			out[i]["next"] = out[i + 1]["text"]
+			out[i]["in"] = snappedf((out[i + 1]["at"] - out[i]["at"]) * long, 1.0)
 	return out
+
+
+func _sign_text(title: String) -> String:
+	return GeoTile.loud(title, float(_net.origin.x) / (1 << RoadNet.ZOOM), float(_net.origin.y) / (1 << RoadNet.ZOOM))
 
 
 func _buildings(low: Vector2, cell: float, cols: int, away: PackedFloat32Array, nearest: PackedInt32Array, clear: Array) -> Array:
@@ -1350,13 +1606,11 @@ func _wants_house(at: Vector2, id: int, away: Vector2) -> bool:
 func _drivable(streets: Array) -> Array:
 	var out := []
 	for s: Array in streets:
-		if s[1] == 2:
-			out.append(s)
-			continue
+		var deck: bool = s[1] == 2
 		var part := [s[0], s[1], s[2], s[3], s[4]]
 		for i in range(5, s.size() - 2, 3):
 			var run := Vector2(s[i] - s[i - 3], s[i + 2] - s[i - 1]).length()
-			if absf(s[i + 1] - s[i - 2]) > maxf(run * 0.42, 0.5):
+			if (not deck and absf(s[i + 1] - s[i - 2]) > maxf(run * 0.42, 0.5)) or _in_the_way(Vector3(s[i - 3], s[i - 2], s[i - 1]), Vector3(s[i], s[i + 1], s[i + 2])):
 				if part.size() >= 8:
 					out.append(part)
 				part = [s[0], s[1]]
@@ -1364,6 +1618,21 @@ func _drivable(streets: Array) -> Array:
 		if part.size() >= 8:
 			out.append(part)
 	return out
+
+
+## Whether a piece of street cuts through the space karts need, on the open road or in a tunnel.
+func _in_the_way(a: Vector3, b: Vector3) -> bool:
+	for t in 5:
+		var p := a.lerp(b, t / 4.0)
+		var at := Vector2(p.x, p.z)
+		var c := Vector2i((at / 24.0).floor())
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for i: int in _buckets.get(c + Vector2i(x, y), []):
+					var up := p.y - _tall[i]
+					if up > 0.05 and up < (Ground.TALL + 1.2 if RoadNet.is_tunnel(_kinds[i]) else 4.4) and _path[i].distance_squared_to(at) < pow(SHOULDER + 0.5, 2.0):
+						return true
+	return false
 
 
 ## Whether water lies just past a spot, looking away from the road.

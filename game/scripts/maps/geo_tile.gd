@@ -7,10 +7,10 @@ const EXTENT := 4096.0
 ## Which layers and tags to read. Everything else is skipped, which saves most of the work.
 const WANTED := {
 	"water": ["class"], "landcover": ["class"], "park": ["class"], "building": ["render_height", "render_min_height", "colour"],
-	"transportation": ["class", "brunnel", "layer"], "poi": ["class", "subclass"], "landuse": ["class"], "transportation_name": ["name", "name:latin", "name:en"],
+	"transportation": ["class", "brunnel", "layer", "surface"], "poi": ["class", "subclass"], "landuse": ["class"], "transportation_name": ["name", "name:latin", "name:en", "ref", "network", "class"],
 	"place": ["class", "name", "name:latin", "name:en"], "boundary": ["admin_level", "maritime"],
 }
-const ROADS := {"motorway": 5.0, "trunk": 4.6, "primary": 4.2, "secondary": 3.4, "tertiary": 2.8, "minor": 2.0, "raceway": 4.0, "busway": 2.0}
+const ROADS := {"motorway": 5.0, "trunk": 4.6, "primary": 4.2, "secondary": 3.4, "tertiary": 2.8, "minor": 2.0, "raceway": 4.0, "busway": 2.0, "track": 1.4}
 
 var layers := {}   ## name: Array of [type, tags, Array of PackedVector2Array]. Types: 1 point, 2 line, 3 area.
 var _d: PackedByteArray

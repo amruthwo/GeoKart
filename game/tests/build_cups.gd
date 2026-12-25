@@ -28,13 +28,13 @@ func _run() -> void:
 		maker._place = place[0]
 		maker._hint = ""
 		maker._plan()
-		if not await _until(func() -> bool: return not maker._route.is_empty() and maker.store._asked.is_empty(), 25.0):
+		if not await _until(func() -> bool: return not maker._route.is_empty() and maker.store._asked.is_empty() and maker._busy == "", 45.0):
 			print("FAIL ", key, " no way through: ", maker._hint)
 			maker.queue_free()
 			continue
 		maker._hint = ""
 		maker.build()
-		if not await _until(func() -> bool: return not maker._made.is_empty() or (maker._busy == "" and maker._hint != ""), 40.0) or maker._made.is_empty():
+		if not await _until(func() -> bool: return not maker._made.is_empty() or (maker._busy == "" and maker._hint != ""), 90.0) or maker._made.is_empty():
 			print("FAIL ", key, " not built: ", maker._hint)
 			maker.queue_free()
 			continue

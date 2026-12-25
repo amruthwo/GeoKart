@@ -10,6 +10,8 @@ var store: GeoStore
 var x := 0.5
 var y := 0.36
 var zoom := 2.0
+var crosshair := false       ## a gamepad is in use
+var aim := Vector2.ZERO      ## where on the screen its crosshair is
 var drawing := false         ## one finger draws instead of moving the map
 var stops: Array[Array] = []    ## [x, y]
 var loop := true
@@ -180,6 +182,55 @@ func _draw_names() -> void:
 		count += 1
 		if count > 34:
 			break
+
+
+## Moves the crosshair, dragging the map along when it reaches the edge. In pixels.
+func move_aim(by: Vector2) -> void:
+	if by == Vector2.ZERO:
+		return
+	var room := Rect2(Vector2.ZERO, size).grow(-24.0)
+	var to := aim + by
+	aim = to.clamp(room.position, room.end)
+	if to != aim:
+		slide(to - aim)
+	_stretch()
+
+
+## Moves the map under the crosshair.
+func slide(by: Vector2) -> void:
+	if by != Vector2.ZERO:
+		go(x + by.x / span(), y + by.y / span(), zoom)
+		_stretch()
+
+
+func zoom_aim(closer: float) -> void:
+	if closer != 0.0:
+		_fly = []
+		_pinch(aim, aim, pow(2.0, closer))
+
+
+## Keeps a line being drawn up with the crosshair.
+func _stretch() -> void:
+	if crosshair and not trace.is_empty():
+		trace.append(_place(aim))
+		_over.queue_redraw()
+
+
+## Presses the spot under the crosshair, or starts and ends a drawn line there.
+func press_aim(down: bool) -> void:
+	var p := _place(aim)
+	if not drawing:
+		if down:
+			tapped.emit(p[0], p[1])
+		return
+	if down:
+		trace = [p]
+	elif not trace.is_empty():
+		var line := trace
+		trace = []
+		if line.size() > 5:
+			drawn.emit(line)
+	_over.queue_redraw()
 
 
 func _place(at: Vector2) -> Array:

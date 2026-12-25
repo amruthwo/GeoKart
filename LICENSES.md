@@ -16,4 +16,5 @@ To rebuild the Las Vegas track from source data, run `python3 tools/make_las_veg
 - Elevation: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles). United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
 - Ground colors on custom maps: [Sentinel-2 cloudless](https://s2maps.eu) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0.
 - Game engine: [Godot Engine](https://godotengine.org/license), MIT.
+- Road signs: [Overpass](https://github.com/RedHatOfficial/Overpass), [SIL Open Font License 1.1](game/fonts/Overpass-OFL.txt).
 - Lettering: [Bangers](https://fonts.google.com/specimen/Bangers) by Vernon Adams, [SIL Open Font License 1.1](game/fonts/Bangers-OFL.txt).

@@ -249,6 +249,12 @@ func _build_signs() -> void:
 		var color := NEON[int(sign_data["color"])]
 		var road := _on_ground(sign_data["at"] * track.length)
 		var node := Node3D.new()
+		if sign_data["style"] == "gantry":
+			node.basis = _facing(road.basis.z)
+			node.position = road.origin
+			add_child(node)
+			RoadSign.gantry(node, sign_data, track.city.get("region", ""), track.half_width + track.verge + 0.7)
+			continue
 		# Angled toward oncoming racers.
 		node.basis = _facing(road.basis.z - road.basis.x * side * 0.45)
 		node.position = road.origin + road.basis.x * side * (track.half_width + track.verge + 1.2 + wide * 0.45)

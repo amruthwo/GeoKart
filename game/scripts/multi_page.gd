@@ -8,13 +8,15 @@ signal leave_pressed
 signal start_pressed
 signal name_picked(name: String)
 signal car_turned(by: int)
-signal track_turned(by: int)
+signal track_wanted         ## the host wants to pick a track or a cup
+signal keep_pressed         ## a guest wants the host's map
 signal rule_turned(key: String, by: int)
 
 const GOLD := Color(1.0, 0.85, 0.25)
 const SHOWN := 5           ## nearby games on screen
 const STATUS_GO := Color(0.45, 1.0, 0.55)
 
+static var kept := ""      ## the last shared map saved to this phone
 static var notice := ""    ## why the last game ended, or what was wrong with a code
 
 var net: Net
@@ -25,6 +27,9 @@ var _name_box: LineEdit
 var _code_box: LineEdit
 var _nearby: Array[InkButton] = []
 var _role := Net.Role.OFF
+var _spot := ""            ## what the hotspot was doing
+var _qr: Array[PackedByteArray] = []
+static var _showing := true
 
 
 static func make(from: Net, name: String) -> MultiPage:
@@ -50,6 +55,18 @@ func _process(_dt: float) -> void:
 	var typing := (_name_box and _name_box.has_focus()) or (_code_box and _code_box.has_focus())
 	position.y = -minf(DisplayServer.virtual_keyboard_get_height() * 0.5, 190.0) if typing and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0.0
 	queue_redraw()
+	if _role == Net.Role.HOST:
+		var now := Hotspot.status() + JoinCode.here()
+		if now != _spot:
+			_spot = now
+			_qr.clear()
+			if Hotspot.status() == "on":
+				_qr = QrCode.make(Hotspot.code())
+			_build()
+
+
+func _can_make_hotspot() -> bool:
+	return Hotspot.possible() and Hotspot.status() != "on" and JoinCode.here() == ""
 
 
 func _add(words: String, rect: Rect2, color: Color, action: Callable, letters := 30, look := InkButton.Look.PLATE) -> InkButton:
@@ -114,7 +131,17 @@ func _link() -> void:
 		InkButton.link([leave])
 		return
 	var mine: InkButton = rows.pop_front()
-	InkButton.link([leave] + rows.map(func(b: InkButton) -> Array: return [b]) + [[mine, _start if _start != mine else null]])
+	var tiles := all.filter(func(c: Control) -> bool: return c.look == InkButton.Look.PHOTO)
+	var choices := all.filter(func(c: Control) -> bool: return c.look == InkButton.Look.PLATE and c.position.y > 100.0)
+	leave = leave.filter(func(c: Control) -> bool: return not c in choices)
+	var lines := [leave] + rows.map(func(b: InkButton) -> Array: return [b])
+	# Buttons among the rows go where they are on screen.
+	for b: Control in choices:
+		var k := 1
+		while k < lines.size() and lines[k][0].position.y < b.position.y:
+			k += 1
+		lines.insert(k, [b])
+	InkButton.link(lines + [tiles.slice(0, 2), tiles.slice(2, 4), [mine, _start if _start != mine and not _start in tiles else null]])
 
 
 ## Typing would be lost if the whole page were rebuilt each time a nearby game appears.
@@ -219,16 +246,54 @@ func _build_lobby() -> void:
 	var hosting := _role == Net.Role.HOST
 	_add("LEAVE", Rect2(40, 28, 130, 58), Menu.RED, leave_pressed.emit)
 	_start = _row("CAR", Garage.CARS[net.me["car"]]["name"], Rect2(74, size.y - 98, 530, 54), func(by: int) -> void: car_turned.emit(by))
-	if not hosting:
-		return
 	var left := size.x - 484.0
-	_row("TRACK", String(net.rules["track_name"]).left(18), Rect2(left, 200, 424, 50), func(by: int) -> void: track_turned.emit(by))
-	_row("LEVEL", CpuDriver.LEVELS[net.rules["level"]]["name"], Rect2(left, 262, 424, 50), func(by: int) -> void: rule_turned.emit("level", by))
-	_row("CPU CARS", "ON" if net.rules["rivals"] else "OFF", Rect2(left, 324, 424, 50), func(by: int) -> void: rule_turned.emit("rivals", by))
-	_row("UPGRADES", "ON" if net.rules["upgrades"] else "OFF", Rect2(left, 386, 424, 50), func(by: int) -> void: rule_turned.emit("upgrades", by))
-	var go := _add("RACE!", Rect2(size.x - 312, size.y - 262, 240, 240), Menu.GREEN, start_pressed.emit, 62, InkButton.Look.BADGE)
+	var voting: bool = net.rules["mode"] == Net.Mode.VOTE
+	if hosting and _can_make_hotspot():
+		_add("STARTING..." if Hotspot.status() == "starting" else "START A HOTSPOT", Rect2(left + 60, 78, 304, 58), Menu.GREEN, Hotspot.start, 30)
+	elif hosting and Hotspot.status() == "on":
+		_add("SHOW QR" if not _showing else "HIDE QR", Rect2(190, 28, 150, 58), Menu.GREEN, func() -> void:
+			_showing = not _showing
+			_build(), 28)
+	if voting and not net.racing and not net.rules["busy"]:
+		_build_ballot(left, 268.0 if hosting else 150.0)
+	if not hosting:
+		var key: String = net.rules["track"]
+		if key.begins_with("shared:") and net.share >= 1.0 and not voting:
+			var saved := kept == key
+			var keep := _add("SAVED TO YOUR MAPS" if saved else "KEEP THIS MAP", Rect2(size.x - 430, size.y - 196, 316, 58), Menu.GREEN, keep_pressed.emit, 30)
+			keep.disabled = saved
+		return
+	_row("MODE", Net.MODE_NAMES[net.rules["mode"]], Rect2(left, 160, 424, 46), func(by: int) -> void: rule_turned.emit("mode", by))
+	_row("TIME", Net.LOOK_NAMES[net.rules["look"]], Rect2(left, 212, 424, 46), func(by: int) -> void: rule_turned.emit("look", by))
+	if voting:
+		var go_now := _add("GO NOW", Rect2(size.x - 372, size.y - 98, 200, 54), Menu.GREEN, func() -> void: net.close_vote(), 32)
+		go_now.disabled = net.racing
+		_start = go_now
+		return
+	var in_cup: bool = net.rules["mode"] == Net.Mode.CUP
+	var what: String = net.cup.get("name", "PICK A CUP") if in_cup else net.rules["track_name"]
+	var pick := _add("%s: %s" % ["CUP" if in_cup else "TRACK", what.left(20)], Rect2(left, 264, 424, 50), Menu.BLUE, track_wanted.emit, 28)
+	pick.disabled = net.racing
+	_row("LEVEL", CpuDriver.LEVELS[net.rules["level"]]["name"], Rect2(left, 320, 424, 46), func(by: int) -> void: rule_turned.emit("level", by))
+	_row("CPU CARS", "ON" if net.rules["rivals"] else "OFF", Rect2(left, 372, 424, 46), func(by: int) -> void: rule_turned.emit("rivals", by))
+	_row("UPGRADES", "ON" if net.rules["upgrades"] else "OFF", Rect2(left, 424, 424, 46), func(by: int) -> void: rule_turned.emit("upgrades", by))
+	var go := _add("RACE!", Rect2(size.x - 312, size.y - 244, 226, 226), Menu.GREEN, start_pressed.emit, 58, InkButton.Look.BADGE)
 	_start = go
-	go.disabled = net.racing or not net.all_ready()
+	go.disabled = net.racing or not net.all_ready() or (in_cup and net.cup.is_empty())
+
+
+## The four tracks up for the vote.
+func _build_ballot(left: float, top: float) -> void:
+	var ballot: Array = net.rules["ballot"]
+	for i in ballot.size():
+		var b := TrackTiles.tile([ballot[i][0], ballot[i][1]], Rect2(left + i % 2 * 218, top + i / 2 * 150, 206, 140), Menu.PURPLE, net.vote.bind(i), 24)
+		var votes: int = net.rules["votes"][i] if i < net.rules["votes"].size() else 0
+		b.value = str(votes) if votes > 0 else ""
+		b.ring = GOLD if net.my_vote == i else Color.TRANSPARENT
+		b.name = "Vote%d" % i
+		add_child(b)
+		if i == 0 and _role == Net.Role.GUEST:
+			_start = b
 
 
 # --- Drawing
@@ -238,6 +303,13 @@ func _draw() -> void:
 		Net.Role.OFF: _draw_door()
 		Net.Role.JOINING: Ink.text(self, "JOINING...", Vector2(354, 320), 56)
 		_: _draw_lobby()
+
+
+func _draw_clock(at: Vector2) -> void:
+	if net.rules["stage"] != "":
+		return
+	var left := ceili((net.vote_ends - Time.get_ticks_msec()) / 1000.0)
+	Ink.text(self, "VOTE, OR WAIT FOR FRIENDS" if net.players.size() < 2 and net.my_vote < 0 else "%d SECONDS LEFT" % maxi(left, 0), at, 28, STATUS_GO, 8)
 
 
 func _draw_door() -> void:
@@ -259,6 +331,17 @@ func _draw_door() -> void:
 			Ink.text(self, "FULL" if full else "%d IN THE LOBBY%s" % [game["players"], ", RACING NOW" if game["racing"] else ""], Vector2(middle, 176 + i * 106 + 86), 22, Color.WHITE, 6)
 
 
+## How friends get onto this phone's hotspot. After that the game shows up in their list.
+func _draw_hotspot() -> void:
+	var side := 250.0
+	var at := Vector2(354 - side / 2.0, size.y - side - 170.0)
+	Ink.plate(self, Rect2(at - Vector2(130, 44), Vector2(side + 260, side + 100)), Color(0.12, 0.07, 0.3, 0.96), 10)
+	Ink.text(self, "SCAN WITH A CAMERA TO JOIN MY HOTSPOT", at + Vector2(side / 2.0, -20), 24, GOLD, 6)
+	QrCode.draw(self, _qr, Rect2(at, Vector2.ONE * side))
+	draw_string(ThemeDB.fallback_font, at + Vector2(-125, side + 24), "%s   %s" % [Hotspot.network(), Hotspot.password()], HORIZONTAL_ALIGNMENT_CENTER, side + 250, 20)
+	Ink.text(self, "THEN OPEN GEOKART AND PICK MY GAME UNDER GAMES NEARBY", at + Vector2(side / 2.0, side + 42), 19, Color.WHITE, 5)
+
+
 func _draw_lobby() -> void:
 	var y := 176.0
 	for p in net.players:
@@ -269,23 +352,43 @@ func _draw_lobby() -> void:
 		var ready := net.ready(p)
 		draw_string(Ink.FONT, Vector2(470, y + 31), "HOST" if p["id"] == 1 else "READY" if ready else "GETTING MAP", HORIZONTAL_ALIGNMENT_RIGHT, 122, 24, GOLD if p["id"] == 1 else STATUS_GO if ready else Color(1.0, 0.75, 0.4))
 		y += 52.0
+	var table: Array = net.rules["table"]
 	if net.players.size() < 2:
 		Ink.text(self, "WAITING FOR FRIENDS...", Vector2(340, y + 40), 32)
 		Ink.text(self, "OR START NOW AND RACE THE CPU CARS", Vector2(340, y + 84), 24, Color.WHITE, 6)
+		y += 100.0
+	# How the cup stands, as far as there's room.
+	for i in mini(table.size(), maxi(int((size.y - 150.0 - y) / 30.0), 0)):
+		draw_string(Ink.FONT, Vector2(100, y + 34 + i * 30), "%d   %s" % [i + 1, table[i][0]], HORIZONTAL_ALIGNMENT_LEFT, 380, 24, GOLD if i == 0 else Color.WHITE)
+		draw_string(Ink.FONT, Vector2(480, y + 34 + i * 30), str(table[i][1]), HORIZONTAL_ALIGNMENT_RIGHT, 100, 24, GOLD if i == 0 else Color.WHITE)
+	if net.rules["stage"] != "":
+		Ink.text(self, net.rules["stage"], Vector2(400, 62), mini(30, int(900.0 / String(net.rules["stage"]).length())), GOLD, 8)
+	if _role == Net.Role.HOST and _showing and not _qr.is_empty():
+		_draw_hotspot()
 	var middle := size.x - 272.0
 	if _role == Net.Role.HOST:
 		var here := JoinCode.encode(JoinCode.here())
 		Ink.text(self, "JOIN CODE" if here != "" else "NO WI-FI", Vector2(middle, 40), 28, GOLD)
 		if here != "":
-			Ink.text(self, "%s %s" % [here.left(3), here.right(3)], Vector2(middle, 108), 92)
+			Ink.text(self, "%s %s" % [here.left(3), here.right(3)], Vector2(middle, 100), 84)
 		else:
-			Ink.text(self, "JOIN WI-FI OR TURN ON YOUR HOTSPOT", Vector2(middle, 100), 26, Color.WHITE, 6)
+			var why: String = {"denied": "TURN ON LOCATION, WHICH ANDROID NEEDS FOR THIS", "busy": "TURN OFF YOUR OTHER HOTSPOT FIRST", "failed": "THAT DIDN'T WORK. TURN ON YOUR HOTSPOT IN SETTINGS"}.get(Hotspot.status(), "" if _can_make_hotspot() else "JOIN WI-FI OR TURN ON YOUR HOTSPOT")
+			Ink.text(self, why, Vector2(middle, 146 if _can_make_hotspot() else 100), 22, Color.WHITE, 6)
+		if net.rules["mode"] == Net.Mode.VOTE and not net.racing:
+			_draw_clock(Vector2(middle, 588))
+		return
+	if net.rules["mode"] == Net.Mode.VOTE and not net.rules["busy"]:
+		Ink.text(self, "VOTE FOR THE NEXT TRACK", Vector2(middle, 110), 36, GOLD)
+		if net.share < 1.0:
+			Ink.text(self, "GETTING THE MAP: %d%%" % int(net.share * 100.0), Vector2(middle, 480), 30, STATUS_GO)
+		else:
+			_draw_clock(Vector2(middle, 480))
 		return
 	Ink.plate(self, Rect2(middle - 226, 96, 452, 342), Color(0.12, 0.07, 0.3, 0.92), 10)
 	Ink.text(self, String(net.rules["track_name"]), Vector2(middle, 150), mini(56, int(760.0 / maxf(String(net.rules["track_name"]).length(), 1.0))), GOLD)
-	var lines := ["%d %s" % [net.rules["laps"], "LAP" if net.rules["laps"] == 1 else "LAPS"], "CPU CARS: %s" % (CpuDriver.LEVELS[net.rules["level"]]["name"] if net.rules["rivals"] else "OFF"), "UPGRADES: %s" % ("ON" if net.rules["upgrades"] else "OFF")]
+	var lines := ["%d %s" % [net.rules["laps"], "LAP" if net.rules["laps"] == 1 else "LAPS"], "CPU CARS: %s" % (CpuDriver.LEVELS[net.rules["level"]]["name"] if net.rules["rivals"] else "OFF"), "UPGRADES: %s" % ("ON" if net.rules["upgrades"] else "OFF"), "TIME: %s" % Net.LOOK_NAMES[net.rules["look"]]]
 	for i in lines.size():
-		Ink.text(self, lines[i], Vector2(middle, 214 + i * 46), 32)
+		Ink.text(self, lines[i], Vector2(middle, 206 + i * 42), 30)
 	var status := "WAITING FOR THE HOST TO START"
 	if net.share < 1.0:
 		status = "GETTING THE MAP: %d%%" % int(net.share * 100.0)

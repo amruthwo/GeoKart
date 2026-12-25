@@ -8,6 +8,9 @@ const HOP := 2.7             ## how fast a drift hop leaves the road, whatever i
 const RAMP := Vector3(3.4, 1.15, 6.0)   ## half the width of a jump ramp, its height and its length
 const DRIFT_MIN_SPEED := 17.0  ## about 38 mph, faster than grass allows
 const GRASS_LIMIT := 0.46      ## share of top speed
+const DIRT_LIMIT := 0.96       ## dirt roads are a little slower, and tires slide on them
+const DIRT_GRIP := 0.45
+const DIRT_DRIFT := 1.25      ## drifts charge faster there
 const RED_LIMIT := 0.55        ## share of top speed at a red light
 const GRASS_BOOST := 0.62      ## share of boost speed
 const BOOST_STEER := 1.25      ## extra steering while boosting, so boosts stay controllable
@@ -48,6 +51,7 @@ var drift_dir := 0
 var drift_time := 0.0
 var boost_time := 0.0
 var on_grass := false
+var on_dirt := false
 var wall_hits := 0
 var braking := false
 var stunt_time := 0.0  ## counts down while a stunt plays
@@ -146,7 +150,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 		rate *= 1.0 + absf(hit.bank)   # Banked corners help a little.
 	var speed_factor := clampf(absf(speed) / 9.0, 0.0, 1.0) * signf(speed)
 	yaw += rate * power() * speed_factor * (1.0 if grounded else 0.35) * dt
-	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1)
+	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1) * (DIRT_GRIP if on_dirt else 1.0)
 	if slick_time > 0.0:
 		hold = 0.25
 	travel = lerp_angle(travel, yaw, 1.0 - exp(-hold * dt))
@@ -163,6 +167,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 	_update_lap(before, track)
 
 	on_grass = absf(hit.lateral) > track.half_width
+	on_dirt = not on_grass and track.unpaved(hit.index)
 	for pad in track.pads:
 		if pos.y - hit.height < 0.7 and absf(hit.dist - pad) < 2.5 and absf(hit.lateral) < 3.0:
 			boost_time = maxf(boost_time, 1.0)
@@ -320,7 +325,7 @@ func _update_drift(input: KartInput, dt: float) -> void:
 		drift_time = 0.0
 	elif grounded:
 		# Tighter drifts charge faster. A straight slide still charges, just slowly.
-		drift_time += dt * lerpf(0.75, 1.5, inverse_lerp(DRIFT_OUT, DRIFT_IN, drift_turn()))
+		drift_time += dt * (DIRT_DRIFT if on_dirt else 1.0) * lerpf(0.75, 1.5, inverse_lerp(DRIFT_OUT, DRIFT_IN, drift_turn()))
 
 
 func _update_speed(input: KartInput, dt: float) -> void:
@@ -328,7 +333,7 @@ func _update_speed(input: KartInput, dt: float) -> void:
 	if boost_time > 0.0:
 		speed = move_toward(speed, boost_speed * power() * (GRASS_BOOST if on_grass else 1.0), 45.0 * dt)
 		return
-	var limit := top_speed * power() * (GRASS_LIMIT if on_grass else 1.0) * (RED_LIMIT if red_time > 0.0 else 1.0)
+	var limit := top_speed * power() * (GRASS_LIMIT if on_grass else (DIRT_LIMIT if on_dirt else 1.0)) * (RED_LIMIT if red_time > 0.0 else 1.0)
 	if speed > limit:
 		speed = move_toward(speed, limit, (26.0 if on_grass or red_time > 0.0 else 14.0) * dt)
 	elif input.throttle > 0.0 and input.brake <= 0.0:

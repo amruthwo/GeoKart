@@ -15,6 +15,7 @@ var color := Color(0.27, 0.18, 0.52)
 var font_size := 34
 var ring := Color.TRANSPARENT     ## marks a choice
 var photo: Texture2D             ## photo buttons: the picture
+var sketch := PackedVector2Array() ## photo buttons without a picture: a route, from -1 to 1
 var art := Callable()            ## cards: draws a picture, given (canvas, center)
 var _press_x := 0.0
 var _stepped := -1
@@ -113,12 +114,23 @@ func _draw() -> void:
 			var at := Ink.badge(self, 40, mid, size.x * 0.44 * beat, tint, down)
 			Ink.text(self, words, at, font_size, Color.WHITE, 20, -0.08, 0.6 if disabled else 1.0)
 		Look.PHOTO:
+			if ring.a > 0.0:
+				Ink.plate(self, Rect2(Vector2.ZERO, size).grow(7), ring, 14)
 			Ink.plate(self, Rect2(Vector2.ZERO, size), tint, 14)
 			var frame := Rect2(Vector2(8, 8), size - Vector2(16, 58))
 			# Fill the frame, cutting off whatever doesn't fit.
-			var from := photo.get_size()
-			var part := frame.size * minf(from.x / frame.size.x, from.y / frame.size.y)
-			draw_texture_rect_region(photo, frame, Rect2((from - part) / 2.0, part))
+			if photo:
+				var from := photo.get_size()
+				var part := frame.size * minf(from.x / frame.size.x, from.y / frame.size.y)
+				draw_texture_rect_region(photo, frame, Rect2((from - part) / 2.0, part))
+			else:
+				draw_rect(frame, Color(0.86, 0.9, 0.8))
+				if sketch.size() > 1:
+					var way := PackedVector2Array()
+					for p in sketch:
+						way.append(frame.get_center() + p * (minf(frame.size.x, frame.size.y) / 2.0 - 16.0))
+					draw_polyline(way, Ink.DARK, 13.0, true)
+					draw_polyline(way, Color(1.0, 0.25, 0.45), 7.0, true)
 			draw_rect(frame, Ink.DARK, false, 4)
 			Ink.text(self, words, Vector2(mid.x, size.y - 27), mini(font_size, int(size.x * 1.75 / maxf(words.length(), 1.0))), Color.WHITE, 10)
 			if art.is_valid():

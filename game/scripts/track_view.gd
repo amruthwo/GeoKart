@@ -4,6 +4,7 @@ extends Node3D
 
 const WALL_HEIGHT := 0.9
 const CELL := 6.0
+const STRETCH := 60        ## rings of road in each piece, about 200 m
 
 var track: Track
 var _noise: NoiseTexture2D
@@ -43,6 +44,7 @@ func _shader(path: String) -> ShaderMaterial:
 func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := true) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rough := not track.dirt.is_empty()
 	var count := track.size()
 	var wide := section.size()
 	var rings := count if track.open else count + 1
@@ -50,6 +52,8 @@ func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := t
 		var k := i % count
 		var along := track.length if i == count else track.dists[i]
 		for s in wide:
+			if rough:
+				st.set_uv2(Vector2(track.dirt[k], 0))
 			st.set_uv(Vector2(section[s].x if u_from_lateral else section[s].y, along))
 			st.add_vertex(track.centers[k] + track.rights[k] * section[s].x + Vector3.UP * (section[s].y + track.banks[k] * section[s].x))
 	for i in rings - 1:
@@ -59,10 +63,33 @@ func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := t
 			for v: int in [a, b, a + 1, a + 1, b, b + 1]:
 				st.add_index(v)
 	st.generate_normals()
-	st.set_material(material)
-	var node := MeshInstance3D.new()
-	node.mesh = st.commit()
-	add_child(node)
+	_add_stretches(st.commit_to_arrays(), material, (wide - 1) * 6 * STRETCH)
+
+
+## Cuts a strip into pieces, so the parts out of view or far away cost nothing.
+func _add_stretches(arrays: Array, material: Material, each: int) -> void:
+	var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for from in range(0, order.size(), each):
+		var piece := order.slice(from, from + each)
+		var sorted := piece.duplicate()
+		sorted.sort()
+		var low := sorted[0]
+		var high := sorted[sorted.size() - 1] + 1
+		for i in piece.size():
+			piece[i] -= low
+		var part := []
+		part.resize(Mesh.ARRAY_MAX)
+		for kind in Mesh.ARRAY_MAX:
+			if arrays[kind] != null and kind != Mesh.ARRAY_INDEX:
+				var per: int = arrays[kind].size() / arrays[Mesh.ARRAY_VERTEX].size()
+				part[kind] = arrays[kind].slice(low * per, high * per)
+		part[Mesh.ARRAY_INDEX] = piece
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part)
+		mesh.surface_set_material(0, material)
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		add_child(node)
 
 
 func _road_material() -> ShaderMaterial:
@@ -196,15 +223,27 @@ func _scatter(spots: Array[Transform3D]) -> void:
 
 
 func _multimesh(mesh: Mesh, spots: Array[Transform3D], offset: Vector3) -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = spots.size()
+	for ids: PackedInt32Array in _patches(spots):
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = ids.size()
+		for k in ids.size():
+			mm.set_instance_transform(k, spots[ids[k]].translated_local(offset))
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		add_child(node)
+
+
+## Many copies are drawn a patch of the map at a time, so the ones out of view cost nothing.
+static func _patches(spots: Array[Transform3D]) -> Array:
+	var cells := {}
 	for i in spots.size():
-		mm.set_instance_transform(i, spots[i].translated_local(offset))
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = mm
-	add_child(node)
+		var key := Vector2i((Vector2(spots[i].origin.x, spots[i].origin.z) / 260.0).floor()) if spots.size() > 60 else Vector2i.ZERO
+		if not cells.has(key):
+			cells[key] = PackedInt32Array()
+		cells[key].append(i)
+	return cells.values()
 
 
 func _flat_material(color: Color, glow := 0.0) -> StandardMaterial3D:

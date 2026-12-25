@@ -9,6 +9,42 @@ static func path(id: String) -> String:
 	return FOLDER + id + ".json"
 
 
+## The route seen from above, scaled into a square from -1 to 1, for drawing on buttons.
+static func shape(id: String) -> PackedVector2Array:
+	var index := _index()
+	var known: Variant = index.get_value(id, "shape", null)
+	if known is PackedVector2Array:
+		return known
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path(id)))
+	var out := outline(data["points"]) if data is Dictionary and data.get("points") is Array else PackedVector2Array()
+	if index.has_section(id):
+		index.set_value(id, "shape", out)
+		index.save(FOLDER + "index.cfg")
+	return out
+
+
+static func outline(points: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var low := Vector2(INF, INF)
+	var high := -low
+	for i in 60:
+		var p: Array = points[i * (points.size() - 1) / 59]
+		var at := Vector2(p[0], p[2])
+		out.append(at)
+		low = low.min(at)
+		high = high.max(at)
+	var half := maxf(maxf(high.x - low.x, high.y - low.y) / 2.0, 1.0)
+	for i in out.size():
+		out[i] = (out[i] - (low + high) / 2.0) / half
+	return out
+
+
+## The text that lets a friend build the same map, or "".
+static func code(id: String) -> String:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path(id)))
+	return MapCode.write(data) if data is Dictionary else ""
+
+
 ## Newest first: [{"id", "name", "length", "open", "climb"}]
 static func all() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -32,6 +68,7 @@ static func save(track: Dictionary, id := "") -> String:
 	var index := _index()
 	for key: String in ["name", "length", "open", "climb"]:
 		index.set_value(id, key, track[key])
+	index.set_value(id, "shape", outline(track["points"]))
 	index.set_value(id, "version", track.get("version", 1) if track.has("recipe") else 0)
 	index.save(FOLDER + "index.cfg")
 	return id

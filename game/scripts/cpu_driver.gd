@@ -2,13 +2,14 @@ class_name CpuDriver
 extends AutoDriver
 ## A computer racer: picks a lane, avoids trouble, grabs items and uses them sensibly.
 
-## Speed, how often it rethinks its lane, seconds before using an item, and how often it guards.
+## Players know the middle two by the feel of the old EASY and NORMAL. Speed, how often it rethinks its lane, seconds before using an item, and how often it guards.
 ## "launch" is how often it gets a fast start, "wait_up" is how much racers ahead of the player ease off, "mercy" how much more just after the player
 ## is hit, and "chase" how much those behind push.
 const LEVELS: Array[Dictionary] = [
-	{"name": "EASY", "launch": 0.1, "pace": 0.94, "think": 0.3, "wait": 2.4, "guards": 0.5, "wait_up": 0.24, "mercy": 0.16, "chase": 0.03, "drifts": true},
-	{"name": "NORMAL", "launch": 0.3, "pace": 1.0, "think": 0.2, "wait": 1.2, "guards": 0.8, "wait_up": 0.22, "mercy": 0.14, "chase": 0.05, "drifts": true},
-	{"name": "HARD", "launch": 0.6, "pace": 1.08, "think": 0.12, "wait": 0.5, "guards": 1.0, "wait_up": 0.17, "mercy": 0.09, "chase": 0.05, "drifts": true},
+	{"name": "EASY", "launch": 0.0, "pace": 0.86, "think": 0.4, "wait": 4.5, "guards": 0.25, "wait_up": 0.3, "mercy": 0.2, "chase": 0.0, "drifts": true},
+	{"name": "NORMAL", "launch": 0.1, "pace": 0.94, "think": 0.3, "wait": 2.4, "guards": 0.5, "wait_up": 0.24, "mercy": 0.16, "chase": 0.03, "drifts": true},
+	{"name": "HARD", "launch": 0.3, "pace": 1.0, "think": 0.2, "wait": 1.2, "guards": 0.8, "wait_up": 0.22, "mercy": 0.14, "chase": 0.05, "drifts": true},
+	{"name": "EXPERT", "launch": 0.6, "pace": 1.08, "think": 0.12, "wait": 0.5, "guards": 1.0, "wait_up": 0.17, "mercy": 0.09, "chase": 0.05, "drifts": true},
 ]
 static var banding := true   ## tests turn this off to compare raw speed
 const LANES: Array[float] = [-4.8, -3.2, -1.6, 0.0, 1.6, 3.2, 4.8]
@@ -82,9 +83,20 @@ func rubber_band(gap: float) -> float:
 func _best_lane(kart: KartSim, track: Track) -> float:
 	var best := 0.0
 	var lowest := INF
+	# Only what's just ahead matters, and long roads have hundreds of coins.
+	var here := kart.hit.dist
+	var coins := track.coming_up(race.pickups.coin_dists, here, 56.0) if kart.coins < KartSim.MAX_COINS else PackedInt32Array()
+	var hazards := track.coming_up(race.pickups.hazard_dists, here, 51.0)
+	var boxes := PackedInt32Array()
+	if kart.item == Race.Item.NONE and kart.item_wait <= 0.0:
+		for i in race.boxes.size():
+			var gap := race.ahead_of(here, race.boxes[i].x)
+			if gap > 6.0 and gap < 55.0:
+				boxes.append(i)
 	for lane in LANES:
 		var cost := absf(lane - _aim) * 0.35 + absf(lane - _habit) * 0.22
-		for spot in race.pickups.hazards:
+		for i in hazards:
+			var spot := race.pickups.hazards[i]
 			cost += _danger(kart, spot.x, spot.y, lane, 2.6)
 		for trap in race.traps:
 			if trap.speed <= 0.0:
@@ -94,14 +106,12 @@ func _best_lane(kart: KartSim, track: Track) -> float:
 			if other != kart and gap > 0.0 and gap < 14.0 and other.speed < kart.speed + 1.0 and absf(other.hit.lateral - lane) < 1.9:
 				# Nobody wants a cone in the face.
 				cost += (5.0 if other.guard == Race.Item.CONE or other.guard == Race.Item.OIL else 2.5) * (1.0 - gap / 14.0)
-		if kart.item == Race.Item.NONE and kart.item_wait <= 0.0:
-			for i in race.boxes.size():
-				if race.box_waits[i] <= 0.0:
-					cost -= _lure(kart, race.boxes[i].x, race.boxes[i].y, lane, 3.0)
-		if kart.coins < KartSim.MAX_COINS:
-			for i in race.pickups.coins.size():
-				if race.pickups.waits[i] <= 0.0:
-					cost -= _lure(kart, race.pickups.coins[i].x, race.pickups.coins[i].y, lane, 0.5)
+		for i in boxes:
+			if race.box_waits[i] <= 0.0:
+				cost -= _lure(kart, race.boxes[i].x, race.boxes[i].y, lane, 3.0)
+		for i in coins:
+			if race.pickups.waits[i] <= 0.0:
+				cost -= _lure(kart, race.pickups.coins[i].x, race.pickups.coins[i].y, lane, 0.5)
 		for pad in track.pads:
 			cost -= _lure(kart, pad, 0.0, lane, 2.0)
 		for jump in track.jumps:
@@ -166,15 +176,15 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 			fire = fire or close < Race.HONK_REACH * 0.75
 		Race.Item.HOOK:
 			# Rarely worth it on someone right in front, and not on a player who was just hit.
-			var target := race.hook_candidate(kart)
+			var target := race.hook_candidate(kart) if kart.rank > 1 else race.yank_candidate(kart)
 			fire = target >= 0 and not (race.helped and target == 0 and player.shield_time > 0.0)
 		Race.Item.RED:
 			fire = fire or (kart.rank > 2 and not (race.helped and race.mercy > 0.0))
 		Race.Item.RC:
 			# One at a time on anybody, and none on a player who was just hit.
-			var target := race.next_ahead(kart, Race.RC_REACH)
+			var target := race.rc_target(kart, kart.rank == 1)
 			fire = target >= 0 and not race.chasers.any(func(c: Race.Chaser) -> bool: return c.target == target)
-			if race.helped and target == 0 and (race.spare > 0.0 or race.mercy > 0.0 or player.shield_time > 0.0):
+			if race.helped and target == 0 and (absf(player.progress - kart.progress) > 130.0 or race.spare > 0.0 or race.mercy > 0.0 or player.shield_time > 0.0):
 				fire = false
 		Race.Item.DRONE:
 			fire = kart.rank > 1 and not (race.helped and race.order[0] == 0 and race.mercy > 0.0)

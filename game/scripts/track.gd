@@ -22,6 +22,7 @@ var open := false      ## a point-to-point road instead of a loop
 var start := 0.0       ## distance of the start line
 var finish := 0.0      ## distance of the finish line on open roads
 var lap_length := 0.0  ## meters from start to finish
+var dirt := PackedByteArray()  ## 1 where the road isn't paved. Empty when it all is
 var city := {}  ## buildings, ground and landmarks for tracks made from real places
 
 
@@ -67,11 +68,23 @@ static func from_data(data: Dictionary) -> Track:
 		track.city["region"] = Region.at(lat, lon)
 		if not track.city.has("place"):
 			track.city["place"] = [lat, lon]
+	track._find_dirt()
 	for f in data.get("boost_pads", []):
 		track.pads.append(float(f) * track.length)
 	Ground.settle(track)
 	track._find_jumps()
 	return track
+
+
+func _find_dirt() -> void:
+	for run: Array in city.get("dirt", []):
+		dirt.resize(size())
+		for i in range(int(float(run[0]) * size()), mini(int(float(run[1]) * size()) + 1, size())):
+			dirt[i] = 1
+
+
+func unpaved(index: int) -> bool:
+	return not dirt.is_empty() and dirt[index] == 1
 
 
 func _build(points: PackedVector3Array) -> void:
@@ -159,6 +172,21 @@ func on_road(dist: float) -> float:
 ## Signed distance from one place to another, taking the short way round on loops.
 func ahead(from: float, to: float) -> float:
 	return to - from if open else fposmod(to - from + length / 2.0, length) - length / 2.0
+
+
+## Which of these places, listed in road order, are at most this far ahead.
+func coming_up(places: PackedFloat32Array, from: float, reach: float) -> PackedInt32Array:
+	var found := PackedInt32Array()
+	if not open and from + reach > length:
+		for i in places.size():
+			if places[i] > from + reach - length:
+				break
+			found.append(i)
+	for i in range(places.bsearch(from), places.size()):
+		if places[i] > from + reach:
+			break
+		found.append(i)
+	return found
 
 
 ## Where the grid sits, this far behind the start line.

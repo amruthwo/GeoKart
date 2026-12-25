@@ -92,7 +92,7 @@ func _run() -> void:
 	_press("FINISH")
 	await process_frame
 	check(m._menu.page == Menu.Page.CUP and Cups.trophy(1) == 1 and Cups.run.is_empty() and not Cups.playing, "36 points win the gold trophy")
-	check(Shop.bank >= bank + 300 * (m.level + 1), "and its coins")
+	check(Shop.bank >= bank + Cups.bonus(1, m.level), "and its coins")
 	await _snap("won")
 	old = current_scene
 	_press("CAPPADOCIA")

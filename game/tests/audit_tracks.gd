@@ -50,6 +50,8 @@ func _check(id: String) -> void:
 			elif h >= p.y + HIGH and not inside:
 				note.call("ground overhead", dist, h - p.y)
 		dist += 2.0
+	_check_water(track, note)
+	_check_spans(track, note)
 	# What's left of the hills around tunnels: no corner or middle of any piece may be inside.
 	if not dug.is_empty():
 		var hidden := Ground.in_tunnel(track)
@@ -87,6 +89,37 @@ func _check(id: String) -> void:
 	failures += 1
 	for kind: String in found:
 		print("%-15s %-17s %4d spots, worst %5.1f m at %.3f" % [id, kind, found[kind][0], found[kind][1], found[kind][2] / track.length])
+
+
+## Rivers, lakes and sea beside the road must lie below it, or they look like cliffs.
+func _check_water(track: Track, note: Callable) -> void:
+	var g: Dictionary = track.city.get("ground", {})
+	if g.is_empty() or not g.has("g"):
+		return
+	var cols := int(g["cols"])
+	var h: Array = g["h"]
+	for i in h.size():
+		if int(g["g"][i]) != 2:
+			continue
+		var at := Vector3(g["x"] + i % cols * g["cell"], 0, g["z"] + i / cols * g["cell"])
+		var best := 80.0 * 80.0
+		var close := -1
+		for k in range(0, track.size(), 4):
+			var d := Vector2(track.centers[k].x - at.x, track.centers[k].z - at.z).length_squared()
+			if d < best:
+				best = d
+				close = k
+		if close >= 0 and not _hidden[close] and h[i] > track.centers[close].y + 1.0:
+			note.call("water above road", track.dists[close], h[i] - track.centers[close].y)
+
+
+## A tunnel that starts where a bridge ends is nearly always a mix-up of levels in the map.
+func _check_spans(track: Track, note: Callable) -> void:
+	for a: Array in track.city.get("spans", []):
+		for b: Array in track.city.get("spans", []):
+			var gap := (float(b[0]) - float(a[1])) * track.length
+			if gap >= 0.0 and gap < 12.0 and RoadNet.is_tunnel(int(a[2])) != RoadNet.is_tunnel(int(b[2])):
+				note.call("bridge at tunnel", a[1] * track.length, gap)
 
 
 ## Something from "at" up to "tall" higher, checked against every piece of road beside it.

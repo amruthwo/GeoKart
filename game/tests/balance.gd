@@ -17,7 +17,7 @@ func _initialize() -> void:
 		var race := Race.new(track, cars, 2, rng.randi())
 		var drivers: Array[CpuDriver] = []
 		for i in 8:
-			drivers.append(CpuDriver.new(race, 1, rng.randi()))
+			drivers.append(CpuDriver.new(race, 2, rng.randi()))
 		while race.time < 260.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
 			var inputs: Array[KartInput] = []
 			for i in 8:

@@ -87,11 +87,11 @@ One item is held at a time, from item boxes. Racers further back get stronger it
 | Oil Change | Blocks one hit from behind. Anyone who rear-ends it spins out | Splashes ahead or behind. Karts lose grip |
 | Bubble Wrap | Blocks one hit from any side and bounces karts away, for 8 seconds | Bursts, shoving neighbors, with a small boost |
 | Premium Fuel | Can't be raised | One big boost, or three small ones for the back half |
-| Tow Hook | Can't be raised | Pulls alongside the racer ahead and slings past. Steals the item they have raised, or 2 coins |
+| Tow Hook | Can't be raised | Pulls alongside the racer ahead and slings past. Steals the item they have raised, or 2 coins. In first place it yanks back whoever is behind |
 | Road Rage | Can't be raised | A shockwave that slows neighbors and clears traps and R/C cars |
 | Red Light | Can't be raised | Holds everyone else to about half speed for 2.6 seconds. Bubble Wrap blocks it, and any boost runs it |
 | Repo Drone | Can't be raised | Flies to whoever is in first and spins them out. Nothing blocks it except bursting Bubble Wrap in the last half second. A ring on screen shows when. At most one every 50 seconds |
-| R/C Car | Can't be raised | Drives after the next racer ahead and spins them out. Raised items, Road Rage, and anything left on the road stop it |
+| R/C Car | Can't be raised | Chases the next racer ahead, or the one behind if aimed back, at any distance, and spins them out. Raised items, Road Rage, and anything left on the road stop it |
 
 What a box gives depends on position: the leader mostly gets things to defend with, the middle of the pack gets Road Rage and R/C Cars, and the back gets fuel, hooks and the two that reach the whole field. The leader never gets an item that needs someone ahead. After giving out a Red Light or Repo Drone, and boxes wait 14 and 50 seconds before offering the same again.
 
@@ -101,7 +101,7 @@ Item boxes come back after 2.5 seconds, or almost at once when a lone player is 
 
 ## CPU racers
 
-Seven rivals drive with the same controls and rules as players. Difficulty changes their speed, how fast they react, how often they guard and how gently they keep the pack together. After the player takes a hit, rivals ease off for up to 13 seconds.
+Seven rivals drive with the same controls and rules as players. There are four levels: Easy, Normal, Hard and Expert. Easy is gentle enough for a first race. Difficulty changes their speed, how fast they react, how often they guard and how gently they keep the pack together. After the player takes a hit, rivals ease off for up to 13 seconds.
 
 Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, acceleration, steering and weight from 0 to 5. `tests/balance.gd` races them all against each other, and all 11 lap within about 1% of the same time.
 
@@ -120,6 +120,9 @@ Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, ac
 - **Jumps:** longer tracks have orange ramps on their straights, and fast crests give some air. Drift in the air does a stunt. A drift hop is measured from the road, so it stays low going downhill.
 - **Cup grid:** the first race starts with the player near the back. After that, everyone lines up the way they finished.
 - **Track checks:** `tests/audit_tracks.gd` looks for sea, hills, streets, buildings and trees where karts drive. Run it after building tracks.
+- **Drawn in pieces:** roads, walls, coins and props are split along the route, so whatever is out of view costs nothing.
+- **Dirt roads:** the map says which roads aren't paved. They look like dirt, and karts slide more on them, go slightly slower and charge drifts faster.
+- **Steering help:** an optional nudge around corners, in the settings and pause menus.
 - **Heat:** the game draws 60 frames a second at about 1220 lines by default, with an option for 120. Devices that can't keep up switch themselves to Light detail: three-quarter sharpness, a shorter view and shadows, and a steady 30. On a Mali-G52 handheld this takes the busiest track from 20 to 34 frames a second.
 
 ## Racing help
@@ -147,12 +150,16 @@ Everything happens on the phone, with no GeoKart server. Streets, water, parks a
 - **A to B:** tap a start and a finish.
 - **Stops:** tap up to 12 places, and the game finds a loop through them. It avoids using the same street twice.
 - **Draw:** drag a finger along the streets. Ending near the start makes a loop, otherwise it's A to B.
+- **Gamepad:** a crosshair moves with the D-pad or a stick and presses whatever is under it, map or button. L1 and R1 switch between A to B, stops and draw, L2 and R2 zoom, X undoes, Y searches, Select clears and Start builds. Everything works without sticks.
+- **Sharing:** SHARE copies a map as text to send any way you like, and PASTE MAP adds it. Guests can also keep a custom map after racing it. A map shows where it was made, so think before sharing your own street.
+- **Your own cups:** pick any four tracks, built in or custom, and race them for a trophy.
 
 Every region has its own architecture. Southern France, Japan and the San Francisco Bay each have a wall design to themselves (`game/scripts/provence.gdshader`, `japan.gdshader`, `victorian.gdshader`). The others combine parts, such as brick or half-timbering, arches, shutters, balconies and gables, listed by place in `game/scripts/maps/walls.gd`.
 
-Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Loops can be up to 9 km and A to B tracks 20 km, and raced by day, at sunset or at night. Still to come: sharing tracks with friends, and signs with more jokes.
+Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Loops can be up to 9 km and A to B tracks 20 km, and raced by day, at sunset or at night. Still to come: signs with more jokes.
 
 - **Bridges and tunnels:** the map says which roads are bridges, tunnels and ramps, and how they stack. The race climbs over, dives under, and passes below other streets. Long bridges over water get towers and cables.
+- **Road signs:** big roads get overhead signs with the real street or route name, in the colors and shields of that part of the world. Small streets get a board by the road.
 - **No cliffs:** some elevation tiles are blank. They're filled in from coarser ones, and the road has a maximum steepness whatever the data says.
 - **Regional looks:** 121 local styles, 18 of them national parks and other wild places, built on 17 base kits. The closest one to the track sets the roofs, colors, balconies, trees, farmland, street life and what hangs on the walls. Adding one is a single line in `region.gd`. `tests/shot_themes.gd` takes pictures of any style.
 - **Landmarks:** famous buildings stand in their real places when a track passes within about 500 m, and well-known bridges get their own color and towers. Each is a simple model that reads at a glance at racing speed.
@@ -172,7 +179,7 @@ The garage shows each car on a turntable, with bars for its stats. Anything can 
 | Graphics, such as stripes and flames | 250 to 800 | Works on every car |
 | Speed, acceleration or steering | 150, 400, 900, 1,800 | Four levels of half a point each, for one car |
 
-Finishing pays 40 coins for first place down to 5 for eighth, with 25% more on Normal and 50% more on Hard. Fully upgrading one car costs 9,750 coins and adds about 2.4% to its top speed. Multiplayer hosts will be able to switch upgrades off.
+Finishing pays 40 coins for first place down to 5 for eighth, times 0.75 on Easy, 1.25 on Hard and 1.5 on Expert. Fully upgrading one car costs 9,750 coins and adds about 2.4% to its top speed. Multiplayer hosts can switch upgrades off.
 
 ## The ten cups
 
@@ -192,9 +199,11 @@ Four races each, listed in `game/scripts/cups.gd`.
 | Summit | Troll's Ladder | Tremola | Transylvania | Stelvio Pass |
 
 - **Points:** 10, 8, 6, 5, 4, 3, 2 and 1. The better finish in the latest race settles ties. The same seven rivals race all four.
-- **Trophies:** gold, silver and bronze, kept separately for each difficulty, with 300, 150 or 75 coins (doubled on Normal, tripled on Hard).
+- **Trophies:** gold, silver and bronze, kept separately for each difficulty, with 300, 150 or 75 coins on Normal (half on Easy, double on Hard, triple on Expert).
 - **Progress** is saved after every race, for one cup at a time. Any track can also be raced alone.
-- **Building them:** 36 of the 40 come from the same map maker players use. Their stops are in `game/tests/data/places.json`, and `tests/build_cups.gd` builds them. `tests/test_cups.gd` races eight CPU cars on every one.
+- **More tracks:** 15 extra roads outside the cups, such as Paris, London, Osaka and Death Road, are under ALL TRACKS.
+- **Length:** most races take 4 to 8 minutes.
+- **Building them:** all but two of the tracks come from the same map maker players use. Their stops are in `game/tests/data/places.json`, and `tests/build_cups.gd` builds them. `tests/test_cups.gd` races eight CPU cars on every one.
 - **Hairpins:** corners are at least 12.5 m in radius. Roads that double back swell open into proper switchbacks. The steepest slope is 20%, and mountains that average more than 11% are scaled down.
 - **Still to do:** lap records in cups, landmarks and jokes for each place, and reverse or night versions.
 
@@ -210,8 +219,12 @@ Four races each, listed in `game/scripts/cups.gd`.
 8. **Multiplayer.** Local Wi-Fi first, then a hotspot hosted by one phone. Up to eight people, with CPU cars in the empty seats.
    - **Working between two copies of the game on one computer:** finding nearby games, six-character codes, the lobby, sharing custom tracks, racing, and leaving.
    - **How it runs:** the host's race is the real one (`host_sync.gd`). Each guest runs its own copy slightly ahead (`guest_sync.gd`), so steering is instant, and replays the last few ticks whenever a snapshot arrives, 20 times a second. A CPU drives for anyone who goes quiet.
-   - **Still to do:** tests between real phones and over a hotspot, QR codes, and invite links.
-9. **Stretch: web app.** Playable on iPhone from the home screen, solo play first, then joining local races.
+   - **Tested** between two real devices on Wi-Fi.
+   - **Ways to play:** a single race, a cup, or an endless vote where everyone picks from four tracks and ties are drawn at random. The host picks the time of day.
+   - **Hotspot:** START A HOTSPOT appears when there's no Wi-Fi, with a QR code that joins the network. The game then shows up under GAMES NEARBY. It uses a little Java (`android/src`) added to Godot's template by `android/make_template.sh`, which has to run once before exporting.
+   - **Still to do:** a race over that hotspot between real devices, and invite links or a QR code that open the game itself.
+9. **Weather.** Rain and snow as a choice next to the time of day, then ice and sand where the climate has them. Less grip, longer slides, and tires that show it.
+10. **Stretch: web app.** Playable on iPhone from the home screen, solo play first, then joining local races.
 
 Multiplayer and web support shape the code from phase 1: driving runs on a fixed tick from plain input values, and nothing depends on Android-only rendering.
 

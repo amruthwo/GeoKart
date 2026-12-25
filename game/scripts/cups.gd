@@ -9,38 +9,116 @@ const MEDALS: Array[Color] = [Color(1.0, 0.8, 0.2), Color(0.8, 0.85, 0.92), Colo
 const MEDAL_NAMES: Array[String] = ["GOLD", "SILVER", "BRONZE"]
 ## Each track is [file, name, laps, where it is].
 const LIST: Array[Dictionary] = [
-	{"name": "ROAD TRIP", "color": Color(0.95, 0.25, 0.4), "tracks": [["las_vegas", "LAS VEGAS", 2, "NEVADA"], ["grandcanyon", "GRAND CANYON", 1, "ARIZONA"], ["bigsur", "BIG SUR", 1, "CALIFORNIA"], ["san_francisco", "SAN FRANCISCO", 3, "CALIFORNIA"]]},
-	{"name": "CROSSROADS", "color": Color(0.1, 0.6, 0.65), "tracks": [["istanbul", "ISTANBUL", 2, "TÜRKİYE"], ["cappadocia", "CAPPADOCIA", 1, "TÜRKİYE"], ["ankara", "ANKARA", 1, "TÜRKİYE"], ["bosphorus", "TWO CONTINENTS", 1, "ISTANBUL, TÜRKİYE"]]},
-	{"name": "RIVIERA", "color": Color(0.1, 0.52, 0.86), "tracks": [["portofino", "PORTOFINO", 1, "ITALY"], ["eze", "RIVIERA CORNICHE", 1, "FRANCE"], ["amalfi", "AMALFI COAST", 1, "ITALY"], ["monaco", "MONACO", 2, "MONTE CARLO"]]},
-	{"name": "NEON", "color": Color(0.7, 0.2, 0.8), "tracks": [["tokyo", "TOKYO", 2, "JAPAN"], ["seoul", "SEOUL", 1, "SOUTH KOREA"], ["singapore", "SINGAPORE", 2, "MARINA BAY"], ["hongkong", "HONG KONG", 1, "VICTORIA PEAK"]]},
+	{"name": "ROAD TRIP", "color": Color(0.95, 0.25, 0.4), "tracks": [["las_vegas", "LAS VEGAS", 3, "NEVADA"], ["grandcanyon", "GRAND CANYON", 1, "ARIZONA"], ["bigsur", "BIG SUR", 1, "CALIFORNIA"], ["san_francisco", "SAN FRANCISCO", 4, "CALIFORNIA"]]},
+	{"name": "CROSSROADS", "color": Color(0.1, 0.6, 0.65), "tracks": [["istanbul", "ISTANBUL", 3, "TÜRKİYE"], ["cappadocia", "CAPPADOCIA", 1, "TÜRKİYE"], ["ankara", "ANKARA", 2, "TÜRKİYE"], ["bosphorus", "TWO CONTINENTS", 1, "ISTANBUL, TÜRKİYE"]]},
+	{"name": "RIVIERA", "color": Color(0.1, 0.52, 0.86), "tracks": [["portofino", "PORTOFINO", 1, "ITALY"], ["eze", "RIVIERA CORNICHE", 1, "FRANCE"], ["amalfi", "AMALFI COAST", 1, "ITALY"], ["monaco", "MONACO", 5, "MONTE CARLO"]]},
+	{"name": "NEON", "color": Color(0.7, 0.2, 0.8), "tracks": [["tokyo", "TOKYO", 4, "JAPAN"], ["seoul", "SEOUL", 1, "SOUTH KOREA"], ["singapore", "SINGAPORE", 3, "MARINA BAY"], ["hongkong", "HONG KONG", 1, "VICTORIA PEAK"]]},
 	{"name": "FRONTIER", "color": Color(0.85, 0.42, 0.12), "tracks": [["goldengate", "GOLDEN GATE", 1, "CALIFORNIA"], ["yosemite", "YOSEMITE", 1, "CALIFORNIA"], ["dragon", "DRAGON'S TAIL", 1, "TENNESSEE"], ["pikespeak", "PIKES PEAK", 1, "COLORADO"]]},
-	{"name": "OLD WORLD", "color": Color(0.72, 0.5, 0.15), "tracks": [["rome", "ROME", 2, "ITALY"], ["prague", "PRAGUE", 2, "CZECHIA"], ["lisbon", "LISBON", 2, "PORTUGAL"], ["edinburgh", "EDINBURGH", 1, "SCOTLAND"]]},
-	{"name": "ISLAND", "color": Color(0.1, 0.66, 0.42), "tracks": [["havana", "HAVANA", 1, "CUBA"], ["reykjavik", "REYKJAVIK", 2, "ICELAND"], ["hana", "HANA ROAD", 1, "MAUI, HAWAII"], ["madeira", "MADEIRA", 1, "PORTUGAL"]]},
+	{"name": "OLD WORLD", "color": Color(0.72, 0.5, 0.15), "tracks": [["rome", "ROME", 3, "ITALY"], ["prague", "PRAGUE", 3, "CZECHIA"], ["lisbon", "LISBON", 4, "PORTUGAL"], ["edinburgh", "EDINBURGH", 2, "SCOTLAND"]]},
+	{"name": "ISLAND", "color": Color(0.1, 0.66, 0.42), "tracks": [["havana", "HAVANA", 1, "CUBA"], ["reykjavik", "REYKJAVIK", 5, "ICELAND"], ["hana", "HANA ROAD", 1, "MAUI, HAWAII"], ["madeira", "MADEIRA", 1, "PORTUGAL"]]},
 	{"name": "SOUTHERN", "color": Color(0.35, 0.6, 0.15), "tracks": [["sydney", "SYDNEY", 1, "AUSTRALIA"], ["greatocean", "GREAT OCEAN ROAD", 1, "AUSTRALIA"], ["chapmans", "CHAPMAN'S PEAK", 1, "SOUTH AFRICA"], ["rio", "RIO", 1, "BRAZIL"]]},
-	{"name": "HIGH EAST", "color": Color(0.85, 0.3, 0.55), "tracks": [["kathmandu", "KATHMANDU", 1, "NEPAL"], ["haivan", "HAI VAN PASS", 1, "VIETNAM"], ["irohazaka", "IROHAZAKA", 1, "JAPAN"], ["tianmen", "HEAVEN'S GATE", 1, "ZHANGJIAJIE, CHINA"]]},
+	{"name": "HIGH EAST", "color": Color(0.85, 0.3, 0.55), "tracks": [["kathmandu", "KATHMANDU", 2, "NEPAL"], ["haivan", "HAI VAN PASS", 1, "VIETNAM"], ["irohazaka", "IROHAZAKA", 1, "JAPAN"], ["tianmen", "HEAVEN'S GATE", 1, "ZHANGJIAJIE, CHINA"]]},
 	{"name": "SUMMIT", "color": Color(0.3, 0.38, 0.75), "tracks": [["trollstigen", "TROLL'S LADDER", 1, "NORWAY"], ["gotthard", "TREMOLA", 1, "SWITZERLAND"], ["transfagarasan", "TRANSYLVANIA", 1, "ROMANIA"], ["stelvio", "STELVIO PASS", 1, "ITALY"]]},
 ]
+
+## Tracks outside the cups, for single races, multiplayer and custom cups.
+const EXTRAS := {"name": "EXTRAS", "color": Color(0.35, 0.32, 0.55), "tracks": [
+	["paris", "PARIS", 2, "FRANCE"], ["london", "LONDON", 4, "ENGLAND"], ["osaka", "OSAKA", 5, "JAPAN"], ["izmir", "IZMIR", 2, "TÜRKİYE"],
+	["kas", "TURQUOISE COAST", 1, "KAŞ, TÜRKİYE"], ["santorini", "SANTORINI", 1, "GREECE"], ["copacabana", "COPACABANA", 1, "BRAZIL"], ["mulholland", "MULHOLLAND", 1, "CALIFORNIA"],
+	["glockner", "GROSSGLOCKNER", 1, "AUSTRIA"], ["greenhell", "GREEN HELL", 1, "GERMANY"], ["haruna", "MOUNT HARUNA", 1, "JAPAN"], ["lapaz", "DEATH ROAD", 1, "BOLIVIA"],
+	["crownrange", "CROWN RANGE", 1, "NEW ZEALAND"], ["hafeet", "DESERT PEAK", 1, "UNITED ARAB EMIRATES"], ["atlantic", "ATLANTIC ROAD", 1, "NORWAY"],
+]}
 
 static var path := "user://cups.cfg"   ## tests use their own
 static var playing := false            ## the race being driven counts toward the saved cup
 static var run := {}                   ## {"cup", "race", "level", "cars", "points", "grid"}
+static var mine: Array[Dictionary] = []    ## the player's own cups: {"name", "ids"}, four tracks each
 static var trophies := {}              ## "cup name/level" -> 1 for gold, 2, 3
+
+
+## The built-in cups, then the player's own. Cups are known by their place in this list.
+static func all() -> Array[Dictionary]:
+	var out := LIST.duplicate()
+	for c in mine:
+		out.append({"name": c["name"], "color": Color(0.16, 0.44, 0.62), "tracks": c["ids"].map(row), "mine": true})
+	return out
+
+
+## [file, name, laps, where] of any track, built in or the player's own. The name is "" when it's gone.
+static func row(id: String) -> Array:
+	for cup in LIST + [EXTRAS]:
+		for t: Array in cup["tracks"]:
+			if t[0] == id:
+				return t
+	for t in TrackShelf.all():
+		if t["id"] == id:
+			return [id, String(t["name"]).to_upper(), laps_for(t["length"], t["open"]), ""]
+	return [id, "", 1, ""]
+
+
+## Laps that make a race of five minutes or so.
+static func laps_for(length: float, open: bool) -> int:
+	return 1 if open else clampi(roundi(10500.0 / maxf(length, 1.0)), 1, 9)
+
+
+## Whether every track of a cup is still there.
+static func whole(cup: int) -> bool:
+	return all()[cup]["tracks"].all(func(t: Array) -> bool: return t[1] != "")
+
+
+static func add_cup(name: String, ids: Array) -> int:
+	mine.append({"name": name, "ids": ids.duplicate()})
+	keep()
+	return LIST.size() + mine.size() - 1
+
+
+static func drop_cup(cup: int) -> void:
+	for l in CpuDriver.LEVELS.size():
+		trophies.erase(_key(cup, l))
+	mine.remove_at(cup - LIST.size())
+	if run.get("cup", -1) == cup:
+		run = {}
+		playing = false
+	elif run.get("cup", -1) > cup:
+		run["cup"] -= 1
+	keep()
+
+
+static func free_name() -> String:
+	var n := 1
+	while mine.any(func(c: Dictionary) -> bool: return c["name"] == "MY CUP %d" % n):
+		n += 1
+	return "MY CUP %d" % n
 
 
 static func restore() -> void:
 	var config := ConfigFile.new()
 	config.load(path)
+	mine.clear()
+	for c: Variant in config.get_value("cups", "mine", []):
+		if c is Dictionary and c.get("name") is String and c.get("ids") is Array and c["ids"].size() == 4:
+			mine.append(c)
 	trophies = config.get_value("cups", "trophies", {})
 	run = config.get_value("cups", "run", {})
+	if int(config.get_value("cups", "levels", 3)) < 4:
+		# Before there was an easier level, every level's number was one lower.
+		var moved := {}
+		for key: String in trophies:
+			moved["%s/%d" % [key.get_slice("/", 0), int(key.get_slice("/", 1)) + 1]] = trophies[key]
+		trophies = moved
+		if run.has("level"):
+			run["level"] += 1
 	# A cup saved by a different version may no longer fit.
-	if not run.is_empty() and (run.get("cup", -1) not in range(LIST.size()) or run.get("race", -1) not in range(4) or run.get("cars", []).size() != run.get("points", []).size() or run["cars"].size() < 2 or run["cars"].any(func(c: int) -> bool: return c < 0 or c >= Garage.CARS.size())):
+	if not run.is_empty() and (run.get("cup", -1) not in range(LIST.size() + mine.size()) or run.get("race", -1) not in range(4) or run.get("cars", []).size() != run.get("points", []).size() or run["cars"].size() < 2 or run["cars"].any(func(c: int) -> bool: return c < 0 or c >= Garage.CARS.size())):
 		run = {}
 
 
 static func keep() -> void:
 	var config := ConfigFile.new()
+	config.set_value("cups", "levels", 4)
 	config.set_value("cups", "trophies", trophies)
 	config.set_value("cups", "run", run)
+	config.set_value("cups", "mine", mine)
 	config.save(path)
 
 
@@ -68,7 +146,7 @@ static func lineup(car: int) -> Array[int]:
 
 
 static func track() -> String:
-	return LIST[run["cup"]]["tracks"][run["race"]][0]
+	return all()[run["cup"]]["tracks"][run["race"]][0]
 
 
 static func last_race() -> bool:
@@ -110,7 +188,7 @@ static func finish_race(order: Array) -> int:
 
 
 static func bonus(place: int, level: int) -> int:
-	return BONUS[place - 1] * (level + 1) if place in [1, 2, 3] else 0
+	return int(BONUS[place - 1] * [0.5, 1.0, 2.0, 3.0][level]) if place in [1, 2, 3] else 0
 
 
 ## The best trophy won at a difficulty, or at any with -1. 0 for none.
@@ -123,12 +201,12 @@ static func trophy(cup: int, level := -1) -> int:
 
 
 static func _key(cup: int, level: int) -> String:
-	return "%s/%d" % [LIST[cup]["name"], level]
+	return "%s/%d" % [all()[cup]["name"], level]
 
 
 ## Where a built-in track is, or "".
 static func where(track_id: String) -> String:
-	for cup in LIST:
+	for cup in LIST + [EXTRAS]:
 		for t: Array in cup["tracks"]:
 			if t[0] == track_id:
 				return t[3]

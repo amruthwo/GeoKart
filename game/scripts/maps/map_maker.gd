@@ -8,11 +8,14 @@ signal race_pressed(id: String)
 enum Way { A_TO_B, STOPS, DRAW }
 const WAY_NAMES: Array[String] = ["A TO B", "STOPS", "DRAW"]
 const HINTS: Array[String] = ["TAP A START, THEN A FINISH", "TAP PLACES TO DRIVE THROUGH. WE'LL FIND THE WAY ROUND", "DRAG A FINGER ALONG THE STREETS. END WHERE YOU STARTED FOR A LOOP"]
+const PAD_HINTS: Array[String] = ["A: MARK THE START, THEN THE FINISH", "A: ADD A STOP. WE'LL FIND THE WAY ROUND", "HOLD A AND MOVE ALONG THE STREETS. END WHERE YOU STARTED FOR A LOOP"]
 const LOOKS: Array[String] = ["day", "sunset", "night"]
 const RED := Color(0.95, 0.25, 0.4)
 const GREEN := Color(0.15, 0.72, 0.35)
 const PURPLE := Color(0.27, 0.18, 0.52)
 const MAX_TILES := 44
+const L2 := 15 as JoyButton     ## how Android reports triggers that are only buttons
+const R2 := 16 as JoyButton
 
 var way := Way.STOPS
 var store := GeoStore.new()
@@ -37,6 +40,8 @@ var _ticket := 0               ## so late answers to old questions are ignored
 var _card: Control
 var _made := {}
 var _made_id := ""
+var _held := 0.0              ## how long the D-pad has been down
+var _pad := false              ## a gamepad is being used
 var _redo := {}                ## an older track being rebuilt: {"id", "name", "look"}
 
 
@@ -101,7 +106,112 @@ func _arrange() -> void:
 	_clear.position = Vector2(size.x - 380, size.y - 98)
 
 
-func _process(_dt: float) -> void:
+## Gamepads get a crosshair that works like a finger, on the map and on the buttons.
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventMouseButton:
+		_set_pad(false)
+		return
+	if event is InputEventJoypadMotion and absf(event.axis_value) > 0.5:
+		_set_pad(true)
+	if not event is InputEventJoypadButton:
+		if _pad and event is InputEventJoypadMotion and _card == null:
+			accept_event()   # so the stick doesn't also walk through the buttons
+		return
+	_set_pad(true)
+	if _card:
+		if event.pressed and event.button_index == JOY_BUTTON_B:
+			for b in _card.get_children():
+				if b is InkButton and b.words == "CHANGE IT":
+					b.pressed.emit()
+			accept_event()
+		return
+	accept_event()
+	if event.button_index == JOY_BUTTON_A:
+		if _search.has_focus():
+			if event.pressed:
+				_find(_search.text)
+		else:
+			var over := _under_aim()
+			if over and event.pressed and canvas.trace.is_empty():
+				if over is LineEdit:
+					_type()
+				elif not (over as InkButton).disabled:
+					(over as InkButton).pressed.emit()
+			elif not over or not canvas.trace.is_empty():
+				canvas.press_aim(event.pressed)
+		return
+	if not event.pressed:
+		return
+	match event.button_index:
+		JOY_BUTTON_B:
+			if _search.has_focus():
+				_search.release_focus()
+			elif canvas.trace.is_empty():
+				close()
+		JOY_BUTTON_X: undo()
+		JOY_BUTTON_BACK: clear()
+		JOY_BUTTON_Y:
+			_type()
+		JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
+			if _busy != "build":
+				set_way(posmod(way + (1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1), 3) as Way)
+		JOY_BUTTON_START:
+			if not _build.disabled:
+				build()
+
+
+func _type() -> void:
+	_search.grab_focus()
+	_search.select_all()
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		DisplayServer.virtual_keyboard_show(_search.text)
+
+
+## The button under the crosshair.
+func _under_aim() -> Control:
+	for c in get_children():
+		if (c is InkButton or c is LineEdit) and c.visible and Rect2(c.position, c.size).has_point(canvas.aim):
+			return c
+	return null
+
+
+func _set_pad(on: bool) -> void:
+	if on != _pad:
+		_pad = on
+		canvas.crosshair = on
+		if on and canvas.aim == Vector2.ZERO:
+			canvas.aim = size / 2.0
+		canvas.refresh()
+
+
+func _steer_pad(dt: float) -> void:
+	if not _pad or _card or _busy == "build" or Input.get_connected_joypads().is_empty():
+		return
+	var id: int = Input.get_connected_joypads()[0]
+	var by := _stick(id, JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y)
+	# The D-pad starts slowly, for placing things exactly, and speeds up while it's held.
+	var pad := Vector2(int(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_RIGHT)) - int(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_LEFT)), int(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_DOWN)) - int(Input.is_joy_button_pressed(id, JOY_BUTTON_DPAD_UP)))
+	_held = _held + dt if pad != Vector2.ZERO else 0.0
+	by += pad.normalized() * pad_pace(_held)
+	canvas.move_aim(by * size.y * 0.9 * dt)
+	canvas.slide(_stick(id, JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y) * size.y * 1.1 * dt)
+	# Some devices send L2 and R2 as plain buttons.
+	var closer := maxf(Input.get_joy_axis(id, JOY_AXIS_TRIGGER_RIGHT), float(Input.is_joy_button_pressed(id, R2))) - maxf(Input.get_joy_axis(id, JOY_AXIS_TRIGGER_LEFT), float(Input.is_joy_button_pressed(id, L2)))
+	canvas.zoom_aim(closer * 1.8 * dt if absf(closer) > 0.1 else 0.0)
+
+
+static func pad_pace(held: float) -> float:
+	return lerpf(0.14, 0.9, smoothstep(0.15, 1.1, held))
+
+
+## A light push is slow enough to follow a street.
+static func _stick(id: int, across: JoyAxis, down: JoyAxis) -> Vector2:
+	var by := Vector2(Input.get_joy_axis(id, across), Input.get_joy_axis(id, down))
+	return by.normalized() * pow(clampf((by.length() - 0.16) / 0.84, 0.0, 1.0), 1.7)
+
+
+func _process(dt: float) -> void:
+	_steer_pad(dt)
 	for i in 3:
 		_tabs[i].color = RED if i == way else PURPLE
 	_undo.disabled = _stops.is_empty() and _line.is_empty()
@@ -111,7 +221,7 @@ func _process(_dt: float) -> void:
 
 
 func _draw_top(top: Control) -> void:
-	var words := _hint if Time.get_ticks_msec() < _hint_until else HINTS[way]
+	var words := _hint if Time.get_ticks_msec() < _hint_until else PAD_HINTS[way] if _pad else HINTS[way]
 	if _busy == "map":
 		words = "LOADING STREETS %d%%" % int(store.ready_share() * 100.0)
 	elif _busy == "route":
@@ -125,6 +235,16 @@ func _draw_top(top: Control) -> void:
 	if _card == null:
 		Ink.plate(top, Rect2(34, size.y - 104, wide, 46), Color(0.17, 0.11, 0.36), 8)
 		Ink.text(top, words, Vector2(34 + wide / 2, size.y - 81), 28)
+	if _pad and _card == null:
+		var keys := "L1 R1: %s    L2 R2: ZOOM    X: UNDO    Y: SEARCH    SELECT: CLEAR    START: BUILD" % " / ".join(WAY_NAMES)
+		var long := Ink.FONT.get_string_size(keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40
+		Ink.plate(top, Rect2(34, size.y - 150, long, 38), Color(0.17, 0.11, 0.36), 8)
+		Ink.text(top, keys, Vector2(34 + long / 2, size.y - 131), 22, Color(1.0, 0.85, 0.25), 6)
+	if _pad and _card == null and _busy != "build":
+		for layer: Array in [[9.0, Ink.DARK], [4.0, Color(1.0, 0.85, 0.25)]]:
+			top.draw_arc(canvas.aim, 24, 0, TAU, 32, layer[1], layer[0], true)
+			for arm: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				top.draw_line(canvas.aim + arm * 14, canvas.aim + arm * 40, layer[1], layer[0], true)
 	top.draw_rect(Rect2(0, size.y - 38, 960, 38), Color(1, 1, 1, 0.8))
 	top.draw_string(ThemeDB.fallback_font, Vector2(36, size.y - 18), "© OpenStreetMap contributors · OpenFreeMap © OpenMapTiles · Sentinel-2 cloudless by EOX (Copernicus data 2016 & 2017)", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ink.DARK)
 
@@ -151,9 +271,14 @@ func _find(words: String) -> void:
 ## Builds a saved track again from its recipe, to bring it up to date.
 func rebuild(id: String) -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TrackShelf.path(id)))
-	var recipe: Dictionary = data["recipe"]
+	remake({"id": id, "name": data["name"], "look": data["city"].get("look", "day"), "recipe": data["recipe"]})
+
+
+## Builds from a recipe: an older track's, or one from a friend, which gets a new "id" when that is "".
+func remake(map: Dictionary) -> void:
+	var recipe: Dictionary = map["recipe"]
 	set_way(int(recipe["way"]) as Way)
-	_redo = {"id": id, "name": data["name"], "look": data["city"].get("look", "day")}
+	_redo = {"id": map["id"], "name": map["name"], "look": map["look"]}
 	_stops.assign(recipe["stops"])
 	_line = recipe["line"]
 	_forget()
@@ -164,9 +289,17 @@ func rebuild(id: String) -> void:
 
 # --- Choosing the way
 func set_way(value: Way) -> void:
+	# Places already marked still count when going between A to B and stops.
+	var keep: Array[Array] = []
+	if value != Way.DRAW and way != Way.DRAW:
+		keep = _stops.duplicate() if value == Way.STOPS or _stops.size() < 3 else [_stops[0], _stops[-1]] as Array[Array]
 	way = value
 	canvas.drawing = way == Way.DRAW
 	clear()
+	if not keep.is_empty():
+		_stops = keep
+		_forget()
+		_plan()
 
 
 func clear() -> void:
@@ -229,8 +362,8 @@ static func tile_of(p: Array) -> Vector2i:
 
 
 ## Whether this spot on the map is within about a tile of the line through the stops.
-static func _on_the_way(places: Array, at: Vector2) -> bool:
-	var near := 1.25 / (1 << RoadNet.ZOOM)
+static func _on_the_way(places: Array, at: Vector2, reach := 1.25) -> bool:
+	var near := reach / (1 << RoadNet.ZOOM)
 	for i in places.size() - 1:
 		var a := Vector2(places[i][0], places[i][1])
 		var b := Vector2(places[i + 1][0], places[i + 1][1])
@@ -240,7 +373,7 @@ static func _on_the_way(places: Array, at: Vector2) -> bool:
 
 
 ## Loads the streets around the stops, then looks for a way through them.
-func _plan() -> void:
+func _plan(wider := false) -> void:
 	var places: Array = _line if way == Way.DRAW else _stops
 	if places.size() < 2:
 		return
@@ -251,14 +384,16 @@ func _plan() -> void:
 		low = low.min(Vector2(p[0] * n, p[1] * n))
 		high = high.max(Vector2(p[0] * n, p[1] * n))
 	# Room on every side for the way round and the scenery.
-	low -= Vector2.ONE * 0.4
-	high += Vector2.ONE * 0.4
+	low -= Vector2.ONE * (1.2 if wider else 0.4)
+	high += Vector2.ONE * (1.2 if wider else 0.4)
 	var keys: Array[Vector2i] = []
 	for tx in range(int(low.x), int(high.x) + 1):
 		for ty in range(int(low.y), int(high.y) + 1):
-			if way == Way.A_TO_B and not _on_the_way(places, Vector2(tx + 0.5, ty + 0.5) / n):
+			if way == Way.A_TO_B and not _on_the_way(places, Vector2(tx + 0.5, ty + 0.5) / n, 2.3 if wider else 1.25):
 				continue
 			keys.append(Vector2i(tx, ty))
+	if wider and (keys.size() > MAX_TILES or keys == _net_keys):
+		return
 	if keys.size() > MAX_TILES:
 		_say("THAT'S TOO FAR FOR ONE TRACK. KEEP %s UNDER %s" % ["A TO B" if way == Way.A_TO_B else "LOOPS", Units.far(TrackMaker.LONGEST_OPEN if way == Way.A_TO_B else TrackMaker.LONGEST)])
 		return
@@ -266,10 +401,10 @@ func _plan() -> void:
 	var ticket := _ticket
 	store.need(keys, func() -> void:
 		if ticket == _ticket:
-			_find_way(keys))
+			_find_way(keys, wider))
 
 
-func _find_way(keys: Array[Vector2i]) -> void:
+func _find_way(keys: Array[Vector2i], wider := true) -> void:
 	_busy = "route"
 	if keys != _net_keys or _net == null:
 		var parts := {}
@@ -310,6 +445,8 @@ func _find_way(keys: Array[Vector2i]) -> void:
 	_busy = ""
 	if found.has("error"):
 		_say(found["error"])
+		if not wider:
+			_plan(true)   # Mountain roads wander a long way off the straight line.
 		return
 	var most := TrackMaker.LONGEST if loop else TrackMaker.LONGEST_OPEN
 	if found["length"] * TrackMaker.SCALE > most:
@@ -435,6 +572,9 @@ func _show_card() -> void:
 		keep.call()
 		_remember()
 		race_pressed.emit(_made_id), InkButton.Look.PLATE, 50))
+	if _pad:
+		InkButton.show_focus = true
+		(_card.get_child(_card.get_child_count() - 1) as InkButton).grab_focus()
 
 
 func _close_card() -> void:

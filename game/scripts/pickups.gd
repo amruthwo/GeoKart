@@ -13,8 +13,8 @@ var coins := PackedVector3Array()    ## x: distance along the lap, y: sideways o
 var hazards := PackedVector3Array()
 var waits := PackedFloat32Array()    ## seconds until each coin returns, 0 when it's there
 var changed: Array[int] = []         ## coins taken or returned in the last step
-var _coin_dists := PackedFloat32Array()
-var _hazard_dists := PackedFloat32Array()
+var coin_dists := PackedFloat32Array()
+var hazard_dists := PackedFloat32Array()
 
 
 func _init(source: Track) -> void:
@@ -34,9 +34,9 @@ func _init(source: Track) -> void:
 		group += 1
 	waits.resize(coins.size())
 	for spot in coins:
-		_coin_dists.append(spot.x)
+		coin_dists.append(spot.x)
 	for spot in hazards:
-		_hazard_dists.append(spot.x)
+		hazard_dists.append(spot.x)
 
 
 func place(spot: Vector3) -> Vector3:
@@ -61,15 +61,15 @@ func tick(dt: float) -> void:
 
 func touch(kart: KartSim) -> void:
 	# Both lists run in order along the road, so only the few right here need a look.
-	for i in range(_coin_dists.bsearch(kart.hit.dist - COIN_REACH), coins.size()):
-		if _coin_dists[i] > kart.hit.dist + COIN_REACH:
+	for i in range(coin_dists.bsearch(kart.hit.dist - COIN_REACH), coins.size()):
+		if coin_dists[i] > kart.hit.dist + COIN_REACH:
 			break
 		if waits[i] <= 0.0 and _touches(kart, coins[i], COIN_REACH):
 			kart.add_coin()
 			waits[i] = COIN_RESPAWN
 			changed.append(i)
-	for i in range(_hazard_dists.bsearch(kart.hit.dist - HAZARD_REACH), hazards.size()):
-		if _hazard_dists[i] > kart.hit.dist + HAZARD_REACH:
+	for i in range(hazard_dists.bsearch(kart.hit.dist - HAZARD_REACH), hazards.size()):
+		if hazard_dists[i] > kart.hit.dist + HAZARD_REACH:
 			break
 		if _touches(kart, hazards[i], HAZARD_REACH):
 			kart.take_hit()

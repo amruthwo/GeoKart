@@ -22,6 +22,7 @@ var _ring: MeshInstance3D
 var _ring_age := 9.0
 var _sounds := {}
 var _lights: Array[Node3D] = []    ## a red light over each kart it holds up
+var _yanks := {}                   ## who has just hooked someone behind: [their id, seconds left]
 var _chasers := {}                 ## Race.Chaser id: Node3D
 
 
@@ -149,10 +150,17 @@ func show_step(dt: float) -> void:
 			_lights[i].reset_physics_interpolation()
 		_lights[i].visible = held
 		var cable := _cables[i]
-		cable.visible = kart.hook_target >= 0
+		# A hook thrown behind lets go at once, but the cable stays long enough to see.
+		var held_by := kart.hook_target
+		if held_by < 0 and _yanks.has(i):
+			_yanks[i][1] -= dt
+			held_by = _yanks[i][0]
+			if _yanks[i][1] <= 0.0:
+				_yanks.erase(i)
+		cable.visible = held_by >= 0
 		if cable.visible:
 			var a := kart.pos + Vector3.UP * 0.5
-			var b := race.karts[kart.hook_target].pos + Vector3.UP * 0.5
+			var b := race.karts[held_by].pos + Vector3.UP * 0.5
 			if a.distance_to(b) > 0.5:
 				cable.transform = Transform3D(Basis.looking_at(b - a).scaled_local(Vector3(1, 1, a.distance_to(b))), (a + b) / 2.0)
 	for i in _callouts.size():
@@ -189,6 +197,9 @@ func _react(e: Array) -> void:
 		"downed":
 			_say("downed", at)
 			_play("pop", at, -2.0, 1.2)
+		"yank":
+			_yanks[e[1]] = [e[2], 0.6]
+			_play("pop", at, -4.0, 0.8)
 		"steal", "snatch":
 			_say("steal", at)
 			_play("pop", at, -4.0, 1.3)
@@ -248,7 +259,7 @@ func _show_chasers() -> void:
 			node.scale = Vector3.ONE * 1.25
 			node.rotation = Vector3(-0.2, atan2(-right.z, right.x), 0.12 * sin(chaser.age * 6.0))
 		else:
-			node.rotation = Vector3(0.03 * sin(chaser.age * 40.0), atan2(-right.z, right.x) + 0.1 * sin(chaser.age * 9.0), 0)
+			node.rotation = Vector3(0.03 * sin(chaser.age * 40.0), atan2(-right.z, right.x) + PI * chaser.back + 0.1 * sin(chaser.age * 9.0), 0)
 		if fresh:
 			node.reset_physics_interpolation()
 	for id: int in _chasers.keys():

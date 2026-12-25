@@ -34,7 +34,17 @@ void fragment() {
 		col = mix(col, vec3(0.5, 0.42, 0.36), mortar);
 	}
 
-	float wear = smoothstep(0.25, 0.6, grain + 0.15);
+	// Unpaved: packed earth with wheel ruts and loose stones, and no paint.
+	float dirt = smoothstep(0.3, 0.7, UV2.x + (grain - 0.5) * 0.5 * step(0.01, UV2.x));
+	if (dirt > 0.0) {
+		vec3 earth = mix(vec3(0.24, 0.145, 0.075), vec3(0.42, 0.28, 0.16), blotch * 0.6 + grain * 0.4) * (0.75 + 0.5 * fine);
+		earth *= 1.0 - 0.32 * exp(-pow((ax - 2.0) * 1.3, 2.0));
+		earth = mix(earth, vec3(0.5, 0.42, 0.33), smoothstep(0.68, 0.78, fine) * 0.6);
+		col = mix(col, earth, dirt);
+		rough = mix(rough, 1.0, dirt);
+	}
+
+	float wear = smoothstep(0.25, 0.6, grain + 0.15) * (1.0 - dirt);
 	float dash = step(fract(UV.y / 9.0), 0.4);
 	float center = (1.0 - smoothstep(0.09, 0.09 + aa, ax)) * dash;
 	float edge = 1.0 - smoothstep(0.08, 0.08 + aa, abs(ax - (half_width - 1.1)));
@@ -44,7 +54,7 @@ void fragment() {
 	if (abs(UV.y - start_line) < 1.21 || abs(UV.y - finish_line) < 1.21) {
 		col = mix(vec3(0.03), vec3(0.9), mod(floor(x / 0.8) + floor(UV.y / 0.8), 2.0));
 	}
-	float kerb = smoothstep(half_width - 0.7, half_width - 0.7 + aa, ax);
+	float kerb = smoothstep(half_width - 0.7, half_width - 0.7 + aa, ax) * (1.0 - dirt);
 	col = mix(col, mix(vec3(0.8, 0.05, 0.06), vec3(0.88), step(0.5, fract(UV.y / 3.0))) * (0.8 + 0.25 * grain), kerb);
 
 	float grass = smoothstep(half_width, half_width + 0.25, ax + (grain - 0.5) * 0.5);

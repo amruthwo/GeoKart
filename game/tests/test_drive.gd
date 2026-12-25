@@ -35,7 +35,67 @@ func _initialize() -> void:
 	_test_stunt_variety(track)
 	_test_arrows()
 	_test_banking()
+	_test_assist()
+	_test_dirt()
 	quit(1 if failures else 0)
+
+
+## Letting go of the wheel shouldn't end in the wall, and steering must still work.
+func _test_assist() -> void:
+	for name: String in ["las_vegas", "monaco"]:
+		var track := Track.load_file("res://tracks/%s.json" % name)
+		var walls := []
+		for helped: bool in [false, true]:
+			var kart := KartSim.new()
+			kart.place(track, track.grid_at(9.0), 2.7)
+			var t := 0.0
+			while kart.lap < 1 and t < 200.0:
+				var input := KartInput.new()
+				input.throttle = 1.0
+				input.steer = Assist.steer(kart, track, 0.0) if helped else 0.0
+				kart.step(input, track, 1.0 / 60)
+				t += 1.0 / 60
+			walls.append([kart.wall_hits, kart.lap])
+		check(walls[1][1] == 1 and walls[1][0] < 6, "%s: steering help gets round hands-free (%s wall hits)" % [name, walls[1][0]])
+	var track := Track.load_file("res://tracks/las_vegas.json")
+	var spots := []
+	for way: float in [-1.0, 1.0]:
+		var kart := KartSim.new()
+		kart.place(track, 60.0)
+		for i in 90:
+			var input := KartInput.new()
+			input.throttle = 1.0
+			input.steer = Assist.steer(kart, track, way)
+			kart.step(input, track, 1.0 / 60)
+		spots.append(kart.hit.lateral)
+	check(spots[0] < -3.0 and spots[1] > 3.0 and absf(spots[0]) < track.half_width and spots[1] < track.half_width, "with help the player still picks a side, without leaving the road (%.1f, %.1f)" % spots)
+
+
+## Dirt slides more and is a little slower, but never like grass.
+func _test_dirt() -> void:
+	var speeds := []
+	var slides := []
+	for rough: bool in [false, true]:
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tracks/las_vegas.json"))
+		if rough:
+			data["city"]["dirt"] = [[0.0, 0.5]]
+		var track := Track.from_data(data)
+		check(track.unpaved(5) == rough and not track.unpaved(track.size() - 5), "dirt lies where the map says")
+		var kart := KartSim.new()
+		kart.place(track, 60.0)
+		var slide := 0.0
+		kart.speed = 31.0
+		for i in 70:
+			var input := KartInput.new()
+			input.throttle = 1.0
+			input.steer = 0.0 if i < 45 else 1.0
+			kart.step(input, track, 1.0 / 60)
+			if i == 44:
+				speeds.append(kart.speed)
+			slide = maxf(slide, absf(angle_difference(kart.yaw, kart.travel)))
+		slides.append(slide)
+	check(speeds[1] < speeds[0] and speeds[1] > speeds[0] * 0.9, "dirt is a little slower (%.1f, %.1f m/s)" % speeds)
+	check(slides[1] > slides[0] * 1.4, "and more slippery (%.2f, %.2f)" % slides)
 
 
 func _test_geometry(track: Track) -> void:

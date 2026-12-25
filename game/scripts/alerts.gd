@@ -60,7 +60,8 @@ func _draw() -> void:
 		if used.has(side):
 			break
 		used[side] = true
-		_draw_threat(threat, Vector2(size.x / 2.0 + side * 196.0, size.y - 74.0), now)
+		var front: bool = threat.size() > 4 and threat[4]
+		_draw_threat(threat, Vector2(size.x / 2.0 + side * 196.0, 250.0 if front else size.y - 74.0), now)
 
 
 ## A drone closes in: a ring shrinks to a line, and that's the moment to burst bubble wrap.
@@ -123,6 +124,9 @@ func _draw_hook(kart: KartSim) -> void:
 		return
 	var label := Vector2(size.x - 385, size.y - 372)
 	var target := race.hook_candidate(kart)
+	if target < 0 and race.yank_candidate(kart) >= 0 and kart.rank == 1:
+		Ink.text(self, "GRABS WHOEVER IS BEHIND", label, 28, Color(0.45, 1.0, 0.55), 8)
+		return
 	if target < 0:
 		var closest := INF
 		for other in race.karts:

@@ -126,6 +126,8 @@ func _hold_guard(down: bool) -> void:
 	if down and not _guard_held:
 		_raise = true
 		_used = _instant()
+		if _used:
+			_fire_aim = aim_now()
 	elif _guard_held and not down and not _used:
 		_shoot()
 	_guard_held = down
@@ -157,6 +159,8 @@ func _press_item() -> void:
 		return
 	if _instant():
 		_raise = true
+		_fire_aim = aim_now()
+		_aim_until = 0
 	elif aim_now() != 0 or kart.guard != 0:
 		_raise = true
 		_shoot()
@@ -425,6 +429,8 @@ func _draw_item(at: Vector2) -> void:
 		hint = "LET GO TO FIRE" if up else "HOLD LT TO RAISE"
 	elif up or aim != 0:
 		hint = "TAP TO FIRE"
+	if now and aim < 0 and kind in [Race.Item.RC, Race.Item.HOOK]:
+		hint = "PRESS LT: BEHIND" if mode == Mode.PAD else "TAP: BEHIND"
 	if throws and aim != 0 and (up or mode != Mode.PAD):
 		hint = ("LET GO: " if mode == Mode.PAD else "TAP: ") + ("AHEAD" if aim > 0 else "BEHIND")
 	Ink.text(self, hint, at + Vector2(0, 90), 24, Color.WHITE, 7, 0.0, 0.95 if up else 0.7)

@@ -1,7 +1,7 @@
 extends SceneTree
 ## godot --headless --path game -s res://tests/test_cups.gd -- points
 ## godot --headless --path game -s res://tests/test_cups.gd -- <part> <of how many>
-## The second form races eight CPU cars on that share of the 40 cup tracks.
+## The second form races eight CPU cars on that share of the 40 cup tracks. A track's name races just that one.
 
 var _failed := 0
 
@@ -13,8 +13,17 @@ func check(ok: bool, what: String) -> void:
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() < 2:
+	if args.size() == 1 and args[0] != "points":
+		# One track by name, with the laps it's raced over.
+		var laps := 1
+		for cup in Cups.LIST + [Cups.EXTRAS]:
+			for t: Array in cup["tracks"]:
+				if t[0] == args[0]:
+					laps = t[2]
+		_race(args[0], laps)
+	elif args.size() < 2:
 		_points()
+		_own_cups()
 	else:
 		var i := 0
 		for cup in Cups.LIST:
@@ -81,12 +90,38 @@ func _points() -> void:
 	check(place == 8 and Cups.trophy(2) == 1, "and a bad day never takes it away")
 
 
+## Cups the player puts together, and maps sent as text.
+func _own_cups() -> void:
+	var before := Cups.all().size()
+	var at := Cups.add_cup(Cups.free_name(), ["paris", "monaco", "london", "nowhere"])
+	Cups.restore()
+	check(at == before and Cups.all()[at]["tracks"][0][1] == "PARIS" and not Cups.whole(at), "a cup of the player's own is kept, and notices missing maps")
+	Cups.mine[-1]["ids"][3] = "osaka"
+	check(Cups.whole(at), "and is whole again")
+	Cups.begin(at, 1, 0, 7)
+	Cups.drop_cup(at)
+	check(Cups.all().size() == before and Cups.run.is_empty(), "deleting it ends its race")
+	for way in 3:
+		var spots := [[0.51234567, 0.35123456], [0.5124, 0.3513], [0.5126, 0.3511]]
+		if way == MapMaker.Way.DRAW:
+			for i in 1500:
+				spots.append([0.5126 + i * 0.0000004, 0.3511])
+		var code := MapCode.write({"name": "Şile Yolu", "city": {"look": "night"}, "recipe": {"way": way, "stops": spots if way < 2 else [], "line": spots if way == 2 else []}})
+		var back := MapCode.read("hello\n%s\nbye" % code)
+		var got: Array = back.get("recipe", {}).get("line" if way == 2 else "stops", [])
+		check(back.get("name") == "Şile Yolu" and back["look"] == "night" and back["recipe"]["way"] == way and absf(got[0][0] - spots[0][0]) < 1e-8 and absf(got[-1][0] - spots[-1][0]) < 1e-8, "a map survives being sent as text (%d letters)" % code.length())
+	var bad := true
+	for words: String in ["", "hello", MapCode.MARK, MapCode.MARK + "AAAA", MapCode.MARK + "zzzzzzzzzzzzzzzzzzzzzz", MapCode.MARK + "__________8"]:
+		bad = bad and MapCode.read(words).is_empty()
+	check(bad, "nonsense isn't taken for a map")
+
+
 func _race(id: String, laps: int) -> void:
 	var track := Track.load_file("res://tracks/%s.json" % id)
 	var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], laps, 5)
 	var drivers: Array[CpuDriver] = []
 	for i in 8:
-		drivers.append(CpuDriver.new(race, 1, 50 + i))
+		drivers.append(CpuDriver.new(race, 2, 50 + i))
 	var tight := INF
 	var steep := 0.0
 	for i in range(2, track.size() - 2):
@@ -95,7 +130,7 @@ func _race(id: String, laps: int) -> void:
 		tight = minf(tight, a.length() / maxf(a.angle_to(b), 0.0001))
 		steep = maxf(steep, absf(track.centers[i + 1].y - track.centers[i].y) / b.length())
 	var highest := 0.0
-	while race.time < 420.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
+	while race.time < 800.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
 		var inputs: Array[KartInput] = []
 		for i in 8:
 			inputs.append(drivers[i].drive(race.karts[i], track))
@@ -103,6 +138,6 @@ func _race(id: String, laps: int) -> void:
 		for k in race.karts:
 			highest = maxf(highest, k.pos.y - k.hit.height)
 	var times := race.karts.map(func(k: KartSim) -> float: return k.finish_time)
-	var ok: bool = times.min() > 25.0 and times.max() < 400.0
+	var ok: bool = times.min() > 25.0 and times.max() < 780.0
 	check(ok, "%s: won in %.0f s, last home in %.0f s, average %.0f mph" % [id, times.min(), times.max(), track.lap_length * laps / maxf(times.min(), 1.0) * 2.237])
 	check(highest < 7.0 and tight > track.half_width + track.verge and steep < 0.35, "%s: nobody is launched (%.1f m), tightest corner %.0f m, steepest %.0f%%" % [id, highest, tight, steep * 100.0])

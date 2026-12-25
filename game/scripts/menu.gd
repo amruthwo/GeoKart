@@ -13,16 +13,22 @@ signal dressed(look: Dictionary)
 signal cup_pressed(cup: int, fresh: bool)   ## fresh starts over instead of going on
 signal race_picked(track: String)            ## a single race on a cup track
 signal multi_opened(page: MultiPage)
+signal host_track(id: String)               ## the host picked a track or a cup for everyone
+signal host_cup(cup: int)
+signal exit_pressed
+signal code_pasted(map: Dictionary)          ## a friend's map
 
-enum Page { HOME, CUPS, CUP, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE }
+enum Page { HOME, CUPS, CUP, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE, TRACKS, MY_CUPS, NEW_CUP, HOST_TRACK, HOST_CUP }
+const TILES := {Page.TRACKS: TrackTiles.Kind.TRACK, Page.MY_CUPS: TrackTiles.Kind.MY_CUPS, Page.NEW_CUP: TrackTiles.Kind.FOUR, Page.HOST_TRACK: TrackTiles.Kind.TRACK, Page.HOST_CUP: TrackTiles.Kind.CUP}
 const RED := Color(0.95, 0.25, 0.4)
 const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
 const ORANGE := Color(0.96, 0.52, 0.1)
 const PURPLE := Color(0.27, 0.18, 0.52)
-const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
+const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "assist": "STEERING HELP", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
 const PER_PAGE := 5
 
+static var from_tiles := false     ## this single race was picked from all the tracks
 static var cup := 0                ## the cup being looked at; survives loading a track
 
 var page := Page.HOME
@@ -44,6 +50,7 @@ var logo: Texture2D = preload("res://logo.png")
 var _rows := {}
 var _go: InkButton
 var _from := 0                     ## first saved track shown
+var _note := ""                    ## under the list of maps
 var _sure := ""                    ## the track whose delete button was pressed once
 
 
@@ -96,7 +103,7 @@ func back() -> bool:
 		net.leave()
 		return true
 	_returning = true
-	open({Page.SETUP: Page.MAPS if custom else Page.CUP, Page.CUP: Page.CUPS}.get(page, Page.HOME))
+	open({Page.SETUP: Page.TRACKS if from_tiles else Page.MAPS if custom else Page.CUP, Page.CUP: Page.CUPS if cup < Cups.LIST.size() else Page.MY_CUPS, Page.TRACKS: Page.CUPS, Page.MY_CUPS: Page.CUPS, Page.NEW_CUP: Page.MY_CUPS, Page.HOST_TRACK: Page.MULTI, Page.HOST_CUP: Page.MULTI}.get(page, Page.HOME))
 	_returning = false
 	return true
 
@@ -112,6 +119,7 @@ func open(value: Page) -> void:
 	_page = null
 	_rows.clear()
 	_sure = ""
+	_note = ""
 	for child in get_children():
 		child.queue_free()
 	match page:
@@ -121,12 +129,13 @@ func open(value: Page) -> void:
 		Page.SETUP: _setup()
 		Page.MAPS: _maps()
 		Page.MULTI: _multi()
+		Page.TRACKS, Page.MY_CUPS, Page.NEW_CUP, Page.HOST_TRACK, Page.HOST_CUP: _tiles()
 		Page.GARAGE: _garage()
 		Page.SETTINGS:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-			_add_rows(["station", "music", "sound", "camera", "style", "detail", "smooth", "tilt", "units"], 174, 60)
+			_add_rows(["station", "music", "sound", "camera", "style", "detail", "smooth", "tilt", "assist", "units"], 168, 54)
 		Page.PAUSE:
-			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth"], 146, 62)
+			_add_rows(["assist", "tilt", "camera", "station", "music", "sound", "style", "smooth"], 138, 56)
 			if not online:
 				_add("RESTART", Rect2(74, size.y - 120, 220, 64), ORANGE, restart_pressed.emit, 38)
 			_add("LEAVE", Rect2(74 if online else 334, size.y - 120, 220, 64), RED, quit_pressed.emit, 38)
@@ -147,18 +156,18 @@ func open(value: Page) -> void:
 ## Lays out where the D-pad goes on each page.
 func _link() -> void:
 	var all := get_children().filter(func(c: Node) -> bool: return c is InkButton and not c.is_queued_for_deletion())
-	var top := all.filter(func(b: InkButton) -> bool: return b.words == "BACK")
+	var top := all.filter(func(b: InkButton) -> bool: return b.words in ["BACK", "DELETE CUP", "SURE?"] and b.position.y < 60.0)
 	var rows := all.filter(func(b: InkButton) -> bool: return b.look == InkButton.Look.ROW)
 	var lines := [top]
 	var rest := all.filter(func(b: InkButton) -> bool: return b != _go and not b in top and not b in rows)
 	match page:
-		Page.GARAGE, Page.MULTI: return   # these pages do their own
+		Page.GARAGE, Page.MULTI, Page.TRACKS, Page.MY_CUPS, Page.NEW_CUP, Page.HOST_TRACK, Page.HOST_CUP: return   # these pages do their own
 		Page.HOME: lines += [rest.slice(0, 3), rest.slice(3)]
-		Page.CUPS: lines += [rest.slice(0, 5), rest.slice(5)]
+		Page.CUPS: lines += [rest.slice(0, 5), rest.slice(5, 10), rest.slice(10)]
 		Page.CUP: lines += [rest.slice(0, 4)] + rows.map(func(r: InkButton) -> Array: return [r]) + [rest.slice(4) + [_go]]
 		Page.MAPS:
-			for i in range(0, rest.size(), 2):
-				lines.append(rest.slice(i, i + 2))
+			for i in range(0, rest.size(), 3):
+				lines.append(rest.slice(i, i + 3))
 			lines.append([_go])
 		_: lines += rows.map(func(r: InkButton) -> Array: return [r]) + [rest + [_go]]
 	InkButton.link(lines)
@@ -168,10 +177,11 @@ func _link() -> void:
 		if rest.size() == 4:
 			InkButton.lead(_go, SIDE_LEFT, rows[-1])
 	elif page == Page.MAPS:
-		for i in range(1, rest.size(), 2):
+		for i in range(2, rest.size(), 3):
 			InkButton.lead(rest[i], SIDE_RIGHT, _go)
 		if not rest.is_empty():
-			InkButton.lead(_go, SIDE_LEFT, rest[mini(1, rest.size() - 1)])
+			InkButton.lead(rest[-1], SIDE_RIGHT, _go)
+			InkButton.lead(_go, SIDE_LEFT, rest[mini(2, rest.size() - 1)])
 
 
 func _focus_first(words := "") -> void:
@@ -226,20 +236,21 @@ func _home() -> void:
 	var left := (size.x - wide * 3.0 - gap * 2.0) / 2.0
 	var tall := 300.0
 	var top := size.y - tall - 112.0
-	var cards := [["CUPS", "40 REAL ROADS, 10 TROPHIES", RED, _trophy.bind(1.0, Color(1.0, 0.8, 0.2)), open.bind(Page.CUPS)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT", ORANGE, _friends, open.bind(Page.MULTI)]]
+	var cards := [["CUPS", "55 REAL ROADS, 10 TROPHIES", RED, _trophy.bind(1.0, Color(1.0, 0.8, 0.2)), open.bind(Page.CUPS)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT", ORANGE, _friends, open.bind(Page.MULTI)]]
 	for i in 3:
 		var card := _add(cards[i][0], Rect2(left + i * (wide + gap), top, wide, tall), cards[i][2], cards[i][4], 52, InkButton.Look.CARD)
 		card.value = cards[i][1]
 		card.art = cards[i][3]
-	_add("GARAGE", Rect2(size.x / 2 - 230, size.y - 84, 210, 58), PURPLE, open.bind(Page.GARAGE), 32)
-	_add("SETTINGS", Rect2(size.x / 2 + 20, size.y - 84, 210, 58), PURPLE, open.bind(Page.SETTINGS), 32)
+	_add("GARAGE", Rect2(size.x / 2 - 345, size.y - 84, 210, 58), PURPLE, open.bind(Page.GARAGE), 32)
+	_add("SETTINGS", Rect2(size.x / 2 - 105, size.y - 84, 210, 58), PURPLE, open.bind(Page.SETTINGS), 32)
+	_add("EXIT", Rect2(size.x / 2 + 135, size.y - 84, 210, 58), PURPLE, exit_pressed.emit, 32)
 
 
 func _cups() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
 	var gap := 20.0
 	var wide := (size.x - 120.0 - gap * 4.0) / 5.0
-	var tall := (size.y - 150.0 - gap - 36.0) / 2.0
+	var tall := (size.y - 150.0 - gap - 104.0) / 2.0
 	for i in Cups.LIST.size():
 		var c := Cups.LIST[i]
 		var card := _add(c["name"], Rect2(60 + (i % 5) * (wide + gap), 150 + (i / 5) * (tall + gap), wide, tall), c["color"], func() -> void:
@@ -252,18 +263,31 @@ func _cups() -> void:
 			card.art = _trophy.bind(0.42, Cups.MEDALS[won - 1])
 		if Cups.run.get("cup", -1) == i:
 			card.value = "%d/4" % (int(Cups.run["race"]) + 1)
+	_add("ALL TRACKS", Rect2(size.x / 2 - 270, size.y - 80, 250, 58), BLUE, open.bind(Page.TRACKS), 32)
+	_add("MY CUPS", Rect2(size.x / 2 + 20, size.y - 80, 250, 58), GREEN, open.bind(Page.MY_CUPS), 32)
 
 
 func _cup() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-	var c := Cups.LIST[cup]
+	cup = clampi(cup, 0, Cups.all().size() - 1)
+	var c := Cups.all()[cup]
+	if c.has("mine"):
+		var drop := _add("DELETE CUP", Rect2(194, 28, 190, 58), RED, Callable(), 28)
+		drop.pressed.connect(func() -> void:
+			if drop.words == "SURE?":
+				Cups.drop_cup(cup)
+				open(Page.MY_CUPS)
+			drop.words = "SURE?")
 	var gap := 20.0
 	var wide := (size.x - 120.0 - gap * 3.0) / 4.0
 	for i in 4:
 		var t: Array = c["tracks"][i]
-		var card := _add(t[1], Rect2(60 + i * (wide + gap), 176, wide, wide * 0.56 + 50.0), c["color"], race_picked.emit.bind(t[0]), 34, InkButton.Look.PHOTO)
+		var card := TrackTiles.tile(t, Rect2(60 + i * (wide + gap), 176, wide, wide * 0.56 + 50.0), c["color"], func() -> void:
+			from_tiles = false
+			_one_race(t[0]), 34)
+		add_child(card)
+		card.disabled = t[1] == ""
 		card.name = "Race%d" % i
-		card.photo = Cups.picture(t[0])
 		card.value = str(i + 1)
 	if Cups.run.get("cup", -1) == cup:
 		_add("START OVER", Rect2(74, size.y - 100, 240, 60), ORANGE, func() -> void: cup_pressed.emit(cup, true), 32)
@@ -272,6 +296,39 @@ func _cup() -> void:
 	else:
 		_add_rows(["level", "car"], size.y - 170)
 		_go = _add("START", _badge_spot(), GREEN, func() -> void: cup_pressed.emit(cup, true), 56, InkButton.Look.BADGE)
+	_go.disabled = not Cups.whole(cup)
+
+
+## A single race, on a built-in track or one of the player's own.
+func _one_race(id: String) -> void:
+	if FileAccess.file_exists("res://tracks/%s.json" % id):
+		race_picked.emit(id)
+	else:
+		track_picked.emit(id)
+
+
+func _tiles() -> void:
+	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	var here := TrackTiles.make(TILES[page])
+	here.back = get_child(get_child_count() - 1)
+	here.picked.connect(func(id: String) -> void:
+		if page == Page.HOST_TRACK:
+			host_track.emit(id)
+			return
+		from_tiles = true
+		_one_race(id))
+	here.cup_picked.connect(func(which: int) -> void:
+		if page == Page.HOST_CUP:
+			host_cup.emit(which)
+			return
+		cup = which
+		open(Page.CUP))
+	here.new_cup.connect(open.bind(Page.NEW_CUP))
+	here.four_picked.connect(func(ids: Array) -> void:
+		cup = Cups.add_cup(Cups.free_name(), ids)
+		open(Page.CUP))
+	add_child(here)
+	_page = here
 
 
 func _badge_spot() -> Rect2:
@@ -315,8 +372,16 @@ func _maps() -> void:
 	for i in range(_from, mini(_from + PER_PAGE, tracks.size())):
 		var t := tracks[i]
 		var y := 196.0 + (i - _from) * 78.0
-		var pick := _add("%s   %s" % [t["name"], Units.far(t["length"])], Rect2(74, y, 560, 58), PURPLE, func() -> void: track_picked.emit(t["id"]), 30)
+		var pick := _add("%s   %s" % [t["name"], Units.far(t["length"])], Rect2(74, y, 450, 58), PURPLE, func() -> void:
+			from_tiles = false
+			track_picked.emit(t["id"]), 30)
 		pick.name = "Track%d" % i
+		var send := _add("SHARE", Rect2(542, y, 104, 58), GREEN, Callable(), 26)
+		send.pressed.connect(func() -> void:
+			var code := TrackShelf.code(t["id"])
+			if code != "":
+				DisplayServer.clipboard_set("%s, a GeoKart track. Copy this whole message, then CUSTOM MAPS > PASTE MAP: %s" % [t["name"], code])
+			send.words = "COPIED!" if code != "" else "CAN'T")
 		var drop := _add("X", Rect2(664, y, 74, 58), RED, Callable(), 30)
 		drop.pressed.connect(func() -> void:
 			# Ask once before deleting.
@@ -331,6 +396,12 @@ func _maps() -> void:
 		_add("MORE", Rect2(74, 196 + PER_PAGE * 78, 160, 52), PURPLE, func() -> void:
 			_from = _from + PER_PAGE if _from + PER_PAGE < tracks.size() else 0
 			open(Page.MAPS), 28)
+	_add("PASTE MAP", Rect2(size.x - 300, 100, 230, 58), GREEN, func() -> void:
+		var map := MapCode.read(DisplayServer.clipboard_get())
+		if map.is_empty():
+			_note = "COPY A FRIEND'S MAP MESSAGE FIRST, THEN PRESS THIS"
+			return
+		code_pasted.emit(map), 30)
 	_go = _add("NEW MAP", Rect2(size.x - 360, size.y - 340, 306, 306), BLUE, make_pressed.emit, 60, InkButton.Look.BADGE)
 
 
@@ -340,15 +411,17 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(774, 0), Vector2(654, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.9))
 		draw_line(Vector2(774, 0), Vector2(654, size.y), Color(1.0, 0.3, 0.4), 8, true)
 		Ink.text(self, "GARAGE", Vector2(420, 110), 60, Color(1.0, 0.85, 0.25))
+	elif TILES.has(page):
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.85))
 	elif page == Page.CUPS or page == Page.CUP:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.72))
-		Ink.text(self, "PICK A CUP" if page == Page.CUPS else "%s CUP" % Cups.LIST[cup]["name"], Vector2(size.x / 2, 74), 64, Color(1.0, 0.85, 0.25))
+		Ink.text(self, "PICK A CUP" if page == Page.CUPS else ("%s" if Cups.all()[cup].has("mine") else "%s CUP") % Cups.all()[cup]["name"], Vector2(size.x / 2, 74), 64, Color(1.0, 0.85, 0.25))
 		if page == Page.CUP:
 			var going: bool = Cups.run.get("cup", -1) == cup
-			Ink.text(self, "%s, %d POINTS SO FAR" % [CpuDriver.LEVELS[Cups.run["level"]]["name"], Cups.run["points"][0]] if going else "FOUR RACES FOR THE TROPHY, OR TAP ONE TO RACE JUST THAT", Vector2(size.x / 2, 134), 28, Color.WHITE, 8)
+			Ink.text(self, "%s, %d POINTS SO FAR" % [CpuDriver.LEVELS[Cups.run["level"]]["name"], Cups.run["points"][0]] if going else "FOUR RACES FOR THE TROPHY, OR TAP ONE TO RACE JUST THAT" if Cups.whole(cup) else "ONE OF THESE MAPS WAS DELETED, SO THIS CUP CAN'T BE RACED", Vector2(size.x / 2, 134), 28, Color.WHITE, 8)
 			for i in CpuDriver.LEVELS.size():
 				var won := Cups.trophy(cup, i)
-				var at := Vector2(size.x * 0.5 + 80 + i * 96, size.y - 130)
+				var at := Vector2(size.x * 0.5 + 40 + i * 88, size.y - 130)
 				_trophy(self, at, 0.55, Cups.MEDALS[won - 1] if won > 0 else Color(0.3, 0.26, 0.45), "" if won == 0 else str(won))
 				Ink.text(self, CpuDriver.LEVELS[i]["name"], at + Vector2(0, 58), 22, Color.WHITE, 8)
 	elif page == Page.HOME:
@@ -367,11 +440,13 @@ func _draw() -> void:
 		Page.MAPS:
 			if TrackShelf.all().is_empty():
 				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)
+			if _note != "":
+				Ink.text(self, _note, Vector2(size.x - 330, 190), 22, Color.WHITE, 8)
 	if page == Page.PAUSE and online:
 		Ink.text(self, "THE RACE KEEPS GOING", Vector2(470, size.y - 88), 26, Color(1.0, 0.85, 0.25), 8)
 	if page == Page.DONE and online and (net.role != Net.Role.HOST or unfinished > 0):
 		Ink.text(self, "WAITING FOR THE HOST" if net.role != Net.Role.HOST else "%d STILL RACING" % unfinished, Vector2(size.x - 210, size.y - 350), 30, Color.WHITE, 8)
-	if page != Page.PAUSE and page != Page.MULTI:
+	if page != Page.PAUSE and page != Page.MULTI and not TILES.has(page):
 		Ink.text(self, "%d COINS" % bank, Vector2(size.x - 130, size.y - 55 if page == Page.HOME else 48.0), 34, Color(1.0, 0.85, 0.25))
 	if page == Page.DONE and medal > 0:
 		_trophy(self, Vector2(size.x - 470, 300), 1.9, Cups.MEDALS[medal - 1], str(medal))

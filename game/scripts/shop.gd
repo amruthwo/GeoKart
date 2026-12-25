@@ -7,7 +7,7 @@ const SAVE := "user://records.cfg"
 const UPGRADE_PRICES: Array[int] = [150, 400, 900, 1800]
 ## Coins for finishing, by place, before the difficulty bonus.
 const PRIZES: Array[int] = [40, 30, 22, 16, 12, 9, 7, 5]
-const LEVEL_BONUS: Array[float] = [1.0, 1.25, 1.5]
+const LEVEL_BONUS: Array[float] = [0.75, 1.0, 1.25, 1.5]
 const KINDS: Array[String] = ["paint", "rims", "graphic"]
 
 ## The first of each is what the car comes with.

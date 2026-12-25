@@ -8,7 +8,9 @@ const ZOOM := 14
 const GROUND := 0
 const TUNNEL := 10           ## bridges are 1 to 4 by level, tunnels 11 to 14
 
-const WIDE := {"motorway": 12.0, "trunk": 11.0, "primary": 10.0, "secondary": 9.0, "tertiary": 8.0, "minor": 6.5, "raceway": 11.0, "busway": 6.0}
+const WIDE := {"motorway": 12.0, "trunk": 11.0, "primary": 10.0, "secondary": 9.0, "tertiary": 8.0, "minor": 6.5, "raceway": 11.0, "busway": 6.0, "track": 5.5}
+const TRACK_WIDE := 55       ## tenths of a meter, which only dirt tracks have
+const TRACK_COST := 3.0      ## routes keep to streets unless a stop asks for a track
 
 var origin := Vector2i.ZERO      ## tile that positions are measured from
 var tile_size := 1.0             ## meters across one tile here
@@ -17,6 +19,7 @@ var edges := PackedInt32Array()  ## pairs of spots
 var kinds := PackedByteArray()   ## per pair: 0 on the ground, or a bridge or tunnel with its level
 var wides := PackedByteArray()   ## per pair: width in tenths of a meter
 var _star := AStar2D.new()
+var _off_street := PackedInt32Array()   ## spots that only dirt tracks reach
 var _kind_of := {}
 var _group := PackedInt32Array()
 var _group_size := {}
@@ -191,6 +194,16 @@ static func join(tiles: Dictionary) -> RoadNet:
 		var b := net.edges[i * 2 + 1]
 		net._star.connect_points(a, b)
 		net._kind_of[Vector2i(mini(a, b), maxi(a, b))] = net.kinds[i]
+	var street := PackedByteArray()
+	street.resize(net.spots.size())
+	for i in net.kinds.size():
+		if net.wides[i] != TRACK_WIDE:
+			street[net.edges[i * 2]] = 1
+			street[net.edges[i * 2 + 1]] = 1
+	for i in street.size():
+		if street[i] == 0:
+			net._off_street.append(i)
+	net._plain_weights()
 	net._find_groups()
 	return net
 
@@ -202,6 +215,11 @@ static func size_at(tile_y: float) -> float:
 ## Latitude in radians for a position 0..1 down the world map.
 static func latitude(y: float) -> float:
 	return atan(sinh(PI * (1.0 - 2.0 * y)))
+
+
+func _plain_weights() -> void:
+	for i in _off_street:
+		_star.set_point_weight_scale(i, TRACK_COST)
 
 
 ## Marks which streets hang together, so stops never land on a cut-off scrap.
@@ -241,6 +259,8 @@ func closest(at: Vector2, reach := 400.0, group := -1) -> Array:
 			continue
 		var p := Geometry2D.get_closest_point_to_segment(at, a, b)
 		var d := p.distance_squared_to(at)
+		if wides[i] == TRACK_WIDE:
+			d = pow(sqrt(d) + 60.0, 2.0)   # a street close by is the better guess
 		if d < best:
 			best = d
 			found = [p, i]
@@ -252,7 +272,7 @@ func closest(at: Vector2, reach := 400.0, group := -1) -> Array:
 func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array()) -> Dictionary:
 	var ids := PackedInt32Array()
 	var next := spots.size()
-	var group := -1
+	var group := _shared_group(stops)
 	for at in stops:
 		var c := closest(at, 400.0, group)
 		if c.is_empty():
@@ -293,6 +313,7 @@ func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array())
 	if not trace.is_empty():
 		for i in spots.size():
 			_star.set_point_weight_scale(i, 1.0)
+	_plain_weights()
 	var result := {"error": "NO WAY THROUGH FROM HERE"}
 	if not path.is_empty():
 		result = _finish(_without_spurs(path, loop), loop)
@@ -300,6 +321,30 @@ func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array())
 		_star.remove_point(id)
 		_kind_of.erase(id)
 	return result
+
+
+## Streets that every stop can reach. The nearest one to a stop may be a scrap that leads nowhere else.
+## -1 leaves it to the first stop.
+func _shared_group(stops: PackedVector2Array) -> int:
+	var tried := {}
+	for at in stops:
+		var c := closest(at)
+		if c.is_empty():
+			return -1
+		tried[_group[edges[c[1] * 2]]] = true
+	if tried.size() == 1:
+		return tried.keys()[0]
+	var best := -1
+	var least := INF
+	for group: int in tried:
+		var sum := 0.0
+		for at in stops:
+			var c := closest(at, 400.0, group)
+			sum += INF if c.is_empty() else at.distance_to(c[0])
+		if sum < least:
+			least = sum
+			best = group
+	return best
 
 
 ## Weights around a drawn line: 1 on it, rising quickly with distance.

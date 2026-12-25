@@ -5,7 +5,8 @@ extends Node3D
 static var HIDDEN := Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(0, -500, 0))
 
 var pickups: Pickups
-var _coins := MultiMesh.new()
+const BATCH := 16           ## coins drawn together, so the ones out of view cost nothing
+var _coins: Array[MultiMesh] = []
 var _spill: Array[MeshInstance3D] = []
 var _spill_speed: Array[Vector3] = []
 var _spill_time := 0.0
@@ -26,13 +27,16 @@ func build(source: Pickups, theme: String) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scripts/coin.gdshader")
 	upright.surface_set_material(0, m)
-	_coins.transform_format = MultiMesh.TRANSFORM_3D
-	_coins.mesh = upright
-	_coins.instance_count = pickups.coins.size()
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = _coins
-	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(node)
+	for from in range(0, pickups.coins.size(), BATCH):
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.mesh = upright
+		batch.instance_count = mini(BATCH, pickups.coins.size() - from)
+		_coins.append(batch)
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = batch
+		node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(node)
 	for i in KartSim.HIT_COINS:
 		var loose := MeshInstance3D.new()
 		loose.mesh = upright
@@ -102,7 +106,7 @@ func refresh() -> void:
 
 
 func _show_coin(i: int) -> void:
-	_coins.set_instance_transform(i, HIDDEN if pickups.waits[i] > 0.0 else Transform3D(Basis.IDENTITY, pickups.place(pickups.coins[i])))
+	_coins[i / BATCH].set_instance_transform(i % BATCH, HIDDEN if pickups.waits[i] > 0.0 else Transform3D(Basis.IDENTITY, pickups.place(pickups.coins[i])))
 
 
 func show_step(kart: KartSim, dt: float) -> void:

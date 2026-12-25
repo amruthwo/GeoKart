@@ -5,9 +5,9 @@ extends RefCounted
 
 const FLOATS: Array[StringName] = [&"yaw", &"travel", &"speed", &"vertical", &"steer", &"drift_time", &"boost_time", &"stunt_time", &"hit_time", &"shield_time", &"pace", &"item_wait", &"guard_time", &"slick_time", &"red_time", &"hook_time", &"draft_time", &"pass_time", &"finish_time", &"lap_time", &"last_lap", &"progress", &"_ground", &"_tilt", &"_air", &"_pad_window", &"_press_window"]
 const INTS: Array[StringName] = [&"drift_dir", &"wall_hits", &"stunt_kind", &"stunt_dir", &"coins", &"collected", &"hits", &"item", &"item_count", &"guard", &"guard_count", &"guard_breaks", &"guard_broke", &"hook_target", &"rank", &"stunts", &"lap"]
-const BOOLS: Array[StringName] = [&"grounded", &"on_grass", &"braking", &"hook_robbed", &"drafting", &"_drift_held", &"_hopping", &"_stunt_pending"]
+const BOOLS: Array[StringName] = [&"grounded", &"on_grass", &"on_dirt", &"braking", &"hook_robbed", &"drafting", &"_drift_held", &"_hopping", &"_stunt_pending"]
 const TRAP: Array[StringName] = [&"id", &"kind", &"owner", &"dist", &"lateral", &"height", &"speed", &"age", &"life"]
-const CHASER: Array[StringName] = [&"id", &"kind", &"owner", &"target", &"locked", &"progress", &"lateral", &"height", &"dist", &"age"]
+const CHASER: Array[StringName] = [&"id", &"kind", &"owner", &"target", &"locked", &"back", &"progress", &"lateral", &"height", &"dist", &"age"]
 const MOST := 400   ## more traps or chasers than this can't be real
 
 
@@ -96,7 +96,7 @@ static func read(race: Race, from: PackedFloat32Array) -> bool:
 	for i in int(from[at - 1]):
 		var chaser := Race.Chaser.new()
 		for key in CHASER:
-			chaser.set(key, from[at] > 0.0 if key == &"locked" else int(from[at]) if key in [&"id", &"kind", &"owner", &"target"] else from[at])
+			chaser.set(key, from[at] > 0.0 if key == &"locked" else int(from[at]) if key in [&"id", &"kind", &"owner", &"target", &"back"] else from[at])
 			at += 1
 		chaser.kind = clampi(chaser.kind, 1, Race.Item.size() - 1) as Race.Item
 		chaser.target = clampi(chaser.target, -1, race.karts.size() - 1)

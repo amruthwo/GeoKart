@@ -61,8 +61,7 @@ func _run() -> void:
 	if _who == "host":
 		page().host_pressed.emit()
 		check(net.role == Net.Role.HOST, "hosts a game")
-		m.share_index = int(_args[1])
-		m._share_track()
+		m._share(m.TRACKS[int(_args[1])])
 		check(await wait_for(func() -> bool: return net.players.size() == 2 and net.all_ready(), 25.0), "someone joins and has the track")
 		await wait_for(func() -> bool: return false, 0.6)
 		await snap("lobby")

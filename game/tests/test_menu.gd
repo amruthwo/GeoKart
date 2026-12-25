@@ -49,7 +49,7 @@ func _run() -> void:
 	var m = current_scene
 	check(await walk([D]) == "CUPS", "the first press highlights CUPS")
 	check(await walk([R]) == "CUSTOM MAPS" and await walk([R]) == "MULTIPLAYER" and await walk([R]) == "MULTIPLAYER", "right goes along the big cards and stops")
-	check(await walk([D]) == "SETTINGS" and await walk([L]) == "GARAGE" and await walk([L]) == "GARAGE", "down goes to the small buttons")
+	check(await walk([D]) == "EXIT" and await walk([L]) == "SETTINGS" and await walk([L]) == "GARAGE" and await walk([L]) == "GARAGE", "down goes to the small buttons")
 	check(await walk([A]) == "CAR" and m._menu.page == Menu.Page.GARAGE, "the garage starts on the car")
 	var car: int = m.car
 	check(await walk([R]) == "CAR" and m.car != car, "changing cars keeps the highlight there")
@@ -67,14 +67,22 @@ func _run() -> void:
 	check(await walk([D]) == "DIFFICULTY", "and the rows below those")
 	check(await walk([D]) == "CAR" and await walk([D]) == "START" and await walk([L]) == "CAR", "START and the rows reach each other")
 	check(await walk([B]) == "CROSSROADS", "and back to the same cup")
+	m._menu.open(Menu.Page.CUPS)
+	await walk([D, D, D])
+	check(at() == "ALL TRACKS" and await walk([R]) == "MY CUPS" and await walk([L, A]) == "LAS VEGAS", "all the tracks as tiles")
+	check(await walk([R]) == "GRAND CANYON" and await walk([U]) in ["CUP TRACKS", "MORE TRACKS"] and await walk([U]) == "BACK", "around the tiles")
+	check(await walk([B]) == "ALL TRACKS" and await walk([R, A]) == "NEW CUP" and await walk([A]) == "LAS VEGAS", "making a cup")
+	await walk([A, R, A, R, A, R, A])
+	check(at() == "SAN FRANCISCO", "choosing four keeps the highlight (%s)" % at())
+	m._menu.open(Menu.Page.HOME)
 	m._menu.visible = true
 	m._menu.open(Menu.Page.PAUSE)
 	check(at() == "RESUME" and await walk([L]) == "LEAVE" and await walk([L]) == "RESTART", "pause: along the bottom")
-	check(await walk([U]) == "FRAME RATE" and await walk([U]) == "STEERING" and await walk([R]) == "STEERING", "pause: up the rows")
+	check(await walk([U]) == "FRAME RATE" and await walk([U]) == "LOOK" and await walk([R]) == "LOOK", "pause: up the rows")
 	var seen := {}
 	for i in 12:
 		seen[await walk([U])] = true
-	check(at() == "RADIO" and seen.size() >= 5, "pause: the top is the top")
+	check(at() == "STEERING HELP" and seen.size() >= 5, "pause: the top is the top")
 	m._menu.open(Menu.Page.MULTI)
 	check(at() == "HOST A GAME" and await walk([D, U]) == "HOST A GAME", "multiplayer starts on HOST A GAME (%s)" % at())
 	print("%d failures" % failed)

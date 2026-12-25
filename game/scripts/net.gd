@@ -9,10 +9,17 @@ signal started              ## load the track and get on the grid
 signal go(delay: float)     ## everyone's ready
 signal lobby_opened         ## the race is over for everyone
 signal ended(why: String)   ## no longer connected
+signal ballot_wanted        ## host: put four tracks to the vote
+signal ballot_won(id: String)
 
 enum Role { OFF, JOINING, HOST, GUEST }
+enum Mode { SINGLE, CUP, VOTE }
+const MODE_NAMES: Array[String] = ["SINGLE RACE", "CUP", "ENDLESS VOTE"]
+const LOOKS: Array[String] = ["", "day", "sunset", "night"]
+const LOOK_NAMES: Array[String] = ["USUAL", "DAY", "SUNSET", "NIGHT"]
+const VOTE_TIME := 20.0     ## seconds to vote, once there is someone to vote with
 
-const VERSION := 4          ## raise this when messages, tracks or physics change
+const VERSION := 5          ## raise this when messages, tracks or physics change
 const PORT := 24642
 const FIND_PORT := 24643
 const SEATS := 8
@@ -32,7 +39,12 @@ static var _shared: Net
 
 var role := Role.OFF
 var players: Array[Dictionary] = []   ## host first: {"id", "name", "car", "paint", "rims", "graphic", "ups", "seat", "loaded", "done"}
-var rules := {"track": "", "track_name": "", "laps": 1, "level": 1, "rivals": true, "upgrades": true, "busy": false}
+var rules := {"track": "", "track_name": "", "laps": 1, "level": 1, "rivals": true, "upgrades": true, "busy": false, "mode": 0, "look": 0, "ballot": [], "votes": [], "left": 0, "stage": "", "table": []}
+var cup := {}                         ## host: the cup being raced: {"name", "ids", "at", "points", "rivals"}
+var my_vote := -1
+var vote_ends := 0                    ## when voting closes, on this phone's own clock
+var _vote_wait := 0.0                 ## host: seconds left to vote
+var _picked := false                  ## host: the vote is over and the race starts soon
 var race := {}                        ## the race being run: {"cars", "looks", "names", "ups", "seat", "seed", "people", ...}
 var me := {}                          ## this player's own entry
 var found := {}                       ## nearby games, by address: {"name", "players", "racing", "seen"}
@@ -138,7 +150,11 @@ func leave(why := "") -> void:
 	_track_bytes = PackedByteArray()
 	_track_hash = ""
 	share = 1.0
+	cup = {}
+	my_vote = -1
+	rules.merge({"mode": Mode.SINGLE, "ballot": [], "votes": [], "stage": "", "table": []}, true)
 	_hold_radio(false)
+	Hotspot.stop()
 	ended.emit(why)
 
 
@@ -307,6 +323,7 @@ func poll(dt := 0.0) -> void:
 			leave("NOBODY ANSWERED. CHECK THAT YOU'RE ON THE SAME WI-FI")
 	elif role == Role.HOST:
 		_send_tracks()
+		_run_vote(dt)
 		if racing and _load_wait > 0.0:
 			_load_wait -= dt
 			_check_loaded()
@@ -341,6 +358,10 @@ func _hear_guest(id: int, said: Array) -> void:
 				entry.merge(tidy_player(said[1]), true)
 				entry["id"] = id
 				_spread()
+		"vote":
+			if said.size() == 2 and said[1] is int and said[1] >= 0 and said[1] < rules["ballot"].size() and not racing and not _picked:
+				entry["vote"] = said[1]
+				_count_votes()
 		"want":
 			_sending[id] = 0
 			_tell(id, ["track", _track_hash, _track_bytes.size(), _track_size])
@@ -367,7 +388,11 @@ func _hear_host(said: Array) -> void:
 					players.append(entry)
 					if p["id"] == said[3]:
 						me = entry
+			var before: Array = rules["ballot"]
 			rules = tidy_rules(said[2])
+			if rules["ballot"] != before:
+				my_vote = -1
+			vote_ends = Time.get_ticks_msec() + int(rules["left"]) * 1000
 			_check_track()
 			changed.emit()
 		"track":
@@ -407,6 +432,8 @@ func _on_left(id: int) -> void:
 	if entry.is_empty():
 		return
 	players.erase(entry)
+	if not racing and not rules["ballot"].is_empty() and not _picked:
+		_count_votes()
 	left.emit(entry["seat"])
 	if racing:
 		_check_loaded()
@@ -468,10 +495,126 @@ func _spread() -> void:
 	if role != Role.HOST:
 		return
 	rules["busy"] = racing
+	rules["left"] = maxi(ceili(_vote_wait), 0)
+	vote_ends = Time.get_ticks_msec() + int(_vote_wait * 1000.0)
 	for p in players:
 		if p["id"] != 1:
 			_tell(p["id"], ["lobby", players, rules, p["id"]])
 	changed.emit()
+
+
+# --- Voting
+
+## Puts tracks to the vote: [[id, name], ...]. The host only.
+func open_ballot(list: Array) -> void:
+	rules["ballot"] = list
+	my_vote = -1
+	for p in players:
+		p.erase("vote")
+	_vote_wait = VOTE_TIME
+	_picked = false
+	_count_votes()
+
+
+func vote(which: int) -> void:
+	if racing or _picked or which < 0 or which >= rules["ballot"].size():
+		return
+	my_vote = which
+	if role == Role.HOST:
+		players[0]["vote"] = which
+		_count_votes()
+	else:
+		_tell(1, ["vote", which])
+		changed.emit()
+
+
+func _count_votes() -> void:
+	var counts := []
+	counts.resize(rules["ballot"].size())
+	counts.fill(0)
+	for p in players:
+		if p.get("vote", -1) >= 0:
+			counts[p["vote"]] += 1
+	rules["votes"] = counts
+	if players.all(func(p: Dictionary) -> bool: return p.get("vote", -1) >= 0):
+		_vote_wait = minf(_vote_wait, 3.0)
+	_spread()
+
+
+## The most votes wins, and a tie is settled by luck.
+static func winner(votes: Array) -> int:
+	var most: int = votes.max()
+	return range(votes.size()).filter(func(i: int) -> bool: return votes[i] == most).pick_random()
+
+
+## Stops waiting for more votes.
+func close_vote() -> void:
+	_vote_wait = 0.01
+
+
+func _run_vote(dt: float) -> void:
+	if rules["mode"] != Mode.VOTE or racing:
+		return
+	if rules["ballot"].is_empty():
+		ballot_wanted.emit()
+		return
+	if _picked:
+		# A moment to see what won, and for everyone to get the map.
+		_vote_wait -= dt
+		if _vote_wait <= 0.0 and all_ready():
+			start()
+		return
+	# With nobody else here there's no hurry, unless the host votes.
+	if players.size() < 2 and my_vote < 0 and _vote_wait > 0.01:
+		return
+	_vote_wait -= dt
+	if _vote_wait <= 0.0:
+		_picked = true
+		_vote_wait = 4.0
+		var won: Array = rules["ballot"][winner(rules["votes"])]
+		rules["stage"] = "%s IT IS!" % won[1]
+		ballot_won.emit(won[0])
+
+
+func set_mode(mode: int) -> void:
+	rules["mode"] = mode
+	rules["ballot"] = []
+	rules["votes"] = []
+	rules["table"] = []
+	rules["stage"] = ""
+	cup = {}
+	_picked = false
+	_vote_wait = 0.0
+	_spread()
+
+
+# --- Cups
+
+func begin_cup(name: String, ids: Array) -> void:
+	cup = {"name": name, "ids": ids, "at": 0, "points": {}, "names": {}, "rivals": []}
+	rules["table"] = []
+	rules["stage"] = "%s, RACE 1 OF %d" % [name, ids.size()]
+
+
+## Adds up a finished cup race. "order" lists seats, winner first. False once the cup is over.
+func score_cup(order: Array) -> bool:
+	for place in order.size():
+		var seat: int = order[place]
+		var who := "car%d" % race["cars"][seat]
+		if seat < race["people"]:
+			var p := players.filter(func(q: Dictionary) -> bool: return q["seat"] == seat)
+			who = "id%d" % p[0]["id"] if not p.is_empty() else "gone%s" % race["names"][seat]
+		cup["points"][who] = int(cup["points"].get(who, 0)) + Cups.POINTS[place]
+		cup["names"][who] = race["names"][seat]
+	var all: Array = cup["points"].keys()
+	all.sort_custom(func(a: String, b: String) -> bool: return cup["points"][a] > cup["points"][b])
+	rules["table"] = all.slice(0, SEATS).map(func(who: String) -> Array: return [cup["names"][who], cup["points"][who]])
+	cup["at"] += 1
+	if cup["at"] < cup["ids"].size():
+		rules["stage"] = "%s, RACE %d OF %d" % [cup["name"], cup["at"] + 1, cup["ids"].size()]
+		return true
+	rules["stage"] = "%s WINS THE CUP!" % rules["table"][0][0]
+	return false
 
 
 ## True when this player's phone has the track.
@@ -488,7 +631,7 @@ func start() -> void:
 	if role != Role.HOST or racing:
 		return
 	var spare: Array = range(Garage.CARS.size())
-	var plan := {"cars": [], "looks": [], "names": [], "ups": [], "seed": randi(), "people": players.size(), "laps": rules["laps"], "level": rules["level"], "track": rules["track"], "track_name": rules["track_name"]}
+	var plan := {"cars": [], "looks": [], "names": [], "ups": [], "seed": randi(), "people": players.size(), "laps": rules["laps"], "level": rules["level"], "track": rules["track"], "track_name": rules["track_name"], "look": rules["look"], "mode": rules["mode"]}
 	for i in players.size():
 		var p := players[i]
 		p["seat"] = i
@@ -500,6 +643,11 @@ func start() -> void:
 		spare.erase(p["car"])
 	if rules["rivals"]:
 		spare.shuffle()
+		if rules["mode"] == Mode.CUP and not cup.is_empty():
+			# The same rivals all through a cup.
+			var kept: Array = cup["rivals"].filter(func(c: int) -> bool: return c in spare)
+			spare = kept + spare.filter(func(c: int) -> bool: return not c in kept)
+			cup["rivals"] = spare.slice(0, SEATS)
 		# With many different cars picked there may be too few left for one each.
 		while spare.size() < SEATS:
 			spare.append(randi() % Garage.CARS.size())
@@ -552,6 +700,11 @@ func finish() -> void:
 		return
 	racing = false
 	race = {}
+	rules["ballot"] = []
+	rules["votes"] = []
+	_picked = false
+	if rules["mode"] == Mode.VOTE:
+		rules["stage"] = ""
 	for p in players:
 		p["seat"] = -1
 	_tell_all(["over"])
@@ -674,7 +827,21 @@ static func tidy_rules(from: Dictionary) -> Dictionary:
 	var key := str(from.get("track", ""))
 	if key.begins_with("shared:") and not key.trim_prefix("shared:").is_valid_hex_number():
 		key = ""
-	return {"track": key.left(64), "track_name": clean_name_long(from.get("track_name", "")), "laps": clampi(_whole(from, "laps", 9), 1, 9), "level": _whole(from, "level", CpuDriver.LEVELS.size() - 1), "rivals": bool(from.get("rivals", true)), "upgrades": bool(from.get("upgrades", true)), "busy": bool(from.get("busy", false))}
+	return {"track": key.left(64), "track_name": clean_name_long(from.get("track_name", "")), "laps": clampi(_whole(from, "laps", 9), 1, 9), "level": _whole(from, "level", CpuDriver.LEVELS.size() - 1), "rivals": bool(from.get("rivals", true)), "upgrades": bool(from.get("upgrades", true)), "busy": bool(from.get("busy", false)), "mode": _whole(from, "mode", 2), "look": _whole(from, "look", LOOKS.size() - 1), "ballot": _pairs(from.get("ballot"), 4, true), "votes": _numbers(from.get("votes"), 4), "left": _whole(from, "left", 60), "stage": clean_name_long(from.get("stage", "")), "table": _pairs(from.get("table"), SEATS, false)}
+
+
+## Lists of [text, text] or [text, number] from another phone.
+static func _pairs(from: Variant, most: int, words: bool) -> Array:
+	var out := []
+	if from is Array:
+		for p: Variant in from.slice(0, most):
+			if p is Array and p.size() == 2 and p[0] is String and (p[1] is String if words else p[1] is int):
+				out.append([clean_name_long(p[0]), clean_name_long(p[1]) if words else p[1]])
+	return out
+
+
+static func _numbers(from: Variant, most: int) -> Array:
+	return from.slice(0, most).map(func(n: Variant) -> int: return clampi(n, 0, SEATS) if n is int else 0) if from is Array else []
 
 
 static func clean_name_long(typed: Variant) -> String:
@@ -712,6 +879,8 @@ static func tidy_events(from: Array) -> Array[Array]:
 	var out: Array[Array] = []
 	for e: Variant in from.slice(0, 64):
 		if e is Array and e.size() >= 2 and e[0] is String and e[1] is int and e[1] >= 0 and e[1] < SEATS:
+			if e[0] == "yank" and not (e.size() == 3 and e[2] is int and e[2] >= 0 and e[2] < SEATS):
+				continue
 			if e[0] in ["item", "use", "guard", "block", "snatch"] and not (e.size() == 3 and e[2] is int and e[2] >= 0 and e[2] < Race.Item.size()):
 				continue
 			if e[0] == "bump" and not (e.size() == 4 and e[2] is int and e[2] >= 0 and e[2] < SEATS and e[3] is float):
