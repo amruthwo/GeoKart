@@ -9,13 +9,14 @@ enum View { STANDARD, FAR, COCKPIT, BUMPER }
 const VIEW_NAMES: Array[String] = ["STANDARD", "FAR", "COCKPIT", "BUMPER"]
 const STYLE_NAMES: Array[String] = ["POLISHED", "INK", "POP"]
 const BASE_FOV := 62.0
-const TRACKS: Array[String] = ["las_vegas", "test_loop", "san_francisco", "istanbul", "ankara"]
-const TRACK_NAMES: Array[String] = ["LAS VEGAS", "TEST LOOP", "SAN FRANCISCO", "ISTANBUL", "ANKARA"]
-const LAPS: Array[int] = [2, 3, 3, 2, 1]
 const MODE_NAMES: Array[String] = ["RACE", "TIME TRIAL"]
 const RIVALS := 7
 const RESULTS_WAIT := 2.2   ## seconds to enjoy the finish before the results appear
 
+## Every built-in track. The first five keep their places, because settings and tools count on them.
+static var TRACKS: Array[String] = ["las_vegas", "test_loop", "san_francisco", "istanbul", "ankara"]
+static var TRACK_NAMES: Array[String] = ["LAS VEGAS", "TEST LOOP", "SAN FRANCISCO", "ISTANBUL", "ANKARA"]
+static var LAPS: Array[int] = [2, 3, 3, 2, 1]
 static var track_index := -1  ## survives reloading the scene; tools can set it first
 static var custom_id := ""    ## one of the player's own tracks instead
 static var open_page := Menu.Page.HOME
@@ -83,6 +84,15 @@ var view := View.STANDARD
 var style := 1
 
 
+static func _static_init() -> void:
+	for cup in Cups.LIST:
+		for t: Array in cup["tracks"]:
+			if t[0] not in TRACKS:
+				TRACKS.append(t[0])
+				TRACK_NAMES.append(t[1])
+				LAPS.append(t[2])
+
+
 func _ready() -> void:
 	var saved := ConfigFile.new()
 	saved.load(SETTINGS)
@@ -94,6 +104,7 @@ func _ready() -> void:
 	_here = TRACKS[track_index] if custom_id == "" else ""
 	var path := TrackShelf.path(custom_id) if custom_id != "" else "res://tracks/%s.json" % TRACKS[track_index]
 	if _net.racing:
+		Cups.playing = false
 		var key: String = _net.race["track"]
 		_borrowed = key != _here
 		_here = key
@@ -105,6 +116,11 @@ func _ready() -> void:
 		_name = Net.random_name()
 		_save_setting("name", _name, "race")
 	level = clampi(saved.get_value("race", "difficulty", 0), 0, CpuDriver.LEVELS.size() - 1)
+	Cups.restore()
+	Cups.playing = Cups.playing and not Cups.run.is_empty()
+	if Cups.playing:
+		solo = false
+		level = Cups.run["level"]
 	_smooth = bool(saved.get_value("video", "smooth", false))
 	Units.imperial = bool(saved.get_value("video", "imperial", Units.usual()))
 	_station = clampi(saved.get_value("video", "station", 0), 0, Music.STATIONS.size() - 1)
@@ -152,15 +168,23 @@ func _ready() -> void:
 	controls.set_tilt(bool(saved.get_value("video", "tilt", 0)))
 	_menu.changed.connect(_change)
 	_menu.track_picked.connect(pick_track)
+	_menu.cup_pressed.connect(_play_cup)
+	_menu.race_picked.connect(pick_built_in)
 	_menu.make_pressed.connect(func() -> void: _open_maker())
 	_menu.quit_pressed.connect(func() -> void:
 		_save_coins()
 		if _online:
 			_net.leave()
 			return
+		var was_cup := Cups.playing
+		if was_cup and phase == Phase.DONE:
+			_count_race()
+		Cups.playing = false
 		phase = Phase.TITLE
 		restart()
-		_set_phase(Phase.TITLE))
+		_set_phase(Phase.TITLE)
+		if was_cup:
+			_menu.open(Menu.Page.CUP))
 	_menu.restart_pressed.connect(func() -> void:
 		restart()
 		_set_phase(Phase.RACING))
@@ -168,6 +192,13 @@ func _ready() -> void:
 		if _online and phase == Phase.DONE:
 			if _menu.unfinished == 0:
 				_net.finish()
+			return
+		if Cups.playing and phase == Phase.DONE:
+			if _count_race():
+				_menu.quit_pressed.emit()
+				_menu.open(Menu.Page.CUP)
+			else:
+				_play_cup(Cups.run["cup"], false)
 			return
 		if phase != Phase.PAUSED:
 			phase = Phase.RACING
@@ -266,6 +297,7 @@ func _set_quality() -> void:
 
 func _fill_menu() -> void:
 	_menu.online = _online
+	_menu.in_cup = Cups.playing
 	_menu.player_name = _name
 	_menu.car = car
 	_menu.bank = Shop.bank
@@ -290,9 +322,6 @@ func _fill_menu() -> void:
 
 func _change(key: String, by: int) -> void:
 	match key:
-		"track":
-			next_track(by)
-			return
 		"solo":
 			solo = not solo
 			_save_setting("solo", solo, "race")
@@ -347,7 +376,9 @@ func restart() -> void:
 		_restart_online()
 		return
 	var cars: Array[int] = [car]
-	if not solo:
+	if Cups.playing:
+		cars = Cups.lineup(car)
+	elif not solo:
 		# Seven rivals, picked at random from the rest of the garage.
 		var others: Array = range(Garage.CARS.size()).filter(func(i: int) -> bool: return i != car)
 		others.shuffle()
@@ -535,13 +566,32 @@ func _process(dt: float) -> void:
 	_update_hud()
 
 
-func next_track(by := 1) -> void:
+## A single race on one of the built-in tracks.
+func pick_built_in(id: String) -> void:
 	_save_coins()
 	custom_id = ""
-	track_index = posmod(track_index + by, TRACKS.size())
+	track_index = TRACKS.find(id)
 	_save_setting("track", track_index)
 	open_page = Menu.Page.SETUP
 	get_tree().reload_current_scene()
+
+
+## Goes to a cup's next race, or its first.
+func _play_cup(cup: int, fresh: bool) -> void:
+	if fresh or Cups.run.is_empty():
+		Cups.begin(cup, level, car, RIVALS)
+	Cups.playing = true
+	start_now = true
+	pick_built_in(Cups.track())
+
+
+## Banks a cup race's points. True after the last one.
+func _count_race() -> bool:
+	var coins := Cups.bonus(Cups.standings(race.order).find(0) + 1, Cups.run["level"]) if Cups.last_race() else 0
+	var place := Cups.finish_race(race.order)
+	Shop.bank += coins
+	Shop.keep()
+	return place > 0
 
 
 ## Switches to one of the player's own tracks, or back to the built-in ones with "".
@@ -714,7 +764,11 @@ func _build_hud() -> void:
 	_menu.opened.connect(func(page: Menu.Page) -> void:
 		# The race isn't drawn behind the showroom, which keeps the phone cool.
 		_showroom.visible = page == Menu.Page.GARAGE
-		get_viewport().disable_3d = _showroom.visible)
+		get_viewport().disable_3d = _showroom.visible
+		# Cups are always races, whatever single races were set to.
+		if page == Menu.Page.CUP and solo:
+			solo = false
+			_fill_menu())
 	_menu.dressed.connect(func(look: Dictionary) -> void: _showroom.show_car(car, look))
 	_label(layer, "place", 92, Control.PRESET_TOP_LEFT, Vector2(56, 2))
 	_label(layer, "lap", 34, Control.PRESET_TOP_LEFT, Vector2(60, 106))
@@ -742,7 +796,7 @@ func _show_tip(item: int) -> void:
 		Race.Item.FUEL: tip = "A BURST OF SPEED. WORKS EVEN WITH SOMETHING ELSE RAISED"
 		Race.Item.HONK: tip = "SHOVES EVERYONE NEARBY AND CLEARS TRAPS"
 		Race.Item.RED: tip = "SLOWS EVERYONE BUT YOU FOR A MOMENT"
-		Race.Item.DRONE: tip = "CHASES DOWN WHOEVER IS IN 1ST PLACE"
+		Race.Item.DRONE: tip = "NOTHING BLOCKS IT, SAVE FOR BUBBLE WRAP BURST AT THE LAST MOMENT"
 		Race.Item.RC: tip = "HUNTS DOWN THE RACER RIGHT IN FRONT OF YOU"
 		Race.Item.HOOK: tip = "PULLS YOU PAST THE NEXT RACER AND STEALS WHAT THEY'RE HOLDING"
 	if item == Race.Item.CONE or item == Race.Item.OIL:
@@ -765,6 +819,18 @@ static func ordinal(n: int) -> String:
 func _fill_results() -> void:
 	_menu.bank = Shop.bank
 	_menu.results.clear()
+	_menu.medal = 0
+	if Cups.playing:
+		var sums := Cups.totals(race.order)
+		var table := Cups.standings(race.order)
+		for i in table.size():
+			var id: int = table[i]
+			_menu.results.append([ordinal(i + 1), Garage.CARS[_views[id].car]["name"], "+%d     %d" % [Cups.POINTS[race.karts[id].rank - 1], sums[id]], id == race.me])
+		var place := table.find(0) + 1
+		if Cups.last_race() and place <= 3:
+			_menu.medal = place
+			_menu.cup_bonus = Cups.bonus(place, Cups.run["level"])
+		return
 	for id in race.order:
 		var k := race.karts[id]
 		_menu.results.append([ordinal(k.rank), _net.race["names"][id] if _online else Garage.CARS[_views[id].car]["name"], clock(k.finish_time), id == race.me])

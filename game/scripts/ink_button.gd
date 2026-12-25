@@ -4,7 +4,7 @@ extends BaseButton
 
 signal turned(by: int)
 
-enum Look { PLATE, ROW, BADGE, CARD }
+enum Look { PLATE, ROW, BADGE, CARD, PHOTO }
 
 static var show_focus := false   ## only once keys or a gamepad are used
 
@@ -14,6 +14,7 @@ var value := ""                  ## rows show this between arrows; cards show it
 var color := Color(0.27, 0.18, 0.52)
 var font_size := 34
 var ring := Color.TRANSPARENT     ## marks a choice
+var photo: Texture2D             ## photo buttons: the picture
 var art := Callable()            ## cards: draws a picture, given (canvas, center)
 var _press_x := 0.0
 
@@ -74,6 +75,19 @@ func _draw() -> void:
 			var beat := 1.0 + 0.012 * sin(Time.get_ticks_msec() * 0.004)
 			var at := Ink.badge(self, 40, mid, size.x * 0.44 * beat, tint, down)
 			Ink.text(self, words, at, font_size, Color.WHITE, 20, -0.08, 0.6 if disabled else 1.0)
+		Look.PHOTO:
+			Ink.plate(self, Rect2(Vector2.ZERO, size), tint, 14)
+			var frame := Rect2(Vector2(8, 8), size - Vector2(16, 58))
+			# Fill the frame, cutting off whatever doesn't fit.
+			var from := photo.get_size()
+			var part := frame.size * minf(from.x / frame.size.x, from.y / frame.size.y)
+			draw_texture_rect_region(photo, frame, Rect2((from - part) / 2.0, part))
+			draw_rect(frame, Ink.DARK, false, 4)
+			Ink.text(self, words, Vector2(mid.x, size.y - 27), mini(font_size, int(size.x * 1.75 / maxf(words.length(), 1.0))), Color.WHITE, 10)
+			if art.is_valid():
+				art.call(self, Vector2(size.x - 40, 46))
+			if value != "":
+				Ink.text(self, value, Vector2(34, 36), 34, Color(1.0, 0.85, 0.25), 12)
 		Look.CARD:
 			Ink.plate(self, Rect2(Vector2.ZERO, size), tint, 22)
 			if art.is_valid():

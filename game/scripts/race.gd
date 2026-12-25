@@ -41,6 +41,7 @@ const RC_LIFE := 9.0
 const RC_LOCK := 40.0
 const DRONE_LOCK := 48.0   ## it picks its target for good this close, and the target is warned
 const DRONE_LIFE := 25.0
+const BURST_WINDOW := 9.5  ## bursting bubble wrap with a drone this close is the only way to stop it: about half a second
 const WIND_UP := 0.9       ## how long CPUs show an item before throwing it at the player
 const TRAP_LIFE := 24.0
 const MERCY_TIME := 13.0
@@ -300,7 +301,7 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 		return
 	kart.guard_time += dt
 	if kart.hit_time <= 0.0 and (input.fire or kart.guard_time > float(GUARDS[kart.guard][2])):
-		_fire(kart, input.aim < 0)
+		_fire(kart, input.aim < 0, input.fire)
 
 
 func give(kart: KartSim, item: Item) -> void:
@@ -352,11 +353,21 @@ func _use(kart: KartSim) -> void:
 		kart.item = Item.NONE
 
 
-func _fire(kart: KartSim, backward: bool) -> void:
+## Meters between a drone and the kart it has locked on to, or INF when it isn't after this one.
+func drone_gap(chaser: Chaser, kart: KartSim) -> float:
+	return kart.progress - chaser.progress if chaser.kind == Item.DRONE and chaser.locked and chaser.target == kart.id else INF
+
+
+func _fire(kart: KartSim, backward: bool, on_purpose := true) -> void:
 	var item := kart.guard as Item
 	if item == Item.BUBBLE:
 		kart.boost_time = maxf(kart.boost_time, 0.8)
 		_shove_nearby(kart, BURST_REACH, 13.0, 0.6, 0)
+		if on_purpose:
+			for i in range(chasers.size() - 1, -1, -1):
+				if drone_gap(chasers[i], kart) < BURST_WINDOW:
+					chasers.remove_at(i)
+					events.append(["downed", kart.id])
 	else:
 		var trap := _drop(kart, item, -3.4)
 		if not backward:
@@ -381,7 +392,7 @@ func _drop(kart: KartSim, kind: Item, offset: float) -> Trap:
 func _honk(kart: KartSim) -> void:
 	_shove_nearby(kart, HONK_REACH, 17.0, 0.4, 1)
 	for i in range(chasers.size() - 1, -1, -1):
-		if chasers[i].owner != kart.id and absf(chasers[i].progress - kart.progress) < HONK_REACH:
+		if chasers[i].kind != Item.DRONE and chasers[i].owner != kart.id and absf(chasers[i].progress - kart.progress) < HONK_REACH:
 			chasers.remove_at(i)
 			events.append(["downed", kart.id])
 
@@ -448,7 +459,9 @@ func _chase(chaser: Chaser, dt: float) -> bool:
 		events.append(["lock", target.id])
 	# Fast over long gaps, then slow enough at the end to leave time for a shield.
 	var pace := clampf(target.speed + 18.0 + gap * 0.12, 34.0, 85.0) if flies else clampf(target.speed + 13.0 + gap * 0.05, 30.0, 58.0)
-	chaser.progress += minf(pace * dt, maxf(gap, 0.0))
+	# Nothing shakes off a drone, but it waits for someone who is already spinning.
+	var closest := 14.0 if flies and target.hit_time > 0.0 else 0.0
+	chaser.progress += minf(pace * dt, maxf(gap - closest, 0.0))
 	gap = target.progress - chaser.progress
 	chaser.dist = track.on_road(target.hit.dist - gap)
 	chaser.lateral = lerpf(chaser.lateral, target.hit.lateral if chaser.locked or not flies else 0.0, 1.0 - exp(-4.0 * dt))
@@ -461,8 +474,11 @@ func _chase(chaser: Chaser, dt: float) -> bool:
 					traps.remove_at(k)
 				return false
 	if gap < 1.2:
-		if target.take_hit(true) and flies:
+		if flies:
+			target.spin_out()
 			events.append(["repo", target.id])
+		else:
+			target.take_hit(true)
 		return false
 	return true
 

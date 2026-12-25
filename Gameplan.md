@@ -88,9 +88,9 @@ One item is held at a time, from item boxes. Racers further back get stronger it
 | Bubble Wrap | Blocks one hit from any side and bounces karts away, for 8 seconds | Bursts, shoving neighbors, with a small boost |
 | Premium Fuel | Can't be raised | One big boost, or three small ones for the back half |
 | Tow Hook | Can't be raised | Pulls alongside the racer ahead and slings past. Steals the item they have raised, or 2 coins |
-| Road Rage | Can't be raised | A shockwave that slows neighbors and clears traps and drones |
+| Road Rage | Can't be raised | A shockwave that slows neighbors and clears traps and R/C cars |
 | Red Light | Can't be raised | Holds everyone else to about half speed for 2.6 seconds. Bubble Wrap blocks it, and any boost runs it |
-| Repo Drone | Can't be raised | Flies to whoever is in first and spins them out. They get a warning, and any raised item or Road Rage stops it. At most one every 50 seconds |
+| Repo Drone | Can't be raised | Flies to whoever is in first and spins them out. Nothing blocks it except bursting Bubble Wrap in the last half second. A ring on screen shows when. At most one every 50 seconds |
 | R/C Car | Can't be raised | Drives after the next racer ahead and spins them out. Raised items, Road Rage, and anything left on the road stop it |
 
 What a box gives depends on position: the leader mostly gets things to defend with, the middle of the pack gets Road Rage and R/C Cars, and the back gets fuel, hooks and the two that reach the whole field. The leader never gets an item that needs someone ahead. After giving out a Red Light or Repo Drone, and boxes wait 14 and 50 seconds before offering the same again.
@@ -170,24 +170,28 @@ The garage shows each car on a turntable, with bars for its stats. Anything can 
 
 Finishing pays 40 coins for first place down to 5 for eighth, with 25% more on Normal and 50% more on Hard. Fully upgrading one car costs 9,750 coins and adds about 2.4% to its top speed. Multiplayer hosts will be able to switch upgrades off.
 
-## The ten cups (draft)
+## The ten cups
 
-Four races each. Four are finished: Las Vegas, San Francisco, Istanbul and Ankara. The rest are ideas chosen for variety in hills, water, streets and look.
+Four races each, listed in `game/scripts/cups.gd`.
 
 | Cup | Race 1 | Race 2 | Race 3 | Race 4 |
 |---|---|---|---|---|
-| Road Trip | Las Vegas Strip | San Francisco | New Orleans French Quarter | New York, Manhattan |
-| Bosphorus | Istanbul, Galata | Ankara citadel | Istanbul, Sultanahmet | Izmir waterfront |
-| Old World | Rome, Colosseum | Paris, Arc de Triomphe | London, Westminster | Prague Old Town |
-| Neon | Tokyo, Shibuya | Hong Kong, Central | Seoul, Gangnam | Osaka, Dotonbori |
-| Seaside | Monaco | Amalfi | Rio de Janeiro, Copacabana | Honolulu, Diamond Head |
-| Summit | La Paz | Cusco | Innsbruck | Kathmandu |
-| Sunbaked | Cairo, Giza | Marrakesh | Petra and Wadi Musa | Dubai Marina |
-| Island | Santorini | Havana | Reykjavik | Singapore, Marina Bay |
-| Wild | Cape Town, Table Mountain | Queenstown | Banff | Nairobi |
-| Legends | Edinburgh | Lisbon, Alfama | Sydney Harbour | Washington, National Mall |
+| Road Trip | Las Vegas | Grand Canyon | Big Sur | San Francisco |
+| Crossroads | Istanbul | Cappadocia | Ankara | Two Continents |
+| Riviera | Portofino | Riviera Corniche | Amalfi Coast | Monaco |
+| Neon | Tokyo | Seoul | Singapore | Hong Kong |
+| Frontier | Golden Gate | Yosemite | Dragon's Tail | Pikes Peak |
+| Old World | Rome | Prague | Lisbon | Edinburgh |
+| Island | Havana | Reykjavik | Hana Road | Madeira |
+| Southern | Sydney | Great Ocean Road | Chapman's Peak | Rio |
+| High East | Kathmandu | Hai Van Pass | Irohazaka | Heaven's Gate |
+| Summit | Troll's Ladder | Tremola | Transylvania | Stelvio Pass |
 
-Each needs a check of its map data, streets wide enough to read at speed, and two or three landmarks. The custom map maker is the quickest way to try a location before building it properly.
+- **Points:** 10, 8, 6, 5, 4, 3, 2 and 1. The better finish in the latest race settles ties. The same seven rivals race all four.
+- **Trophies:** gold, silver and bronze, kept separately for each difficulty, with 300, 150 or 75 coins (doubled on Normal, tripled on Hard).
+- **Progress** is saved after every race, for one cup at a time. Any track can also be raced alone.
+- **Building them:** 36 of the 40 come from the same map maker players use. Their stops are in `game/tests/data/places.json`, and `tests/build_cups.gd` builds them. `tests/test_cups.gd` races eight CPU cars on every one.
+- **Still to do:** lap records in cups, landmarks and jokes for each place, and reverse or night versions.
 
 ## Phases
 

@@ -148,6 +148,13 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 				input.aim = -1
 		Race.Item.BUBBLE:
 			fire = fire or (kart.guard != 0 and close < Race.BURST_REACH * 0.6 and kart.guard_time > 1.0)
+			for chaser in race.chasers:
+				var gap := race.drone_gap(chaser, kart)
+				if gap < INF:
+					# Save it for the drone. Better racers get the timing right more often.
+					fire = kart.guard != 0 and gap < Race.BURST_WINDOW * 0.7 and hash(Vector2i(chaser.id, kart.id)) % 100 < float(level["guards"]) * 60.0
+					if fire:
+						_hold = 0.0
 		Race.Item.FUEL:
 			var bend := track.right_at(kart.hit.dist + 5.0).angle_to(track.right_at(kart.hit.dist + 60.0))
 			fire = fire or (bend < 0.35 and kart.boost_time <= 0.0)

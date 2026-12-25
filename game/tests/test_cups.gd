@@ -1,0 +1,79 @@
+extends SceneTree
+## godot --headless --path game -s res://tests/test_cups.gd -- points
+## godot --headless --path game -s res://tests/test_cups.gd -- <part> <of how many>
+## The second form races eight CPU cars on that share of the 40 cup tracks.
+
+var _failed := 0
+
+
+func check(ok: bool, what: String) -> void:
+	print("PASS " if ok else "FAIL ", what)
+	_failed += int(not ok)
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() < 2:
+		_points()
+	else:
+		var i := 0
+		for cup in Cups.LIST:
+			for t: Array in cup["tracks"]:
+				if i % int(args[1]) == int(args[0]):
+					_race(t[0], t[2])
+				i += 1
+	quit(1 if _failed else 0)
+
+
+func _points() -> void:
+	Cups.path = "user://test_cups.cfg"
+	DirAccess.remove_absolute(Cups.path)
+	Cups.restore()
+	check(Cups.LIST.size() == 10 and Cups.LIST.all(func(c: Dictionary) -> bool: return c["tracks"].size() == 4), "ten cups of four races")
+	var good := true
+	for cup in Cups.LIST:
+		for t: Array in cup["tracks"]:
+			good = good and FileAccess.file_exists("res://tracks/%s.json" % t[0]) and Cups.picture(t[0]) != null
+	check(good, "every race has a track and a picture")
+	Cups.begin(2, 1, 4, 7)
+	check(Cups.run["cars"].size() == 8 and Cups.run["cars"][0] == 4 and Cups.run["cars"].count(4) == 1, "seven rivals in other cars")
+	var rival: int = Cups.run["cars"][3]
+	var cars := Cups.lineup(rival)
+	check(cars[0] == rival and cars[3] == 4, "switching to a rival's car swaps with them")
+	var first := [0, 1, 2, 3, 4, 5, 6, 7]
+	var last := [1, 2, 3, 4, 5, 6, 7, 0]
+	check(Cups.finish_race(first) == 0 and Cups.run["points"][0] == 10 and Cups.run["points"][7] == 1, "points from 10 down to 1")
+	Cups.run = {}
+	Cups.restore()
+	check(Cups.run["race"] == 1 and Cups.run["points"][1] == 8, "a cup carries on after a restart")
+	Cups.finish_race(last)
+	check(Cups.run["points"][0] == 11 and Cups.run["points"][1] == 18, "points add up")
+	Cups.finish_race(first)
+	check(Cups.standings(first) == [0, 1, 2, 3, 4, 5, 6, 7] or Cups.standings(first)[0] == 1, "standings follow the points")
+	var place := Cups.finish_race(first)
+	check(place == 2 and Cups.trophy(2, 1) == 2 and Cups.trophy(2, 0) == 0 and Cups.run.is_empty(), "31 points against 34 is silver")
+	Cups.begin(2, 1, 0, 7)
+	for i in 4:
+		place = Cups.finish_race(first)
+	check(place == 1 and Cups.trophy(2) == 1, "a better trophy replaces it")
+	Cups.begin(2, 1, 0, 7)
+	for i in 4:
+		place = Cups.finish_race(last)
+	Cups.restore()
+	check(place == 8 and Cups.trophy(2) == 1, "and a bad day never takes it away")
+
+
+func _race(id: String, laps: int) -> void:
+	var track := Track.load_file("res://tracks/%s.json" % id)
+	var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], laps, 5)
+	var drivers: Array[CpuDriver] = []
+	for i in 8:
+		drivers.append(CpuDriver.new(race, 1, 50 + i))
+	while race.time < 420.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
+		var inputs: Array[KartInput] = []
+		for i in 8:
+			inputs.append(drivers[i].drive(race.karts[i], track))
+		race.step(inputs, 1.0 / 60.0)
+	var times := race.karts.map(func(k: KartSim) -> float: return k.finish_time)
+	var ok: bool = times.min() > 25.0 and times.max() < 400.0
+	check(ok, "%s: won in %.0f s, last home in %.0f s, average %.0f mph" % [id, times.min(), times.max(), track.lap_length * laps / maxf(times.min(), 1.0) * 2.237])

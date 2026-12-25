@@ -222,6 +222,17 @@ func slip(from_behind := false) -> void:
 func take_hit(from_behind := false) -> bool:
 	if safe() or blocked(from_behind):
 		return false
+	spin_out()
+	return true
+
+
+## A hit that nothing stops. Any bubble wrap is popped too.
+func spin_out() -> void:
+	if guard == Race.Item.BUBBLE:
+		guard = 0
+		guard_count = 0
+	hook_target = -1
+	hook_robbed = false
 	hits += 1
 	coins = maxi(coins - HIT_COINS, 0)
 	speed *= 0.12
@@ -230,7 +241,6 @@ func take_hit(from_behind := false) -> bool:
 	boost_time = 0.0
 	drift_dir = 0
 	drift_time = 0.0
-	return true
 
 
 ## Turn strength of the current drift, from DRIFT_OUT to DRIFT_IN.

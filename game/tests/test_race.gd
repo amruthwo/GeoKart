@@ -356,7 +356,8 @@ func _far_reaching(track: Track) -> void:
 	_fire(race, Race.Item.RED)
 	check(race.karts[1].red_time == 0.0 and race.karts[1].guard == 0, "bubble wrap blocks it")
 
-	for shield: Race.Item in [Race.Item.NONE, Race.Item.CONE, Race.Item.HONK]:
+	# Nothing stops a drone but bubble wrap burst at the last moment.
+	for way: String in ["nothing", "a cone", "road rage", "a recent hit", "idle wrap", "an early burst", "a late burst"]:
 		race = Race.new(track, [0, 1, 2] as Array[int], 3, 5)
 		race.boxes.clear()
 		race.box_waits.clear()
@@ -366,28 +367,33 @@ func _far_reaching(track: Track) -> void:
 			race.karts[i].place(track, track.start + 20.0 + i * 70.0)
 			race.karts[i].progress = 20.0 + i * 70.0
 		race._rank()
-		if shield == Race.Item.CONE:
-			race.karts[2].guard = shield
-			race.karts[2].guard_count = 1
+		var leader := race.karts[2]
+		if way != "nothing" and way != "road rage" and way != "a recent hit":
+			leader.guard = Race.Item.CONE if way == "a cone" else Race.Item.BUBBLE
+			leader.guard_count = 1
 		race.give(race.karts[0], Race.Item.DRONE)
 		var warned := -1.0
 		var ended := -1.0
 		for i in 600:
 			var inputs := _idle(3)
 			inputs[0].raise = i == 0
-			race.step(inputs, DT)
-			if warned < 0.0 and race.threats(race.karts[2]).any(func(t: Array) -> bool: return t[0] == Race.Item.DRONE):
+			var gap := race.drone_gap(race.chasers[0], leader) if not race.chasers.is_empty() else INF
+			if warned < 0.0 and gap < INF:
 				warned = race.time
-			if shield == Race.Item.HONK and not race.chasers.is_empty() and race.chasers[0].locked and race.karts[2].progress - race.chasers[0].progress < 14.0:
-				race._honk(race.karts[2])
+			if way == "road rage" and gap < 8.0:
+				race._honk(leader)
+			elif way == "a recent hit" and gap < 8.0:
+				leader.shield_time = 1.0
+			inputs[2].fire = (way == "an early burst" and gap < 30.0) or (way == "a late burst" and gap < 7.0)
+			race.step(inputs, DT)
 			if race.chasers.is_empty():
 				ended = race.time
 				break
-		if shield == Race.Item.NONE:
-			check(race.karts[2].hits == 1 and race.karts[1].hits == 0, "a drone passes second place and gets the leader")
+		if way == "nothing":
+			check(leader.hits == 1 and race.karts[1].hits == 0, "a drone passes second place and gets the leader")
 			check(ended - warned > 1.0, "with a warning first (%.1f s)" % (ended - warned))
 		else:
-			check(ended > 0.0 and race.karts[2].hits == 0, "%s stops a drone" % ("a raised cone" if shield == Race.Item.CONE else "road rage"))
+			check(ended > 0.0 and leader.hits == int(way != "a late burst"), "%s %s a drone" % [way, "stops" if way == "a late burst" else "doesn't stop"])
 	race = _pair(track, -40.0)
 	race._rank()
 	_fire(race, Race.Item.DRONE)

@@ -31,14 +31,16 @@ func _draw() -> void:
 		return
 	var kart := race.karts[race.me]
 	var now := Time.get_ticks_msec()
-	if kart.drafting:
+	var hunted := race.chasers.any(func(c: Race.Chaser) -> bool: return race.drone_gap(c, kart) < INF)
+	if kart.drafting and not hunted:
 		_draw_slipstream(kart)
 	_draw_hook(kart)
-	if kart.red_time > 0.0:
+	if kart.red_time > 0.0 and not hunted:
 		ItemArt.icon(self, Race.Item.RED, Vector2(size.x / 2.0, size.y * 0.25), 62.0)
 		Ink.text(self, "RED LIGHT! A BOOST RUNS IT", Vector2(size.x / 2.0, size.y * 0.25 + 92.0), 34, RED)
 	if race.karts.size() < 2:
 		return
+	_draw_drone(kart, now)
 	var seen := race.threats(kart)
 	var urgent := not seen.is_empty() and bool(seen[0][3])
 	_danger = lerpf(_danger, float(urgent), 0.2)
@@ -59,6 +61,27 @@ func _draw() -> void:
 			break
 		used[side] = true
 		_draw_threat(threat, Vector2(size.x / 2.0 + side * 196.0, size.y - 74.0), now)
+
+
+## A drone closes in: a ring shrinks to a line, and that's the moment to burst bubble wrap.
+func _draw_drone(kart: KartSim, now: int) -> void:
+	for chaser in race.chasers:
+		var gap := race.drone_gap(chaser, kart)
+		if gap == INF:
+			continue
+		var ready := gap < Race.BURST_WINDOW
+		var wrapped := kart.guard == Race.Item.BUBBLE
+		var at := Vector2(size.x / 2.0, size.y * 0.27)
+		var color := Color(0.45, 1.0, 0.55) if ready and wrapped else RED
+		ItemArt.icon(self, Race.Item.DRONE, at, 34.0)
+		draw_arc(at, 52.0, 0, TAU, 40, Color(1, 1, 1, 0.85), 5, true)
+		draw_arc(at, 52.0 + 90.0 * clampf((gap - Race.BURST_WINDOW) / Race.DRONE_LOCK, 0.0, 1.0), 0, TAU, 48, Ink.DARK, 13, true)
+		draw_arc(at, 52.0 + 90.0 * clampf((gap - Race.BURST_WINDOW) / Race.DRONE_LOCK, 0.0, 1.0), 0, TAU, 48, color, 7, true)
+		var words := "REPO DRONE!"
+		if wrapped or kart.item == Race.Item.BUBBLE:
+			words = "BURST IT NOW!" if ready and wrapped else "WAIT FOR IT..." if wrapped else "RAISE YOUR BUBBLE WRAP"
+		Ink.text(self, words, at + Vector2(0, 172), 40 if ready else 32, color)
+		return
 
 
 func _draw_threat(threat: Array, at: Vector2, now: int) -> void:

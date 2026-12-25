@@ -12,7 +12,7 @@ signal ended(why: String)   ## no longer connected
 
 enum Role { OFF, JOINING, HOST, GUEST }
 
-const VERSION := 1          ## raise this when messages, tracks or physics change
+const VERSION := 2          ## raise this when messages, tracks or physics change
 const PORT := 24642
 const FIND_PORT := 24643
 const SEATS := 8

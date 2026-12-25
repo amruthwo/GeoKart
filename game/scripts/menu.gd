@@ -10,9 +10,11 @@ signal track_picked(id: String)
 signal changed(key: String, by: int)
 signal opened(page: Page)
 signal dressed(look: Dictionary)
+signal cup_pressed(cup: int, fresh: bool)   ## fresh starts over instead of going on
+signal race_picked(track: String)            ## a single race on a cup track
 signal multi_opened(page: MultiPage)
 
-enum Page { HOME, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE }
+enum Page { HOME, CUPS, CUP, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE }
 const RED := Color(0.95, 0.25, 0.4)
 const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
@@ -21,6 +23,8 @@ const PURPLE := Color(0.27, 0.18, 0.52)
 const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
 const PER_PAGE := 5
 
+static var cup := 0                ## the cup being looked at; survives loading a track
+
 var page := Page.HOME
 var values := {}
 var track_name := ""
@@ -28,7 +32,10 @@ var custom := false                ## racing one of the player's own tracks
 var bank := 0
 var car := 0
 var prize := 0                     ## coins won in the last race
-var results: Array[Array] = []     ## [place, name, time, is player]
+var results: Array[Array] = []     ## [place, name, time or points, is player]
+var in_cup := false                ## this race counts toward a cup
+var medal := 0                     ## 1 to 3 when the final standings show a trophy
+var cup_bonus := 0
 var net: Net
 var player_name := ""
 var online := false                ## in a networked race
@@ -80,7 +87,7 @@ func back() -> bool:
 	if page == Page.MULTI and net.role != Net.Role.OFF:
 		net.leave()
 		return true
-	open(Page.MAPS if page == Page.SETUP and custom else Page.HOME)
+	open({Page.SETUP: Page.MAPS if custom else Page.CUP, Page.CUP: Page.CUPS}.get(page, Page.HOME))
 	return true
 
 
@@ -93,6 +100,8 @@ func open(value: Page) -> void:
 		child.queue_free()
 	match page:
 		Page.HOME: _home()
+		Page.CUPS: _cups()
+		Page.CUP: _cup()
 		Page.SETUP: _setup()
 		Page.MAPS: _maps()
 		Page.MULTI: _multi()
@@ -109,7 +118,7 @@ func open(value: Page) -> void:
 		Page.DONE:
 			_add("LEAVE" if online else "MENU", Rect2(74, size.y - 120, 220, 64), PURPLE, quit_pressed.emit, 38)
 			if not online:
-				_add_go("AGAIN!", 56)
+				_add_go("AGAIN!" if not in_cup else "FINISH" if Cups.last_race() else "NEXT", 56)
 			elif net.role == Net.Role.HOST:
 				_add_go("LOBBY", 60)
 	opened.emit(page)
@@ -154,11 +163,7 @@ func _home() -> void:
 	var left := (size.x - wide * 3.0 - gap * 2.0) / 2.0
 	var tall := 300.0
 	var top := size.y - tall - 112.0
-	var cards := [["CUPS", "RACE THE CPU KARTS", RED, _trophy, func() -> void:
-		if custom:
-			track_picked.emit("")
-		else:
-			open(Page.SETUP)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT", ORANGE, _friends, open.bind(Page.MULTI)]]
+	var cards := [["CUPS", "40 REAL ROADS, 10 TROPHIES", RED, _trophy.bind(1.0, Color(1.0, 0.8, 0.2)), open.bind(Page.CUPS)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT", ORANGE, _friends, open.bind(Page.MULTI)]]
 	for i in 3:
 		var card := _add(cards[i][0], Rect2(left + i * (wide + gap), top, wide, tall), cards[i][2], cards[i][4], 52, InkButton.Look.CARD)
 		card.value = cards[i][1]
@@ -167,9 +172,52 @@ func _home() -> void:
 	_add("SETTINGS", Rect2(size.x / 2 + 20, size.y - 84, 210, 58), PURPLE, open.bind(Page.SETTINGS), 32)
 
 
+func _cups() -> void:
+	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	var gap := 20.0
+	var wide := (size.x - 120.0 - gap * 4.0) / 5.0
+	var tall := (size.y - 150.0 - gap - 36.0) / 2.0
+	for i in Cups.LIST.size():
+		var c := Cups.LIST[i]
+		var card := _add(c["name"], Rect2(60 + (i % 5) * (wide + gap), 150 + (i / 5) * (tall + gap), wide, tall), c["color"], func() -> void:
+			cup = i
+			open(Page.CUP), 38, InkButton.Look.PHOTO)
+		card.name = "Cup%d" % i
+		card.photo = Cups.picture(c["tracks"][0][0])
+		var won := Cups.trophy(i)
+		if won > 0:
+			card.art = _trophy.bind(0.42, Cups.MEDALS[won - 1])
+		if Cups.run.get("cup", -1) == i:
+			card.value = "%d/4" % (int(Cups.run["race"]) + 1)
+
+
+func _cup() -> void:
+	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	var c := Cups.LIST[cup]
+	var gap := 20.0
+	var wide := (size.x - 120.0 - gap * 3.0) / 4.0
+	for i in 4:
+		var t: Array = c["tracks"][i]
+		var card := _add(t[1], Rect2(60 + i * (wide + gap), 176, wide, wide * 0.56 + 50.0), c["color"], race_picked.emit.bind(t[0]), 34, InkButton.Look.PHOTO)
+		card.name = "Race%d" % i
+		card.photo = Cups.picture(t[0])
+		card.value = str(i + 1)
+	if Cups.run.get("cup", -1) == cup:
+		_add("START OVER", Rect2(74, size.y - 100, 240, 60), ORANGE, func() -> void: cup_pressed.emit(cup, true), 32)
+		_add_rows(["car"], size.y - 170)
+		_go = _add("RACE %d" % (int(Cups.run["race"]) + 1), _badge_spot(), GREEN, func() -> void: cup_pressed.emit(cup, false), 50, InkButton.Look.BADGE)
+	else:
+		_add_rows(["level", "car"], size.y - 170)
+		_go = _add("START", _badge_spot(), GREEN, func() -> void: cup_pressed.emit(cup, true), 56, InkButton.Look.BADGE)
+
+
+func _badge_spot() -> Rect2:
+	return Rect2(size.x - 290, size.y - 256, 240, 240)
+
+
 func _setup() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-	_add_rows((["solo", "level", "car"] if custom else ["track", "solo", "level", "car"]), 230)
+	_add_rows(["solo", "level", "car"], 230)
 	_add_go("RACE!")
 
 
@@ -225,6 +273,17 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(774, 0), Vector2(654, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.9))
 		draw_line(Vector2(774, 0), Vector2(654, size.y), Color(1.0, 0.3, 0.4), 8, true)
 		Ink.text(self, "GARAGE", Vector2(420, 110), 60, Color(1.0, 0.85, 0.25))
+	elif page == Page.CUPS or page == Page.CUP:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.72))
+		Ink.text(self, "PICK A CUP" if page == Page.CUPS else "%s CUP" % Cups.LIST[cup]["name"], Vector2(size.x / 2, 74), 64, Color(1.0, 0.85, 0.25))
+		if page == Page.CUP:
+			var going: bool = Cups.run.get("cup", -1) == cup
+			Ink.text(self, "%s, %d POINTS SO FAR" % [CpuDriver.LEVELS[Cups.run["level"]]["name"], Cups.run["points"][0]] if going else "FOUR RACES FOR THE TROPHY, OR TAP ONE TO RACE JUST THAT", Vector2(size.x / 2, 134), 28, Color.WHITE, 8)
+			for i in CpuDriver.LEVELS.size():
+				var won := Cups.trophy(cup, i)
+				var at := Vector2(size.x * 0.5 + 80 + i * 96, size.y - 130)
+				_trophy(self, at, 0.55, Cups.MEDALS[won - 1] if won > 0 else Color(0.3, 0.26, 0.45), "" if won == 0 else str(won))
+				Ink.text(self, CpuDriver.LEVELS[i]["name"], at + Vector2(0, 58), 22, Color.WHITE, 8)
 	elif page == Page.HOME:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.5))
 		var beat := 1.0 + 0.012 * sin(Time.get_ticks_msec() * 0.004)
@@ -235,12 +294,9 @@ func _draw() -> void:
 		var edge := 760.0 if page == Page.MAPS else 704.0
 		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.88))
 		draw_line(Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Color(1.0, 0.3, 0.4), 8, true)
-		var title: String = {Page.SETUP: track_name if custom else "CUPS", Page.MAPS: "YOUR MAPS", Page.MULTI: "MULTIPLAYER" if net.role in [Net.Role.OFF, Net.Role.JOINING] else "LOBBY", Page.GARAGE: "GARAGE", Page.SETTINGS: "SETTINGS", Page.PAUSE: "PAUSED", Page.DONE: "RESULTS"}[page]
+		var title: String = {Page.SETUP: track_name, Page.MAPS: "YOUR MAPS", Page.MULTI: "MULTIPLAYER" if net.role in [Net.Role.OFF, Net.Role.JOINING] else "LOBBY", Page.GARAGE: "GARAGE", Page.SETTINGS: "SETTINGS", Page.PAUSE: "PAUSED", Page.DONE: ("FINAL STANDINGS" if Cups.last_race() else "AFTER RACE %d" % (int(Cups.run["race"]) + 1)) if in_cup and not Cups.run.is_empty() else "RESULTS"}[page]
 		Ink.text(self, title, Vector2(354, 140 if page != Page.PAUSE and page != Page.DONE else 90), mini(64, int(900.0 / maxf(title.length(), 1.0))), Color(1.0, 0.85, 0.25))
 	match page:
-		Page.SETUP:
-			if not custom:
-				_lines(["CUPS ARE BEING BUILT. FOR NOW, RACE ANY FINISHED TRACK"], 530)
 		Page.MAPS:
 			if TrackShelf.all().is_empty():
 				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)
@@ -250,6 +306,9 @@ func _draw() -> void:
 		Ink.text(self, "WAITING FOR THE HOST" if net.role != Net.Role.HOST else "%d STILL RACING" % unfinished, Vector2(size.x - 210, size.y - 350), 30, Color.WHITE, 8)
 	if page != Page.PAUSE and page != Page.MULTI:
 		Ink.text(self, "%d COINS" % bank, Vector2(size.x - 130, size.y - 55 if page == Page.HOME else 48.0), 34, Color(1.0, 0.85, 0.25))
+	if page == Page.DONE and medal > 0:
+		_trophy(self, Vector2(size.x - 470, 300), 1.9, Cups.MEDALS[medal - 1], str(medal))
+		Ink.text(self, "%s! +%d COINS" % [Cups.MEDAL_NAMES[medal - 1], cup_bonus], Vector2(size.x - 470, 450), 44, Cups.MEDALS[medal - 1])
 	for i in results.size():
 		var line: Array = results[i]
 		var rect := Rect2(74, 142 + i * 54, 560, 42)
@@ -267,8 +326,10 @@ func _lines(words: Array, top: float) -> void:
 		Ink.text(self, words[i], Vector2(354, top + i * 44), 27, Color.WHITE, 8)
 
 
-func _trophy(ci: CanvasItem, at: Vector2) -> void:
-	for layer: Array in [[7.0, Ink.DARK], [0.0, Color(1.0, 0.8, 0.2)]]:
+func _trophy(ci: CanvasItem, spot: Vector2, scale_by: float, metal: Color, number := "1") -> void:
+	ci.draw_set_transform(spot, 0.0, Vector2.ONE * scale_by)
+	var at := Vector2.ZERO
+	for layer: Array in [[7.0, Ink.DARK], [0.0, metal]]:
 		var g: float = layer[0]
 		var color: Color = layer[1]
 		for side: float in [-1.0, 1.0]:
@@ -276,7 +337,9 @@ func _trophy(ci: CanvasItem, at: Vector2) -> void:
 		ci.draw_colored_polygon(PackedVector2Array([at + Vector2(-50 - g, -58 - g), at + Vector2(50 + g, -58 - g), at + Vector2(38 + g, 4), at + Vector2(12 + g, 26 + g), at + Vector2(-12 - g, 26 + g), at + Vector2(-38 - g, 4)]), color)
 		ci.draw_rect(Rect2(at + Vector2(-9 - g, 20 - g), Vector2(18 + g * 2, 26 + g * 2)), color)
 		ci.draw_rect(Rect2(at + Vector2(-34 - g, 44 - g), Vector2(68 + g * 2, 16 + g * 2)), color)
-	Ink.text(ci, "1", at + Vector2(0, -20), 50)
+	ci.draw_set_transform(Vector2.ZERO)
+	if number != "":
+		Ink.text(ci, number, spot + Vector2(0, -20) * scale_by, int(50 * scale_by))
 
 
 func _globe(ci: CanvasItem, at: Vector2) -> void:

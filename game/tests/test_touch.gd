@@ -90,7 +90,12 @@ func _run() -> void:
 	await ticks(2)
 	press(m, "CUPS")
 	await ticks(2)
-	check(m._menu.page == Menu.Page.SETUP, "CUPS opens the race setup")
+	check(m._menu.page == Menu.Page.CUPS, "CUPS opens the ten cups")
+	press(m, "SUMMIT")
+	await ticks(2)
+	check(m._menu.page == Menu.Page.CUP and Menu.cup == 9, "tapping a cup shows its races")
+	m._menu.open(Menu.Page.SETUP)
+	await ticks(2)
 	var before: int = m.level
 	press(m, "DIFFICULTY")
 	await ticks(2)
