@@ -14,7 +14,7 @@ var _held := 0
 var _hazards: Array[Node3D] = []
 
 
-func build(source: Pickups, casino: bool) -> void:
+func build(source: Pickups, theme: String) -> void:
 	pickups = source
 	var coin := CylinderMesh.new()
 	coin.top_radius = 0.62
@@ -41,7 +41,11 @@ func build(source: Pickups, casino: bool) -> void:
 		_spill.append(loose)
 		_spill_speed.append(Vector3.ZERO)
 	for i in pickups.hazards.size():
-		var hazard := _dice() if casino else _barrel()
+		var hazard: Node3D
+		match theme:
+			"las_vegas": hazard = _dice()
+			"san_francisco": hazard = BayPieces.crab()
+			_: hazard = _barrel()
 		hazard.position = pickups.place(pickups.hazards[i])
 		hazard.rotation.y = i * 1.3
 		add_child(hazard)

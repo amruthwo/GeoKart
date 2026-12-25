@@ -63,6 +63,8 @@ Each layer falls back to the next, so every road is playable:
 | Trees | OpenStreetMap | Green areas in aerial photos, with species chosen by climate |
 | Character | Map tags such as school, church, diner or park | A neighborhood kit: mailboxes, fences, porch lights, basketball hoops |
 
+`tools/make_track.py` builds a track from a short place file: a map area and a few points to drive through. It finds the route, hills, buildings, trees and boost pads on its own. San Francisco was the first track made this way, and the track maker will grow from it.
+
 Players can also pick a style kit and add their own landmarks or colors in the track maker. Any photo they take is processed on their phone and never uploaded.
 
 ## Coins and hazards
@@ -76,8 +78,9 @@ Players can also pick a style kit and add their own landmarks or colors in the t
 
 One item is held at a time, from item boxes. Racers further back get stronger items. Every item is both a shield and a weapon, with one rule: **raise it to guard, let go to attack.**
 
-- **Gamepad:** hold the item button to guard, release to fire. Hold the stick down to fire behind.
-- **Touch:** a quick tap raises the item and keeps it up, so the thumb can go back to drifting. A second tap fires it. Holding works too, and pulling down before letting go fires behind.
+- **Touch:** tap the item to raise it, tap again to fire. Swipe the steering side up or down to aim ahead or behind, up to about a second before tapping or just after. A swipe and one tap fires straight away. Tilt steering uses the same swipe area.
+- **Gamepad:** hold the left trigger or bumper to raise, let go to fire, and push the stick up or down to aim.
+- **Spare slot:** raising an item frees its slot, so another can be collected while guarding.
 
 | Item | Raised | Fired |
 |---|---|---|
@@ -104,6 +107,12 @@ Seven rivals drive with the same controls and rules as players. Difficulty chang
 - **Mini-map:** shows the road ahead with corners colored by tightness. Tap it for the whole lap.
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.
 - **Sound:** each vehicle type has its own engine character. Heavy trucks get a V8, smaller cars a four-cylinder, and electric cars a motor whine.
+
+- **Heat:** the game draws 60 frames a second at about 1080p by default, with an option for 120.
+
+## Places on the list
+
+San Francisco and Las Vegas are in. Requested next: Istanbul (the Bosphorus, Galata Tower, ferries and trams) and Ankara (the citadel and Atakule).
 
 ## Phases
 

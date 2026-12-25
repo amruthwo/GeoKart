@@ -37,12 +37,26 @@ func drag(at: Vector2, finger := 0) -> void:
 	root.push_input(e)
 
 
+func pad_button(button: JoyButton, down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = button
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func pad_stick(y: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = JOY_AXIS_LEFT_Y
+	e.axis_value = y
+	Input.parse_input_event(e)
+
+
 func _run() -> void:
 	while current_scene == null or not current_scene.is_node_ready():
 		await process_frame
 	var m := current_scene
 	m.solo = false
-	m._save_setting("camera", m.view)
+	check(m.level == 0 or FileAccess.file_exists("user://settings.cfg"), "a fresh install starts on EASY")
 	await ticks(10)
 	check(m.phase == m.Phase.TITLE and m.kart.speed > 0.5, "the title screen shows a live race")
 	touch(m._menu._go_center(), true)
@@ -51,29 +65,63 @@ func _run() -> void:
 	check(m.phase == m.Phase.RACING and m.race.time > 0.0, "tapping RACE starts one after the countdown")
 
 	var item: Vector2 = m.controls._item_center()
+	var wheel := Vector2(215, item.y)
+	var mine := func(flying: bool) -> int:
+		return m.race.traps.filter(func(t: Race.Trap) -> bool: return t.owner == 0 and (t.speed > 0.0) == flying and t.age < 0.5).size()
+	m.kart.shield_time = 60.0
+	# Send rivals half a lap away, so nobody runs over what gets dropped.
+	for i in range(1, 8):
+		m.race.karts[i].place(m.track, m.track.length * 0.5 + i * 8.0)
 	m.race.give(m.kart, Race.Item.CONE)
 	touch(item, true)
 	touch(item, false)
 	await ticks(20)
-	check(m.kart.guard == Race.Item.CONE, "even an instant tap raises the guard")
+	check(m.kart.guard == Race.Item.CONE, "one tap raises an item and keeps it up")
 	touch(item, true)
-	await ticks(3)
-	drag(item + Vector2(0, 70))
-	await ticks(3)
 	touch(item, false)
 	await ticks(3)
-	var mine: Array = m.race.traps.filter(func(t: Race.Trap) -> bool: return t.owner == 0)
-	check(mine.size() == 1 and mine[0].speed == 0.0, "pulling down and letting go drops it behind")
+	check(mine.call(true) == 1 and m.kart.guard == 0, "a second tap fires it ahead")
+
+	m.race.traps.clear()
 	m.race.give(m.kart, Race.Item.CONE)
+	touch(wheel, true, 1)
+	drag(wheel + Vector2(5, 60), 1)
+	await ticks(35)
 	touch(item, true)
-	await ticks(30)
-	touch(m.controls._drift_center(), true, 1)
-	await ticks(2)
-	check(m.kart.guard == Race.Item.CONE and m.controls.read().drift, "guarding and drifting work together")
 	touch(item, false)
-	touch(m.controls._drift_center(), false, 1)
 	await ticks(3)
-	check(m.race.traps.any(func(t: Race.Trap) -> bool: return t.owner == 0 and t.speed > 0.0), "letting go throws it ahead")
+	check(mine.call(false) == 1, "swipe down, then half a second later one tap drops it behind")
+	touch(wheel, false, 1)
+
+	m.race.traps.clear()
+	m.race.give(m.kart, Race.Item.OIL)
+	touch(item, true)
+	touch(item, false)
+	await ticks(10)
+	touch(wheel, true, 1)
+	drag(wheel + Vector2(5, -60), 1)
+	await ticks(3)
+	check(mine.call(true) == 1, "a swipe just after the tap still counts")
+	touch(wheel, false, 1)
+	await ticks(90)
+
+	touch(wheel, true, 1)
+	drag(wheel + Vector2(90, 12), 1)
+	await ticks(3)
+	check(m.controls.aim_now() == 0 and m.controls.read().steer > 0.5, "steering sideways never sets the aim")
+	touch(wheel, false, 1)
+
+	m.race.traps.clear()
+	m.race.give(m.kart, Race.Item.CONE)
+	pad_button(JOY_BUTTON_LEFT_SHOULDER, true)
+	await ticks(30)
+	check(m.controls.mode == Controls.Mode.PAD and m.kart.guard == Race.Item.CONE, "holding the gamepad bumper raises it")
+	pad_stick(1.0)
+	await ticks(3)
+	pad_stick(0.0)
+	pad_button(JOY_BUTTON_LEFT_SHOULDER, false)
+	await ticks(3)
+	check(mine.call(false) == 1 and m.kart.guard == 0, "letting go just after pulling the stick back drops it behind")
 
 	touch(m.controls._pause_center(), true)
 	touch(m.controls._pause_center(), false)

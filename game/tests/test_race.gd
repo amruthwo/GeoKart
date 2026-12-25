@@ -16,6 +16,9 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "vegas" in args:
 		_full_race(Track.load_file("res://tracks/las_vegas.json"), 1, 1, "Las Vegas normal")
+	elif "sf" in args:
+		_full_race(Track.load_file("res://tracks/san_francisco.json"), 0, 1, "San Francisco easy")
+		_full_race(Track.load_file("res://tracks/san_francisco.json"), 2, 1, "San Francisco hard")
 	else:
 		_items(loop)
 		_bumps(loop)
@@ -47,19 +50,17 @@ func _pair(track: Track, gap: float) -> Race:
 	return race
 
 
-## Taps the item button up, then taps again to fire.
+## Raises an item and fires it.
 func _fire(race: Race, item: Race.Item, back := false) -> void:
 	race.give(race.karts[0], item)
-	_tap(race, back)
-	_tap(race, back)
+	_send(race, true, true, back)
 
 
-func _tap(race: Race, back := false) -> void:
+func _send(race: Race, raise: bool, fire: bool, back := false) -> void:
 	var inputs := _idle(2)
-	inputs[0].item_back = back
-	inputs[0].item = true
-	race.step(inputs, DT)
-	inputs[0].item = false
+	inputs[0].raise = raise
+	inputs[0].fire = fire
+	inputs[0].aim = -1 if back else 0
 	race.step(inputs, DT)
 
 
@@ -71,20 +72,14 @@ func _run(race: Race, ticks: int) -> void:
 func _items(track: Track) -> void:
 	var race := _pair(track, 36.0)
 	race.give(race.karts[0], Race.Item.CONE)
-	_tap(race)
+	_send(race, true, false)
 	_run(race, 30)
-	check(race.karts[0].guard == Race.Item.CONE and race.traps.is_empty(), "a quick tap keeps the guard up")
-	_tap(race)
-	check(race.traps.size() == 1 and race.karts[0].item == 0, "a second tap fires it")
-	race = _pair(track, 36.0)
-	race.give(race.karts[0], Race.Item.CONE)
-	var held := _idle(2)
-	held[0].item = true
-	for i in 30:
-		race.step(held, DT)
-	check(race.traps.is_empty() and race.karts[0].guard == Race.Item.CONE, "holding the button guards")
-	_run(race, 1)
-	check(race.traps.size() == 1, "letting go fires")
+	check(race.karts[0].guard == Race.Item.CONE and race.karts[0].item == 0 and race.traps.is_empty(), "raising an item keeps it up and frees the slot")
+	race.give(race.karts[0], Race.Item.OIL)
+	_send(race, true, false)
+	check(race.karts[0].guard == Race.Item.CONE and race.karts[0].item == Race.Item.OIL, "a second item can wait behind a raised one")
+	_send(race, false, true)
+	check(race.traps.size() == 1 and race.karts[0].guard == 0 and race.karts[0].item == Race.Item.OIL, "firing uses the raised one first")
 	_run(race, 90)
 	check(race.traps.size() == 1 and race.ahead_of(162.0, race.traps[0].dist) > 20.0, "cones fly forward and land")
 
@@ -110,31 +105,31 @@ func _items(track: Track) -> void:
 			var kart := race.karts[0]
 			race.give(kart, item)
 			var count := kart.item_count
-			_tap(race)
+			_send(race, true, false)
 			var got_hit := kart.take_hit(behind)
 			var covered: bool = Race.GUARDS[item][1 if behind else 0]
-			sides = sides and got_hit != covered and kart.item_count == count - int(covered)
+			sides = sides and got_hit != covered and kart.guard_count == count - int(covered)
 	check(sides, "each guard blocks the sides it should, and is used up")
 	race = _pair(track, 60.0)
 	race.give(race.karts[0], Race.Item.BUBBLE)
 	check(race.karts[0].take_hit(true), "an item that isn't raised doesn't block")
 	race = _pair(track, 60.0)
 	race.give(race.karts[0], Race.Item.OIL)
-	_tap(race)
+	_send(race, true, false)
 	race.karts[0].take_hit(true)
 	_run(race, 1)
 	check(race.traps.size() == 1, "blocking with oil spills it")
 	race = _pair(track, 60.0)
 	race.give(race.karts[0], Race.Item.BUBBLE)
-	_tap(race)
+	_send(race, true, false)
 	_run(race, 490)
-	check(race.karts[0].item == 0, "bubble wrap bursts by itself after 8 seconds")
+	check(race.karts[0].guard == 0, "bubble wrap bursts by itself after 8 seconds")
 
 	race = _pair(track, 30.0)
 	_fire(race, Race.Item.FUEL)
-	check(race.karts[0].boost_time > 0.5 and race.karts[0].item_count == 2, "fuel boosts, with three charges for the back half")
-	_tap(race)
-	check(race.karts[0].item_count == 1, "each extra tap uses another charge")
+	check(race.karts[0].boost_time > 0.5 and race.karts[0].guard_count == 2, "fuel boosts, with three charges for the back half")
+	_send(race, false, true)
+	check(race.karts[0].guard_count == 1, "each extra press uses another charge")
 
 	race = _pair(track, 8.0)
 	race.karts[1].speed = 20.0
@@ -152,7 +147,7 @@ func _items(track: Track) -> void:
 	check(race.karts[0].progress > race.karts[1].progress - 12.0, "and pulls you up to the kart ahead")
 	race = _pair(track, -60.0)
 	_fire(race, Race.Item.HOOK)
-	check(race.karts[0].item == Race.Item.HOOK, "a hook with no target isn't wasted")
+	check(race.karts[0].guard == Race.Item.HOOK, "a hook with no target isn't wasted")
 
 
 func _bumps(track: Track) -> void:

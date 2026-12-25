@@ -30,7 +30,6 @@ AGENT = {"User-Agent": "geo-track-builder/0.1"}
 FOV = math.radians(62)      # typical phone camera held sideways
 REACH = 170.0
 COLUMNS = 48
-MX, MY = 111320 * math.cos(math.radians(36.1155)), 110950
 
 
 def get(url, timeout=20):
@@ -42,10 +41,13 @@ def photo_list():
     path = CACHE / "photos.json"
     if path.exists():
         return json.loads(path.read_text())
-    members = json.loads((CACHE / "rel.json").read_text())["elements"][0]["members"]
-    route = [p for m in members if m["type"] == "way" and m["role"] in ("forward", "backward") for p in m["geometry"]]
+    if (CACHE / "route.json").exists():      # written by make_track.py
+        route = json.loads((CACHE / "route.json").read_text())
+    else:
+        members = json.loads((CACHE / "rel.json").read_text())["elements"][0]["members"]
+        route = [p for m in members if m["type"] == "way" and m["role"] in ("forward", "backward") for p in m["geometry"]]
     stops = route[:: max(1, len(route) // 28)]
-    url = "https://api.kartaview.org/2.0/photo/?lat={lat}&lng={lon}&radius=180&itemsPerPage=150"
+    url = "https://api.kartaview.org/2.0/photo/?lat={lat}&lng={lon}&radius=120&itemsPerPage=60"
 
     def near(p):
         try:
@@ -71,6 +73,8 @@ def picture(photo):
 
 
 ids, shapes, heights = [], [], []
+first = json.loads((CACHE / "buildings.json").read_text())["elements"][0]["geometry"][0]
+MX, MY = 111320 * math.cos(math.radians(first["lat"])), 110950
 for e in json.loads((CACHE / "buildings.json").read_text())["elements"]:
     if len(e["geometry"]) < 4 or e["tags"]["building"] in ("roof", "carport", "bridge"):
         continue
@@ -131,6 +135,7 @@ def votes(photo, img):
 
 
 photos = photo_list()
+photos = photos[:: max(1, len(photos) // 400)]    # plenty, without hammering a free service
 tally = defaultdict(list)
 used = 0
 with ThreadPoolExecutor(6) as pool:

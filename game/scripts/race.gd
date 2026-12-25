@@ -16,8 +16,6 @@ const GUARDS := {
 	Item.HONK: [true, true, 5.0],
 	Item.HOOK: [true, false, INF],
 }
-## Letting go sooner than this leaves the guard up, so touch players can get their thumb back.
-const TAP_TIME := 0.22
 const BURST_REACH := 9.0
 ## Chance of each item for the leader and for last place. Everyone else is in between.
 const ODDS_FIRST: Array[float] = [0, 3.0, 3.0, 3.0, 0.6, 1.2, 0.0]
@@ -186,39 +184,29 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 		kart.item_wait -= dt
 		if kart.item_wait <= 0.0:
 			give(kart, roll_item(kart.rank))
-	var down := input.item and not kart.item_held
-	var up := kart.item_held and not input.item
-	kart.item_held = input.item
-	if kart.item == Item.NONE:
-		kart.guard = Item.NONE
-		kart.item_age = INF   # A button held since before the item arrived does nothing.
-		return
-	if down:
-		kart.item_ready = kart.guard != Item.NONE
-		kart.item_age = 0.0
-		if kart.guard == Item.NONE:
-			kart.guard = kart.item
-			kart.guard_time = 0.0
-			events.append(["guard", kart.id, kart.item])
-	kart.item_age += dt
+	if input.raise and kart.guard == Item.NONE and kart.item != Item.NONE:
+		kart.guard = kart.item
+		kart.guard_count = kart.item_count
+		kart.guard_time = 0.0
+		kart.item = Item.NONE
+		kart.item_count = 0
+		events.append(["guard", kart.id, kart.guard])
 	if kart.guard == Item.NONE:
 		return
 	kart.guard_time += dt
-	var let_go := up and kart.item_age < INF and (kart.item_ready or kart.item_age > TAP_TIME)
-	if kart.hit_time <= 0.0 and (let_go or kart.guard_time > float(GUARDS[kart.guard][2])):
-		_fire(kart, input.item_back)
+	if kart.hit_time <= 0.0 and (input.fire or kart.guard_time > float(GUARDS[kart.guard][2])):
+		_fire(kart, input.aim < 0)
 
 
 func give(kart: KartSim, item: Item) -> void:
 	kart.item = item
-	kart.guard = Item.NONE
 	# The back half of the field gets three small boosts instead of one.
 	kart.item_count = 3 if item == Item.FUEL and kart.rank * 2 > karts.size() else 1
-	events.append(["item", kart.id])
+	events.append(["item", kart.id, item])
 
 
 func _fire(kart: KartSim, backward: bool) -> void:
-	var item := kart.item as Item
+	var item := kart.guard as Item
 	match item:
 		Item.CONE, Item.OIL:
 			var trap := _drop(kart, item, -3.4)
@@ -240,7 +228,7 @@ func _fire(kart: KartSim, backward: bool) -> void:
 			kart.hook_target = target
 			kart.hook_time = HOOK_TIME
 	events.append(["use", kart.id, item])
-	kart.spend_item()
+	kart.spend_guard()
 
 
 func _drop(kart: KartSim, kind: Item, offset: float) -> Trap:

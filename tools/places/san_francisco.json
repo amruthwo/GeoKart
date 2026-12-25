@@ -1,0 +1,41 @@
+{
+  "name": "San Francisco",
+  "theme": "san_francisco",
+  "bbox": [37.7955, -122.4235, 37.8095, -122.4060],
+  "scale": 0.85,
+  "hills": 1.12,
+  "width": 16.0,
+  "verge": 3.0,
+  "min_radius": 22.0,
+  "route": [
+    [37.80062, -122.41068], [37.80024, -122.41085], [37.79983, -122.41413], [37.79941, -122.41743], [37.80014, -122.41926], [37.80200, -122.41963],
+    [37.80222, -122.41801], [37.80501, -122.41855], [37.80799, -122.41914], [37.80822, -122.41580], [37.80354, -122.41488], [37.80218, -122.41291]
+  ],
+  "start": [37.80290, -122.41395],
+  "slalom": {"from": [37.80200, -122.41963], "to": [37.80222, -122.41801], "swing": 7.0, "waves": 2},
+  "signs": {
+    "Bimbo's 365 Club": ["LIMBO'S 366 CLUB", 0, "pylon"],
+    "San Remo Hotel": ["SAN RE-NO HOTEL", 1, "board"],
+    "Boudin Bakery & Museum": ["BOW-DOUGH BREAD", 2, "board"],
+    "Argonaut Hotel": ["ARGO-NOT HOTEL", 1, "pylon"],
+    "The Chowder Hut Grill": ["CHOWDER HEAD", 4, "board"],
+    "Cioppino's": ["CHOP-PINOT'S", 0, "board"],
+    "Anchorage Square": ["SHANK-ORAGE SQUARE", 2, "board"],
+    "Columbus Inn": ["COLUMBUS OUT", 3, "pylon"],
+    "Courtyard San Francisco Fisherman's Wharf": ["BACKYARD INN", 4, "board"],
+    "North Beach Swimming Pool": ["NORTH-ISH BEACH", 1, "board"],
+    "Walgreens": ["WALL GRINS", 0, "board"]
+  },
+  "extra_signs": [
+    ["SAN FRANTIC-SCO", 2, "board", 37.80262, -122.41352, 1],
+    ["BRAKES RECOMMENDED", 0, "board", 37.80190, -122.41962, 1],
+    ["SWAN-SONS SCOOPS", 1, "pylon", 37.79920, -122.41900, -1],
+    ["UPHILL BOTH WAYS", 3, "board", 37.80010, -122.41200, 1],
+    ["PIER 39 AND 3/4", 1, "board", 37.80815, -122.41650, -1]
+  ],
+  "landmarks": [
+    ["coit", 37.80239, -122.40582, 16], ["pyramid", 37.79516, -122.40279, 30], ["church", 37.80150, -122.41010, 12],
+    ["bridge", 37.8128, -122.4285, 60], ["prison", 37.8168, -122.4185, 60], ["crab", 37.80812, -122.41560, 5],
+    ["cablecar", 37.80105, -122.41955, 6], ["cablecar", 37.80640, -122.41890, 6]
+  ]
+}

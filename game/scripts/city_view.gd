@@ -13,26 +13,34 @@ var _wheel: Node3D
 func build(source: Track) -> void:
 	super(source)
 	_build_buildings()
-	_build_lamps()
-	_build_palms()
-	_build_signs()
-	_build_bridges()
-	_build_props()
+	_build_extras()
 	for mark: Dictionary in track.city["landmarks"]:
 		var node := Node3D.new()
 		node.position = Vector3(mark["x"], mark["y"], mark["z"])
 		node.rotation.y = mark["yaw"]
 		add_child(node)
-		match mark["kind"]:
-			"orb": _build_orb(node, mark["r"])
-			"wheel": _build_wheel(node)
-			"tower": _build_tower(node)
-			"fountain": SetPieces.fountain(node, mark["r"])
-			"temple": SetPieces.temple(node)
-			"campanile": SetPieces.campanile(node)
-			"ship": SetPieces.ship(node)
-			"flamingo": SetPieces.flamingo(node, 1.7)
-			"balloon": SetPieces.balloon(node)
+		_build_landmark(node, mark)
+
+
+func _build_extras() -> void:
+	_build_lamps()
+	_build_palms()
+	_build_signs()
+	_build_bridges()
+	_build_props()
+
+
+func _build_landmark(node: Node3D, mark: Dictionary) -> void:
+	match mark["kind"]:
+		"orb": _build_orb(node, mark["r"])
+		"wheel": _build_wheel(node)
+		"tower": _build_tower(node)
+		"fountain": SetPieces.fountain(node, mark["r"])
+		"temple": SetPieces.temple(node)
+		"campanile": SetPieces.campanile(node)
+		"ship": SetPieces.ship(node)
+		"flamingo": SetPieces.flamingo(node, 1.7)
+		"balloon": SetPieces.balloon(node)
 
 
 func _process(dt: float) -> void:
@@ -56,7 +64,10 @@ func _build_ground() -> void:
 	var rows := h.size() / cols
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var grass: Array = g.get("g", [])
 	for i in h.size():
+		if not grass.is_empty():
+			st.set_color(Color(0.17, 0.3, 0.1) if grass[i] else Color(0.3, 0.27, 0.25))
 		st.add_vertex(Vector3(g["x"] + (i % cols) * g["cell"], h[i], g["z"] + (i / cols) * g["cell"]))
 	for r in rows - 1:
 		for c in cols - 1:
@@ -64,15 +75,22 @@ func _build_ground() -> void:
 			for v: int in [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols]:
 				st.add_index(v)
 	st.generate_normals()
-	st.set_material(_flat_material(Color(0.13, 0.11, 0.16)))
+	var m := _flat_material(Color(0.13, 0.11, 0.16) if grass.is_empty() else Color.WHITE)
+	m.vertex_color_use_as_albedo = not grass.is_empty()
+	st.set_material(m)
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()
 	add_child(node)
 
 
+func _building_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/facade.gdshader")
+	return m
+
+
 func _build_buildings() -> void:
-	var material := ShaderMaterial.new()
-	material.shader = load("res://scripts/facade.gdshader")
+	var material := _building_material()
 	# Group neighbors into chunks so whole blocks behind the camera are skipped.
 	var chunks := {}
 	for b: Dictionary in track.city["buildings"]:

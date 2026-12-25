@@ -10,6 +10,10 @@ signal pause_pressed
 enum Mode { TOUCH, TILT, PAD }
 
 const STEER_RANGE := 110.0   ## pixels of thumb travel for full lock
+const SWIPE := 44.0          ## pixels a thumb must travel up or down to aim
+const SWIPE_TIME := 240      ## milliseconds it may take
+const AIM_LASTS := 1300      ## milliseconds an aim waits for the item button
+const LATE_SWIPE := 450      ## milliseconds after pressing that a swipe still counts
 const TILT_FULL := deg_to_rad(24.0)
 const TILT_DEAD := deg_to_rad(1.5)
 
@@ -21,10 +25,17 @@ var active := true:        ## off while a menu is open
 		active = value
 		visible = value
 		_let_go()
+# Aiming is a swipe on the steering side, and works a little before or after pressing the item.
+var _raise := false        ## commands waiting for the next tick
+var _fire := false
+var _fire_aim := 0
+var _aim := 0
+var _aim_until := 0
+var _late_until := 0
+var _swipe_from := Vector2.ZERO
+var _swipe_time := 0
 var _item_finger := -1
-var _item_start := Vector2.ZERO
-var _item_back := false
-var _item_tapped := false  ## catches taps that start and end between two ticks
+var _guard_held := false   ## gamepad or keyboard guard button
 var _wheel_turn := 0.0
 var _dial := 0.0
 var _touch_mode := Mode.TOUCH
@@ -61,18 +72,19 @@ func read() -> KartInput:
 		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT):
 			input.steer = 1.0
 		input.throttle = maxf(Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT), float(Input.is_joy_button_pressed(pad, JOY_BUTTON_A)))
-		input.brake = maxf(Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT), float(Input.is_joy_button_pressed(pad, JOY_BUTTON_B)))
+		input.brake = float(Input.is_joy_button_pressed(pad, JOY_BUTTON_B) or Input.is_joy_button_pressed(pad, JOY_BUTTON_X))
 		input.drift = Input.is_joy_button_pressed(pad, JOY_BUTTON_RIGHT_SHOULDER)
-		input.item = Input.is_joy_button_pressed(pad, JOY_BUTTON_LEFT_SHOULDER) or Input.is_joy_button_pressed(pad, JOY_BUTTON_X)
-		input.item_back = Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y) > 0.5 or Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_DOWN)
+		var y := Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y)
+		if absf(y) > 0.5:
+			_set_aim(1 if y < 0.0 else -1, 350)
+		elif Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_UP) or Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_DOWN):
+			_set_aim(1 if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_UP) else -1, 350)
+		_hold_guard(Input.is_joy_button_pressed(pad, JOY_BUTTON_LEFT_SHOULDER) or Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT) > 0.4)
 	else:
 		# Touch and tilt accelerate on their own so thumbs are free to steer and drift.
 		input.throttle = 1.0
 		input.brake = float(not _brake_fingers.is_empty())
 		input.drift = not _drift_fingers.is_empty()
-		input.item = _item_finger != -1 or _item_tapped
-		input.item_back = _item_back
-		_item_tapped = false
 		if mode == Mode.TILT:
 			var g := Input.get_accelerometer()
 			var angle := atan2(g.x, Vector2(g.y, g.z).length())
@@ -85,11 +97,68 @@ func read() -> KartInput:
 		input.brake = 1.0
 	if Input.is_key_pressed(KEY_SPACE):
 		input.drift = true
-	if Input.is_key_pressed(KEY_SHIFT):
-		input.item = true
-	if Input.is_key_pressed(KEY_DOWN):
-		input.item_back = true
+	if mode != Mode.PAD:
+		if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_DOWN):
+			_set_aim(1 if Input.is_key_pressed(KEY_UP) else -1, 350)
+		_hold_guard(Input.is_key_pressed(KEY_SHIFT))
+	input.raise = _raise
+	input.fire = _fire
+	input.aim = _fire_aim
+	_raise = false
+	_fire = false
+	_fire_aim = 0
 	return input
+
+
+## Buttons: hold to raise, let go to fire.
+func _hold_guard(down: bool) -> void:
+	if down and not _guard_held:
+		_raise = true
+	elif _guard_held and not down:
+		_shoot()
+	_guard_held = down
+
+
+func _set_aim(way: int, lasts: int) -> void:
+	_aim = way
+	_aim_until = Time.get_ticks_msec() + lasts
+
+
+func aim_now() -> int:
+	return _aim if Time.get_ticks_msec() < _aim_until else 0
+
+
+func _shoot() -> void:
+	_late_until = 0
+	_fire = true
+	_fire_aim = aim_now()
+	_aim_until = 0
+
+
+## Touch: press to raise, press again to fire. After a swipe, one press does both.
+func _press_item() -> void:
+	if kart == null:
+		return
+	if aim_now() != 0 or kart.guard != 0:
+		_raise = true
+		_shoot()
+	else:
+		_raise = true
+		_late_until = Time.get_ticks_msec() + LATE_SWIPE
+
+
+func _watch_swipe(at: Vector2) -> void:
+	var now := Time.get_ticks_msec()
+	var moved := at - _swipe_from
+	if absf(moved.y) > SWIPE and absf(moved.y) > absf(moved.x) * 1.1:
+		_set_aim(1 if moved.y < 0.0 else -1, AIM_LASTS)
+		if now < _late_until:
+			_late_until = 0
+			_shoot()
+	elif now - _swipe_time < SWIPE_TIME:
+		return
+	_swipe_from = at
+	_swipe_time = now
 
 
 func _input(event: InputEvent) -> void:
@@ -114,11 +183,9 @@ func _input(event: InputEvent) -> void:
 		else:
 			_release(event.index)
 		queue_redraw()
-	elif event is InputEventScreenDrag and event.index == _item_finger:
-		var to: Vector2 = get_global_transform_with_canvas().affine_inverse() * (event as InputEventScreenDrag).position
-		_item_back = to.y - _item_start.y > 38.0
 	elif event is InputEventScreenDrag and event.index == _steer_finger:
 		_steer_pos = get_global_transform_with_canvas().affine_inverse() * (event as InputEventScreenDrag).position
+		_watch_swipe(_steer_pos)
 		# Let the origin follow so changing direction responds right away.
 		_steer_origin.x = clampf(_steer_origin.x, _steer_pos.x - STEER_RANGE, _steer_pos.x + STEER_RANGE)
 		queue_redraw()
@@ -135,9 +202,7 @@ func _press(finger: int, at: Vector2) -> void:
 		_set_mode(_touch_mode)
 	if at.distance_to(_item_center()) < 88 and _item_finger == -1:
 		_item_finger = finger
-		_item_start = at
-		_item_back = false
-		_item_tapped = true
+		_press_item()
 	elif at.distance_to(_brake_center()) < 75:
 		_brake_fingers[finger] = true
 	elif at.x > size.x * 0.5:
@@ -146,6 +211,8 @@ func _press(finger: int, at: Vector2) -> void:
 		_steer_finger = finger
 		_steer_origin = at
 		_steer_pos = at
+		_swipe_from = at
+		_swipe_time = Time.get_ticks_msec()
 
 
 func _release(finger: int) -> void:
@@ -162,7 +229,10 @@ func _let_go() -> void:
 	_brake_fingers.clear()
 	_steer_finger = -1
 	_item_finger = -1
-	_item_tapped = false
+	_guard_held = false
+	_raise = false
+	_fire = false
+	_aim_until = 0
 
 
 func _notification(what: int) -> void:
@@ -224,6 +294,7 @@ func _draw() -> void:
 	Ink.text(self, "BRAKE", _brake_center(), 36, Color.WHITE, 8, 0.0, 1.0 if braking else 0.7)
 	if mode == Mode.TOUCH:
 		_draw_wheel()
+	_draw_aim(Vector2(215, size.y - 160) if _steer_finger == -1 or mode == Mode.TILT else _steer_origin)
 
 
 func _draw_drift(at: Vector2) -> void:
@@ -260,28 +331,50 @@ func _draw_wheel() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 
+## Arrows above and below the wheel. They light up when a swipe has set the aim.
+func _draw_aim(at: Vector2) -> void:
+	if mode == Mode.TILT:
+		Ink.glass(self, 48, at, 84, _steer_finger != -1)
+		Ink.text(self, "SWIPE", at, 30, Color.WHITE, 7, 0.0, 0.6)
+	for way: int in [1, -1]:
+		var on := aim_now() == way
+		var tip := at + Vector2(0, -way * (122 if on else 112))
+		var arrow := PackedVector2Array([tip + Vector2(-24, way * 18), tip, tip + Vector2(24, way * 18)])
+		draw_polyline(arrow, Color(1, 1, 1, 0.95 if on else 0.28), 11 if on else 7, true)
+
+
+## The big button shows what the next press will use. A second item waits beside it.
 func _draw_item(at: Vector2) -> void:
-	var shuffling := kart.item_wait > 0.0
-	var kind := kart.item
-	if shuffling:
-		kind = 1 + int(kart.item_wait * 14.0) % 6
 	var up := kart.guard != 0
+	var kind := kart.guard if up else kart.item
+	var count := kart.guard_count if up else kart.item_count
+	var shuffle := 1 + int(kart.item_wait * 14.0) % 6
 	if up:
 		# A pulsing ring means the guard is up.
 		draw_circle(at, 92 + 4 * sin(Time.get_ticks_msec() * 0.012), Color(1, 1, 1, 0.22))
+		var spare := at + Vector2(-112, -34)
+		Ink.glass(self, 32, spare, 36)
+		if kart.item != 0 or kart.item_wait > 0.0:
+			ItemArt.icon(self, kart.item if kart.item != 0 else shuffle, spare, 23)
+	elif kart.item_wait > 0.0:
+		kind = shuffle
 	Ink.glass(self, 40, at, 74, _item_finger != -1)
 	if kind == 0:
 		return
 	ItemArt.icon(self, kind, at, 46)
-	if shuffling:
+	if not up and kart.item_wait > 0.0:
 		return
-	if kart.item_count > 1:
-		Ink.text(self, "x%d" % kart.item_count, at + Vector2(52, -48), 40, Color(1.0, 0.85, 0.2))
-	var hint := "TAP TO GUARD"
-	if up:
-		hint = "DROP BEHIND" if _item_back and _item_finger != -1 else ("LET GO TO FIRE" if _item_finger != -1 or mode == Mode.PAD else "TAP TO FIRE")
-	elif mode == Mode.PAD:
-		hint = "HOLD TO GUARD"
+	if count > 1:
+		Ink.text(self, "x%d" % count, at + Vector2(52, -48), 40, Color(1.0, 0.85, 0.2))
+	var aim := aim_now()
+	var throws: bool = kind == Race.Item.CONE or kind == Race.Item.OIL
+	var hint := "TAP TO RAISE"
+	if mode == Mode.PAD:
+		hint = "LET GO TO FIRE" if up else "HOLD LT TO RAISE"
+	elif up or aim != 0:
+		hint = "TAP TO FIRE"
+	if throws and aim != 0 and (up or mode != Mode.PAD):
+		hint = ("LET GO: " if mode == Mode.PAD else "TAP: ") + ("AHEAD" if aim > 0 else "BEHIND")
 	Ink.text(self, hint, at + Vector2(0, 90), 24, Color.WHITE, 7, 0.0, 0.95 if up else 0.7)
 
 

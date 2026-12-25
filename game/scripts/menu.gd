@@ -6,8 +6,8 @@ signal go_pressed
 signal restart_pressed
 signal changed(key: String, by: int)
 
-const ROW := 54.0
-const TOP := 226.0
+const ROW := 52.0
+const TOP := 222.0
 const LEFT := 74.0
 const WIDE := 540.0
 

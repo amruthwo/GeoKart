@@ -295,7 +295,7 @@ func _test_hazards(track: Track) -> void:
 	pickups.step(kart, 1.0 / 60)
 	check(kart.coins == 4 and kart.hits == 1 and kart.speed < 15.0, "a hazard costs three coins, once")
 	var fair := true
-	for name: String in ["test_loop", "las_vegas"]:
+	for name: String in ["test_loop", "las_vegas", "san_francisco"]:
 		var t := Track.load_file("res://tracks/%s.json" % name)
 		for h in Pickups.new(t).hazards:
 			fair = fair and absf(h.y) + Pickups.HAZARD_REACH < t.half_width + 0.5 and absf(h.y) > Pickups.HAZARD_REACH
@@ -314,7 +314,7 @@ func _test_stunt_variety(track: Track) -> void:
 
 func _test_arrows() -> void:
 	var right := true
-	for name: String in ["test_loop", "las_vegas"]:
+	for name: String in ["test_loop", "las_vegas", "san_francisco"]:
 		var track := Track.load_file("res://tracks/%s.json" % name)
 		for i in track.size():
 			var dist := track.dists[i]
@@ -327,7 +327,7 @@ func _test_arrows() -> void:
 
 
 func _test_banking() -> void:
-	for name: String in ["test_loop", "las_vegas"]:
+	for name: String in ["test_loop", "las_vegas", "san_francisco"]:
 		var track := Track.load_file("res://tracks/%s.json" % name)
 		var steepest := 0.0
 		var right_way := true

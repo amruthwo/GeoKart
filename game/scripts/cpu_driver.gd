@@ -5,9 +5,9 @@ extends AutoDriver
 ## Speed, how often it rethinks its lane, seconds before using an item, how often it guards, and
 ## catch-up strength.
 const LEVELS: Array[Dictionary] = [
-	{"name": "EASY", "pace": 0.86, "think": 0.55, "wait": 3.6, "guards": 0.3, "catch_up": 0.10, "drifts": false},
-	{"name": "NORMAL", "pace": 0.95, "think": 0.3, "wait": 2.0, "guards": 0.7, "catch_up": 0.06, "drifts": true},
-	{"name": "HARD", "pace": 1.02, "think": 0.18, "wait": 0.9, "guards": 1.0, "catch_up": 0.03, "drifts": true},
+	{"name": "EASY", "pace": 0.95, "think": 0.3, "wait": 2.0, "guards": 0.6, "catch_up": 0.06, "drifts": true},
+	{"name": "NORMAL", "pace": 1.02, "think": 0.18, "wait": 0.9, "guards": 0.9, "catch_up": 0.03, "drifts": true},
+	{"name": "HARD", "pace": 1.09, "think": 0.12, "wait": 0.5, "guards": 1.0, "catch_up": 0.02, "drifts": true},
 ]
 const LANES: Array[float] = [-4.8, -3.2, -1.6, 0.0, 1.6, 3.2, 4.8]
 
@@ -19,7 +19,6 @@ var _aim := 0.0
 var _think := 0.0
 var _hold := 0.0
 var _guards := false
-var _back := false
 var _habit := 0.0   ## each racer prefers a slightly different line and speed
 var _talent := 0.0
 
@@ -104,16 +103,13 @@ func _lure(kart: KartSim, dist: float, lateral: float, lane: float, worth: float
 	return worth if gap > 6.0 and gap < 55.0 and absf(lateral - lane) < 1.5 else 0.0
 
 
-## CPUs press the same button players do: one tap raises an item, another fires it.
 func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void:
-	input.item_back = _back
-	if kart.item == Race.Item.NONE:
+	var kind := kart.guard if kart.guard != 0 else kart.item
+	if kind == Race.Item.NONE:
 		_hold = float(level["wait"]) * _rng.randf_range(0.6, 1.6)
 		_guards = _rng.randf() < float(level["guards"])
 		return
 	_hold -= dt
-	if kart.item_held:
-		return   # Let go this tick.
 	var front := INF
 	var rear := INF
 	for other in race.karts:
@@ -125,15 +121,14 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 	var close := minf(front, rear)
 	# After holding something for a while, use it anyway.
 	var fire := _hold < -9.0
-	_back = false
-	match kart.item:
+	match kind:
 		Race.Item.CONE, Race.Item.OIL:
 			if front > 10.0 and front < 40.0:
 				fire = true
 			elif rear < 22.0 or fire:
 				# Guarding racers keep it on their tail for longer before dropping it.
 				fire = not _guards or _hold < -4.0
-				_back = true
+				input.aim = -1
 		Race.Item.BUBBLE:
 			fire = fire or (kart.guard != 0 and close < Race.BURST_REACH * 0.6 and kart.guard_time > 1.0)
 		Race.Item.FUEL:
@@ -143,11 +138,10 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 			fire = fire or close < Race.HONK_REACH * 0.75
 		Race.Item.HOOK:
 			fire = race.hook_candidate(kart) >= 0
-	input.item_back = _back
 	if _hold <= 0.0 and fire:
-		input.item = true
-		if kart.item_count > 1 and kart.guard != 0:
-			_hold = 0.6
+		input.raise = kart.guard == 0
+		input.fire = true
+		_hold = 0.6 if kart.item_count + kart.guard_count > 1 else float(level["wait"]) * _rng.randf_range(0.6, 1.6)
 	elif _guards and kart.guard == 0:
-		var all_round: bool = kart.item == Race.Item.BUBBLE or kart.item == Race.Item.HONK
-		input.item = close < 14.0 if all_round else rear < 45.0
+		var all_round: bool = kind == Race.Item.BUBBLE or kind == Race.Item.HONK
+		input.raise = close < 14.0 if all_round else rear < 45.0

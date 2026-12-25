@@ -61,7 +61,8 @@ var pace := 1.0        ## CPU difficulty and catch-up
 var item := 0          ## Race.Item
 var item_count := 0
 var item_wait := 0.0   ## item box still shuffling
-var guard := 0         ## the item, while it's raised as a guard
+var guard := 0         ## the raised item. Raising one frees the slot above, so another can be collected
+var guard_count := 0
 var guard_time := 0.0  ## how long it has been up
 var guard_breaks := 0  ## attacks blocked so far
 var guard_broke := 0   ## the item that blocked the last one
@@ -72,9 +73,6 @@ var hook_time := 0.0
 var pass_time := 0.0   ## slips past other karts after a tow hook
 var rank := 1
 var finish_time := 0.0
-var item_held := false
-var item_age := 0.0      ## how long the item button has been down
-var item_ready := false  ## the guard was already up when the button went down
 var stunts := 0
 var hit: Track.Hit
 
@@ -186,14 +184,13 @@ func blocked(from_behind := false) -> bool:
 		Race.Item.HOOK:
 			add_coin()
 			add_coin()
-	spend_item()
+	spend_guard()
 	return true
 
 
-func spend_item() -> void:
-	item_count -= 1
-	if item_count <= 0:
-		item = 0
+func spend_guard() -> void:
+	guard_count -= 1
+	if guard_count <= 0:
 		guard = 0
 	guard_time = 0.0
 

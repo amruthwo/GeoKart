@@ -6,6 +6,8 @@ uniform vec3 verge_dark = vec3(0.07, 0.17, 0.035);
 uniform vec3 verge_light = vec3(0.2, 0.32, 0.07);
 uniform float lamp_spacing = 0.0;  // 0 turns street lighting off
 uniform float lamp_offset = 10.0;
+uniform float brick_from = -1.0;   // a stretch paved in red brick
+uniform float brick_to = -1.0;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 
 void fragment() {
@@ -22,6 +24,14 @@ void fragment() {
 	col *= 1.0 - 0.3 * exp(-pow((ax - 2.0) * 1.1, 2.0));
 	col *= 1.0 - 0.45 * smoothstep(0.018, 0.0, abs(texture(noise_tex, UV * 0.045 + 0.3).r - 0.5));
 	float rough = 0.85 - 0.2 * blotch;
+	if (UV.y > brick_from && UV.y < brick_to) {
+		vec2 b = vec2(x * 1.6, UV.y * 0.9);
+		b.x += 0.5 * mod(floor(b.y), 2.0);
+		vec2 gap = min(fract(b), 1.0 - fract(b));
+		float mortar = (1.0 - smoothstep(0.04, 0.08, min(gap.x, gap.y))) * (1.0 - smoothstep(0.2, 0.6, fwidth(b.y)));
+		col = mix(vec3(0.42, 0.13, 0.08), vec3(0.56, 0.22, 0.13), fract(sin(dot(floor(b), vec2(12.9, 78.2))) * 43758.5)) * (0.75 + 0.5 * fine);
+		col = mix(col, vec3(0.5, 0.42, 0.36), mortar);
+	}
 
 	float wear = smoothstep(0.25, 0.6, grain + 0.15);
 	float dash = step(fract(UV.y / 9.0), 0.4);

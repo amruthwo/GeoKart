@@ -9,10 +9,11 @@ enum View { STANDARD, FAR, COCKPIT, BUMPER }
 const VIEW_NAMES: Array[String] = ["STANDARD", "FAR", "COCKPIT", "BUMPER"]
 const STYLE_NAMES: Array[String] = ["POLISHED", "INK", "POP"]
 const BASE_FOV := 62.0
-const TRACKS: Array[String] = ["las_vegas", "test_loop"]
-const TRACK_NAMES: Array[String] = ["LAS VEGAS", "TEST LOOP"]
-const LAPS: Array[int] = [2, 3]
+const TRACKS: Array[String] = ["las_vegas", "test_loop", "san_francisco"]
+const TRACK_NAMES: Array[String] = ["LAS VEGAS", "TEST LOOP", "SAN FRANCISCO"]
+const LAPS: Array[int] = [2, 3, 3]
 const MODE_NAMES: Array[String] = ["RACE", "TIME TRIAL"]
+const RIVALS := 7
 const RESULTS_WAIT := 2.2   ## seconds to enjoy the finish before the results appear
 
 static var track_index := -1  ## survives reloading the scene; tools can set it first
@@ -23,7 +24,7 @@ var kart: KartSim      ## the player's
 var pickups: Pickups
 var phase := Phase.TITLE
 var solo := false      ## time trial
-var level := 1         ## CPU difficulty
+var level := 0         ## CPU difficulty
 var car := 0
 var controls := Controls.new()
 var bot: AutoDriver:   ## set by tools to drive without a player
@@ -39,6 +40,9 @@ var _race_view: RaceView
 var _drivers: Array[CpuDriver] = []
 var _menu := Menu.new()
 var _night := false
+var _smooth := false   ## up to 120 frames a second instead of 60
+var _tips_left := 0    ## how many more times to explain items
+var _tip_time := 0.0
 var _done_time := 0.0
 var _note_time := 0.0
 var _pickup_view: PickupView
@@ -48,6 +52,7 @@ var _banked := 0    ## how many of this run's coins are already in the bank
 var _camera := Camera3D.new()
 var _camera_yaw := 0.0
 var _camera_up := Vector3.UP
+var _camera_grade := 0.0
 var _coin_icon := CoinIcon.new()
 var _hud: Dictionary[String, Label] = {}
 var _seen_lap := 0
@@ -63,21 +68,28 @@ func _ready() -> void:
 		track_index = clampi(saved.get_value("video", "track", 0), 0, TRACKS.size() - 1)
 	track = Track.load_file("res://tracks/%s.json" % TRACKS[track_index])
 	solo = bool(saved.get_value("race", "solo", false))
-	level = clampi(saved.get_value("race", "level", 1), 0, 2)
+	level = clampi(saved.get_value("race", "difficulty", 0), 0, CpuDriver.LEVELS.size() - 1)
+	_smooth = bool(saved.get_value("video", "smooth", false))
+	_tips_left = saved.get_value("race", "tips_left", 5)
 	car = clampi(saved.get_value("race", "car", 0), 0, Garage.CARS.size() - 1)
 	get_tree().quit_on_go_back = false
-	_night = not track.city.is_empty()
+	var theme: String = track.city.get("theme", "las_vegas" if not track.city.is_empty() else "")
+	_night = theme == "las_vegas"
 	if _night:
 		_build_night()
 	else:
-		_build_light()
-	var world := CityView.new() if _night else TrackView.new()
+		_build_light(theme == "san_francisco")
+	var world: TrackView
+	match theme:
+		"las_vegas": world = CityView.new()
+		"san_francisco": world = SanFranciscoView.new()
+		_: world = TrackView.new()
 	add_child(world)
 	world.build(track)
 	pickups = Pickups.new(track)
 	_pickup_view = PickupView.new()
 	add_child(_pickup_view)
-	_pickup_view.build(pickups, _night)
+	_pickup_view.build(pickups, theme)
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_camera.far = 900
 	_camera.near = 0.06
@@ -151,8 +163,17 @@ func _set_phase(value: Phase) -> void:
 	for label: Label in _hud.values():
 		label.visible = racing
 	_map.visible = racing
+	_set_quality()
 	_coin_icon.visible = racing
 	_fill_menu()
+
+
+## Phones have far sharper screens than this art needs, and drawing every pixel twice as often as
+## necessary only makes heat. Menus and buttons stay at full sharpness.
+func _set_quality() -> void:
+	var tall := float(get_window().size.y)
+	get_viewport().scaling_3d_scale = clampf(1080.0 / maxf(tall, 1.0), 0.5, 1.0)
+	Engine.max_fps = 30 if phase == Phase.PAUSED else (120 if _smooth else 60)
 
 
 func _fill_menu() -> void:
@@ -160,11 +181,12 @@ func _fill_menu() -> void:
 	_menu.rows = [
 		["track", "TRACK", TRACK_NAMES[track_index]],
 		["solo", "MODE", MODE_NAMES[int(solo)]],
-		["level", "RIVALS", "NONE" if solo else CpuDriver.LEVELS[level]["name"]],
+		["level", "DIFFICULTY", "NO RIVALS" if solo else CpuDriver.LEVELS[level]["name"]],
 		["car", "CAR", Garage.CARS[car]["name"]],
 		["camera", "CAMERA", VIEW_NAMES[view]],
 		["style", "LOOK", STYLE_NAMES[style]],
 		["tilt", "STEERING", "TILT" if controls._touch_mode == Controls.Mode.TILT else "TOUCH"],
+		["smooth", "FRAME RATE", "120 (WARMER)" if _smooth else "60 (COOLER)"],
 	]
 
 
@@ -180,12 +202,16 @@ func _change(key: String, by: int) -> void:
 			if solo:
 				return
 			level = posmod(level + by, CpuDriver.LEVELS.size())
-			_save_setting("level", level, "race")
+			_save_setting("difficulty", level, "race")
 		"car":
 			car = posmod(car + by, Garage.CARS.size())
 			_save_setting("car", car, "race")
 		"camera": set_view(posmod(view + by, VIEW_NAMES.size()) as View)
 		"style": set_style(posmod(style + by, STYLE_NAMES.size()))
+		"smooth":
+			_smooth = not _smooth
+			_save_setting("smooth", _smooth)
+			_set_quality()
 		"tilt":
 			var tilt := controls._touch_mode != Controls.Mode.TILT
 			controls.set_tilt(tilt)
@@ -204,9 +230,10 @@ func restart() -> void:
 	_banked = 0
 	var cars: Array[int] = [car]
 	if not solo:
-		for i in Garage.CARS.size():
-			if i != car:
-				cars.append(i)
+		# Seven rivals, picked at random from the rest of the garage.
+		var others: Array = range(Garage.CARS.size()).filter(func(i: int) -> bool: return i != car)
+		others.shuffle()
+		cars.append_array(others.slice(0, RIVALS))
 	race = Race.new(track, cars, 9999 if solo else LAPS[track_index], randi())
 	kart = race.karts[0]
 	pickups = race.pickups
@@ -229,6 +256,7 @@ func restart() -> void:
 	countdown = 0.0 if phase == Phase.TITLE else 3.0
 	_done_time = 0.0
 	_note_time = 0.0
+	_tip_time = 0.0
 	_seen_lap = 0
 	_camera_yaw = kart.yaw
 
@@ -271,6 +299,11 @@ func _physics_process(dt: float) -> void:
 	_race_view.show_step(dt)
 	_pickup_view.show_step(kart, dt)
 	_note_time -= dt
+	_tip_time -= dt
+	if phase == Phase.RACING:
+		for e in race.events:
+			if e[0] == "item" and e[1] == 0 and _tips_left > 0 and not bot:
+				_show_tip(e[2])
 	if phase == Phase.TITLE:
 		return
 	if kart.finish_time > 0.0:
@@ -309,11 +342,14 @@ func _process(dt: float) -> void:
 		var height := 1.0 + (3.8 if view == View.FAR else 2.1) * zoom
 		var at := _view.get_global_transform_interpolated().origin
 		var back := Vector3(sin(_camera_yaw), 0, cos(_camera_yaw))
-		_camera.position = at + back * reach + Vector3.UP * height
+		# Tip with the hill, or the road behind would swallow the camera on the way down.
+		var grade := kart.hit.slope * -back.dot(kart.hit.forward)
+		_camera_grade = lerpf(_camera_grade, grade, 1.0 - exp(-3.5 * dt))
+		_camera.position = at + back * reach + Vector3.UP * (height - _camera_grade * reach * 0.8)
 		# Lean a little with banked corners.
 		var up := (Vector3.UP - kart.hit.right * kart.hit.bank * 0.6).normalized()
 		_camera_up = _camera_up.lerp(up, 1.0 - exp(-4.0 * dt)).normalized()
-		_camera.look_at(at - back * 5.0 + Vector3.UP, _camera_up)
+		_camera.look_at(at - back * 5.0 + Vector3.UP * (1.0 + _camera_grade * 4.0), _camera_up)
 	_update_hud()
 
 
@@ -368,7 +404,7 @@ func _build_style() -> void:
 	_camera.add_child(_style_quad)
 
 
-func _build_light() -> void:
+func _build_light(bay := false) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-32, -48, 0)
 	sun.light_color = Color(1.0, 0.86, 0.68)
@@ -383,6 +419,15 @@ func _build_light() -> void:
 	sky_material.ground_horizon_color = Color(0.85, 0.62, 0.48)
 	sky_material.ground_bottom_color = Color(0.2, 0.22, 0.2)
 	sky_material.sky_curve = 0.12
+	if bay:
+		# Bright afternoon with a bank of sea haze on the horizon.
+		sun.rotation_degrees = Vector3(-42, -118, 0)
+		sun.light_color = Color(1.0, 0.92, 0.78)
+		sun.light_energy = 0.8
+		sky_material.sky_top_color = Color(0.12, 0.42, 0.82)
+		sky_material.sky_horizon_color = Color(0.8, 0.88, 0.93)
+		sky_material.ground_horizon_color = Color(0.8, 0.88, 0.93)
+		sky_material.ground_bottom_color = Color(0.6, 0.72, 0.8)
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	var env := Environment.new()
@@ -393,6 +438,13 @@ func _build_light() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.95, 0.72, 0.55)
 	env.fog_density = 0.0016
+	if bay:
+		env.fog_light_color = Color(0.76, 0.85, 0.91)
+		env.fog_density = 0.0006
+		env.fog_sky_affect = 0.0
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.74, 0.76, 0.9)
+		env.ambient_light_energy = 0.42
 	var node := WorldEnvironment.new()
 	node.environment = env
 	add_child(node)
@@ -450,7 +502,20 @@ func _build_hud() -> void:
 	_map.offset_top = 24
 	_map.offset_bottom = 24 + MiniMap.RADIUS * 2
 	controls.mini_map = _map
+	_label(layer, "tip", 32, Control.PRESET_CENTER_TOP, Vector2(-330, 262))
 	_label(layer, "count", 170, Control.PRESET_CENTER, Vector2(-400, -230))
+
+
+## Explains items the first few times one arrives.
+func _show_tip(item: int) -> void:
+	var pad := controls.mode == Controls.Mode.PAD
+	var tip := "HOLD LT TO RAISE IT AS A SHIELD, LET GO TO FIRE" if pad else "TAP TO RAISE IT AS A SHIELD, TAP AGAIN TO FIRE"
+	if item == Race.Item.CONE or item == Race.Item.OIL:
+		tip = "PUSH THE STICK UP OR DOWN TO AIM AHEAD OR BEHIND" if pad else "SWIPE THE LEFT SIDE UP OR DOWN TO AIM AHEAD OR BEHIND"
+	_hud["tip"].text = "%s\n%s" % [Race.ITEM_NAMES[item], tip]
+	_tip_time = 4.5
+	_tips_left -= 1
+	_save_setting("tips_left", _tips_left, "race")
 
 
 func _note(words: String) -> void:
@@ -496,6 +561,8 @@ func _update_hud() -> void:
 	_hud["bank"].text = "BANK %d" % (_bank + kart.collected - _banked)
 	_map.follow(kart)
 	_hud["coins"].modulate = Color(1.0, 0.85, 0.3) if kart.coins == KartSim.MAX_COINS else Color.WHITE
+	if _tip_time <= 0.0:
+		_hud["tip"].text = ""
 	if countdown > 0.0:
 		_hud["count"].text = str(ceili(countdown))
 	elif race.time < 0.8:
