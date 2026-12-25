@@ -31,8 +31,8 @@ const HOOK_REACH := 110.0
 const HOOK_TIME := 4.0
 const HOOK_PAST := 4.5     ## the cable lets go this far in front of whoever it grabbed
 const HOOK_ASIDE := 2.6
-const YANK_REACH := 60.0    ## how far back a hook thrown behind can grab
-const YANK_SLOW := 0.45     ## how much speed whoever it grabs keeps
+const YANK_REACH := 110.0   ## how far back a hook thrown behind can grab
+const YANK_SLOW := 0.3      ## how much speed whoever it grabs keeps
 const RED_TIME := 2.6
 const RED_TIME_HELPED := 1.9
 const RED_REST := 14.0     ## seconds before boxes offer another
@@ -556,9 +556,9 @@ func rc_target(kart: KartSim, back := false) -> int:
 
 
 ## The nearest kart behind that a hook can reach, or -1.
-func yank_candidate(kart: KartSim) -> int:
+func yank_candidate(kart: KartSim, reach := YANK_REACH) -> int:
 	var best := -1
-	var closest := YANK_REACH
+	var closest := reach
 	for other in karts:
 		var gap := kart.progress - other.progress
 		if other != kart and other.finish_time == 0.0 and gap > 1.0 and gap < closest:

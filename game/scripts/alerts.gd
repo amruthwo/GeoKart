@@ -127,6 +127,13 @@ func _draw_hook(kart: KartSim) -> void:
 	if target < 0 and race.yank_candidate(kart) >= 0 and kart.rank == 1:
 		Ink.text(self, "GRABS WHOEVER IS BEHIND", label, 28, Color(0.45, 1.0, 0.55), 8)
 		return
+	if target < 0 and kart.rank == 1:
+		var gap := INF
+		for other in race.karts:
+			if other != kart and other.finish_time == 0.0:
+				gap = minf(gap, kart.progress - other.progress)
+		Ink.text(self, "NEAREST BEHIND: %s (MAX %s)" % [Units.near(gap), Units.near(Race.YANK_REACH)] if gap < 600.0 else "NOBODY BEHIND TO GRAB", label, 26, Color(0.85, 0.85, 0.9), 8)
+		return
 	if target < 0:
 		var closest := INF
 		for other in race.karts:
@@ -134,7 +141,7 @@ func _draw_hook(kart: KartSim) -> void:
 				var gap := race.track.ahead(kart.hit.dist, other.hit.dist)
 				if gap > 0.0:
 					closest = minf(closest, gap)
-		Ink.text(self, "TOO FAR: %s (MAX %s)" % [Units.near(closest), Units.near(Race.HOOK_REACH)] if closest < 600.0 else "IN THE LEAD: TRADE IT FOR A BOOST" if kart.rank == 1 else "NOBODY AHEAD", label, 26, Color(0.85, 0.85, 0.9), 8)
+		Ink.text(self, "TOO FAR: %s (MAX %s)" % [Units.near(closest), Units.near(Race.HOOK_REACH)] if closest < 600.0 else "NOBODY AHEAD", label, 26, Color(0.85, 0.85, 0.9), 8)
 		return
 	var other := race.karts[target]
 	Ink.text(self, "IN RANGE", label, 30, Color(0.45, 1.0, 0.55), 8)

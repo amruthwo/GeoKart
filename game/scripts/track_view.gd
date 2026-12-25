@@ -95,6 +95,8 @@ func _add_stretches(arrays: Array, material: Material, each: int) -> void:
 func _road_material() -> ShaderMaterial:
 	var m := _shader("res://scripts/road.gdshader")
 	m.set_shader_parameter("half_width", track.half_width)
+	var look: String = track.city.get("look", "")
+	m.set_shader_parameter("dark", 0.45 if look == "night" or (look == "" and track.city.get("theme", "las_vegas") == "las_vegas") else 1.0)
 	_set_lines(m)
 	return m
 

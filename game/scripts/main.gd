@@ -65,6 +65,11 @@ var _pickup_view: PickupView
 var _net: Net
 var _online := false     ## in a networked race
 var _here_look := 0
+static var weather := 0         ## the player's choice, which may be a surprise
+static var _race_weather := -1  ## what the next track to load gets, or -1 for the choice
+var _raced := false             ## this track has been raced since it loaded
+var _sky_life := Weather.new()
+var _env: Environment
 var _here := ""          ## the track this scene was built from, as the network names it
 var _borrowed := false   ## built from the host's choice instead of the player's own
 var _waiting := false    ## on the grid until everyone has loaded
@@ -141,6 +146,14 @@ func _ready() -> void:
 	if _net.racing and int(_net.race["look"]) > 0:
 		_here_look = _net.race["look"]
 		track.city["look"] = Net.LOOKS[_here_look]
+	weather = clampi(saved.get_value("race", "weather", 0), 0, Weather.SURPRISE)
+	track.snowy = track.snowy or _here in Weather.SNOWY
+	if _net.racing:
+		track.weather = _net.race["weather"]
+	else:
+		track.weather = _race_weather if _race_weather >= 0 else Weather.settle(weather, track.snowy)
+	_race_weather = -1
+	Weather.tell_shaders(track.weather)
 	solo = bool(saved.get_value("race", "solo", false))
 	_name = Net.clean_name(saved.get_value("race", "name", ""))
 	if _name == "":
@@ -182,6 +195,9 @@ func _ready() -> void:
 		_: world = TrackView.new()
 	add_child(world)
 	world.build(track)
+	Weather.dim(track.weather, _night, _sun, _env)
+	add_child(_sky_life)
+	_sky_life.build(track, _night)
 	pickups = Pickups.new(track)
 	_pickup_view = PickupView.new()
 	add_child(_pickup_view)
@@ -239,6 +255,16 @@ func _ready() -> void:
 				_play_cup(Cups.run["cup"], false)
 			return
 		if phase != Phase.PAUSED:
+			# The weather is part of the scenery, so a change means loading the track again.
+			# A surprise is rolled again for every race, but not between loading a track and its first one.
+			var next := track.weather if weather == Weather.SURPRISE and not _raced else Weather.settle(weather, track.snowy)
+			if next != track.weather and not _online:
+				_save_coins()
+				_race_weather = next
+				start_now = true
+				_load_track()
+				return
+			_raced = true
 			phase = Phase.RACING
 			restart()
 		_set_phase(Phase.RACING))
@@ -260,7 +286,10 @@ func _ready() -> void:
 	_menu.open(open_page)
 	if start_now:
 		start_now = false
-		_menu.go_pressed.emit()
+		_raced = true
+		phase = Phase.RACING
+		restart()
+		_set_phase(Phase.RACING)
 
 
 ## Before there was an easier level, the choice was saved under another name and counted from one lower.
@@ -270,7 +299,7 @@ static func _saved_level(saved: ConfigFile) -> int:
 
 
 func _record_key() -> String:
-	return custom_id if custom_id != "" else track.name
+	return (custom_id if custom_id != "" else track.name) + ["", " IN RAIN", " IN SNOW"][track.weather]
 
 
 func laps() -> int:
@@ -382,6 +411,7 @@ func _fill_menu() -> void:
 		"track": _menu.track_name,
 		"solo": MODE_NAMES[int(solo)],
 		"level": "NO RIVALS" if solo else CpuDriver.LEVELS[level]["name"],
+		"weather": Weather.shown(weather, track.snowy or _menu.page == Menu.Page.CUP),
 		"car": Garage.CARS[car]["name"],
 		"camera": VIEW_NAMES[view],
 		"style": STYLE_NAMES[style],
@@ -407,6 +437,9 @@ func _change(key: String, by: int) -> void:
 				return
 			level = posmod(level + by, CpuDriver.LEVELS.size())
 			_save_setting("skill", level, "race")
+		"weather":
+			weather = posmod(weather + by, Weather.NAMES.size())
+			_save_setting("weather", weather, "race")
 		"car":
 			car = posmod(car + by, Garage.CARS.size())
 			_save_setting("car", car, "race")
@@ -580,6 +613,11 @@ func _show_step(dt: float) -> void:
 		for e in race.events:
 			if e[0] == "item" and e[1] == race.me and _tips_left > 0 and not bot:
 				_show_tip(e[2])
+			# It happens behind the player, so say what the hook did.
+			if e[0] == "yank" and e[1] == race.me:
+				_note("YANKED BACK %s!" % _name_of(e[2]), 1.6)
+			elif e[0] == "yank" and e[2] == race.me:
+				_note("%s HOOKED YOU!" % _name_of(e[1]), 1.6)
 			if e[0] == "draft" and e[1] == race.me:
 				_note("SLIPSTREAM!", 0.8)
 	_music.want = _music_pace()
@@ -630,6 +668,8 @@ func _announce() -> void:
 	var about := "TIME TRIAL" if solo else "A TO B, %s" % Units.far(track.lap_length) if track.open else "%d %s, %s EACH" % [race.laps, "LAP" if race.laps == 1 else "LAPS", Units.far(track.lap_length)]
 	if Cups.playing:
 		about = "%s, RACE %d OF 4" % [Cups.all()[Cups.run["cup"]]["name"] + (" CUP" if Cups.run["cup"] < Cups.LIST.size() else ""), int(Cups.run["race"]) + 1]
+	if track.weather > 0:
+		about += ", IN THE " + Weather.NAMES[track.weather]
 	var known := TRACKS.find(_here)
 	_card.announce(TRACK_NAMES[known] if known >= 0 else track.name.to_upper(), Cups.where(_here), about)
 
@@ -672,6 +712,7 @@ func _process(dt: float) -> void:
 	if Curtain.up:
 		# Look all around behind the curtain, so nothing has to be prepared once the race is on.
 		_camera.rotate_y(Engine.get_frames_drawn() % 6 * PI / 3.0)
+	_sky_life.follow(_camera, kart.hit.index)
 	_update_hud()
 
 
@@ -856,6 +897,7 @@ func _build_light(bay := false) -> void:
 		env.ambient_light_energy = 0.42
 	var node := WorldEnvironment.new()
 	node.environment = env
+	_env = env
 	add_child(node)
 
 
@@ -890,6 +932,7 @@ func _build_night() -> void:
 	env.fog_sky_affect = 0.0
 	var node := WorldEnvironment.new()
 	node.environment = env
+	_env = env
 	add_child(node)
 
 
@@ -948,6 +991,12 @@ func _show_tip(item: int) -> void:
 	_tip_time = 4.5
 	_tips_left -= 1
 	_save_setting("tips_left", _tips_left, "race")
+
+
+func _name_of(id: int) -> String:
+	if _online and id < _net.race["names"].size() and _net.race["names"][id] != "":
+		return _net.race["names"][id]
+	return Garage.CARS[_views[id].car]["name"]
 
 
 func _note(words: String, lasts := 1.8) -> void:
@@ -1104,6 +1153,7 @@ func _turn_rule(key: String, by: int) -> void:
 	match key:
 		"mode": _net.set_mode(posmod(_net.rules["mode"] + by, Net.Mode.size()))
 		"level": _net.set_rule(key, posmod(_net.rules["level"] + by, CpuDriver.LEVELS.size()))
+		"weather": _net.set_rule(key, posmod(_net.rules["weather"] + by, Weather.NAMES.size()))
 		"look": _net.set_rule(key, posmod(_net.rules["look"] + by, Net.LOOKS.size()))
 		_: _net.set_rule(key, not _net.rules[key])
 
@@ -1111,6 +1161,10 @@ func _turn_rule(key: String, by: int) -> void:
 ## Host: the track everyone races next, built in or the player's own.
 func _share(id: String) -> void:
 	var row := Cups.row(id)
+	_net.rules["snowy"] = id in Weather.SNOWY
+	if not id in TRACKS:
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(TrackShelf.path(id)))
+		_net.rules["snowy"] = data is Dictionary and Weather.snows_on(data)
 	if id == "test_loop":
 		row = [id, "TEST LOOP", 3, ""]
 	if not _net.set_track(id, row[1], row[2], "" if id in TRACKS else TrackShelf.path(id)):
@@ -1154,7 +1208,7 @@ func _finish_net() -> void:
 
 func _on_net_started() -> void:
 	_save_coins()
-	if _net.race["track"] == _here and _net.race["look"] == _here_look:
+	if _net.race["track"] == _here and _net.race["look"] == _here_look and _net.race["weather"] == track.weather:
 		_join_grid()
 	else:
 		_load_track()
@@ -1241,7 +1295,7 @@ func _on_net_ended(why: String) -> void:
 	MultiPage.notice = why
 	var was_racing := _online
 	_stop_online()
-	if _borrowed or _here_look > 0:
+	if _borrowed or _here_look > 0 or (was_racing and track.weather > 0):
 		# Back to the player's own track behind the menus.
 		open_page = Menu.Page.MULTI
 		_load_track()

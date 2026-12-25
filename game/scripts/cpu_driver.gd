@@ -176,7 +176,7 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 			fire = fire or close < Race.HONK_REACH * 0.75
 		Race.Item.HOOK:
 			# Rarely worth it on someone right in front, and not on a player who was just hit.
-			var target := race.hook_candidate(kart) if kart.rank > 1 else race.yank_candidate(kart)
+			var target := race.hook_candidate(kart) if kart.rank > 1 else race.yank_candidate(kart, 60.0)
 			fire = target >= 0 and not (race.helped and target == 0 and player.shield_time > 0.0)
 		Race.Item.RED:
 			fire = fire or (kart.rank > 2 and not (race.helped and race.mercy > 0.0))

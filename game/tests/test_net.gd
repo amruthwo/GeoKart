@@ -208,6 +208,8 @@ func _test_codes() -> void:
 	check(good, "codes lead back to the address (192.168.43.1 is %s)" % JoinCode.encode("192.168.43.1"))
 	check(JoinCode.encode("8.8.8.8") == "" and JoinCode.encode("nonsense") == "" and JoinCode.decode("ABC") == "", "public addresses and short codes are refused")
 	var slips := 0
+	var rooms := range(300).map(func(_i: int) -> String: return JoinCode.room())
+	check(rooms.all(func(c: String) -> bool: return c.length() == 6 and JoinCode.is_room(c) and JoinCode.is_room(c.to_lower()) and JoinCode.decode(c) == "") and not JoinCode.is_room(JoinCode.encode("192.168.1.24")) and not JoinCode.is_room("ABC"), "hotspot codes are never mistaken for addresses (%s)" % rooms[0])
 	var code := JoinCode.encode("192.168.1.24")
 	for at in 6:
 		for c in JoinCode.LETTERS:

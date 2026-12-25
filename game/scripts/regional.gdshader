@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://scripts/snow.gdshaderinc"
 // Building fronts for most of the world, put together from parts. Walls lists which parts each region uses, and
 // writes those in at DEFINES as constants, so a region only pays for its own.
 // UV is meters along the wall and meters up from the lowest corner. Each wall is a whole number of bays.
@@ -381,6 +382,7 @@ void fragment() {
 		col *= mix(vec3(1.0), vec3(0.48, 0.47, 0.62), night);
 	}
 	ALBEDO = col * col;
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, mix(1.0, 0.3, night));
 	EMISSION = glow * night;
 	ROUGHNESS = 0.9;
 }

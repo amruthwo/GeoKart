@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://scripts/snow.gdshaderinc"
 // Generated building fronts at night. UV is meters along the wall and meters up.
 // UV2.x is the building height, UV2.y is 1 on roofs. COLOR is the wall tone, COLOR.a a random seed.
 
@@ -81,4 +82,5 @@ void fragment() {
 	}
 	EMISSION = glow;
 	ROUGHNESS = 0.8;
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, 0.3);
 }

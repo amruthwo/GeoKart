@@ -23,6 +23,8 @@ var start := 0.0       ## distance of the start line
 var finish := 0.0      ## distance of the finish line on open roads
 var lap_length := 0.0  ## meters from start to finish
 var dirt := PackedByteArray()  ## 1 where the road isn't paved. Empty when it all is
+var snowy := false             ## whether it ever snows here
+var weather := 0               ## a Weather kind, chosen for each race
 var city := {}  ## buildings, ground and landmarks for tracks made from real places
 
 
@@ -73,6 +75,7 @@ static func from_data(data: Dictionary) -> Track:
 		track.pads.append(float(f) * track.length)
 	Ground.settle(track)
 	track._find_jumps()
+	track.snowy = Weather.snows_on(data)
 	return track
 
 

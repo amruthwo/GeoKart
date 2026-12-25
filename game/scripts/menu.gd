@@ -25,7 +25,7 @@ const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
 const ORANGE := Color(0.96, 0.52, 0.1)
 const PURPLE := Color(0.27, 0.18, 0.52)
-const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "assist": "STEERING HELP", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
+const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "weather": "WEATHER", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "assist": "STEERING HELP", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
 const PER_PAGE := 5
 
 static var from_tiles := false     ## this single race was picked from all the tracks
@@ -115,6 +115,8 @@ func open(value: Page) -> void:
 		_left[page] = held.words
 	var again := _returning or value == page
 	page = value
+	if page == Page.HOME:
+		Hotspot.stop()   # It stays on between games, so friends only join it once.
 	_go = null
 	_page = null
 	_rows.clear()
@@ -291,10 +293,10 @@ func _cup() -> void:
 		card.value = str(i + 1)
 	if Cups.run.get("cup", -1) == cup:
 		_add("START OVER", Rect2(74, size.y - 100, 240, 60), ORANGE, func() -> void: cup_pressed.emit(cup, true), 32)
-		_add_rows(["car"], size.y - 170)
+		_add_rows(["weather", "car"], size.y - 218, 56)
 		_go = _add("RACE %d" % (int(Cups.run["race"]) + 1), _badge_spot(), GREEN, func() -> void: cup_pressed.emit(cup, false), 50, InkButton.Look.BADGE)
 	else:
-		_add_rows(["level", "car"], size.y - 170)
+		_add_rows(["level", "weather", "car"], size.y - 218, 56)
 		_go = _add("START", _badge_spot(), GREEN, func() -> void: cup_pressed.emit(cup, true), 56, InkButton.Look.BADGE)
 	_go.disabled = not Cups.whole(cup)
 
@@ -337,7 +339,7 @@ func _badge_spot() -> Rect2:
 
 func _setup() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-	_add_rows(["solo", "level", "car"], 230)
+	_add_rows(["solo", "level", "weather", "car"], 210)
 	_add_go("RACE!")
 
 

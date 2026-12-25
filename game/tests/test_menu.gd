@@ -65,7 +65,7 @@ func _run() -> void:
 	check(await walk([A]) == "START", "a cup starts on START")
 	check(await walk([U]) == "ANKARA" or at() == "TWO CONTINENTS", "with the pictures above")
 	check(await walk([D]) == "DIFFICULTY", "and the rows below those")
-	check(await walk([D]) == "CAR" and await walk([D]) == "START" and await walk([L]) == "CAR", "START and the rows reach each other")
+	check(await walk([D]) == "WEATHER" and await walk([D]) == "CAR" and await walk([D]) == "START" and await walk([L]) == "CAR", "START and the rows reach each other")
 	check(await walk([B]) == "CROSSROADS", "and back to the same cup")
 	m._menu.open(Menu.Page.CUPS)
 	await walk([D, D, D])

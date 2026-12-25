@@ -68,11 +68,14 @@ func _build_ground() -> void:
 	var tint := Marshalls.base64_to_raw(g.get("tint", ""))
 	var dark := 0.35 if track.city.get("look", "") == "night" else 1.0
 	var colors := PackedColorArray()
+	var m_srgb := not tint.is_empty()   # these colors are read as sRGB
 	for i in h.size():
 		if not tint.is_empty():
 			colors.append(Color8(tint[i * 3], tint[i * 3 + 1], tint[i * 3 + 2]) * dark)
 		elif not grass.is_empty():
 			colors.append([Color(0.3, 0.27, 0.25), Color(0.17, 0.3, 0.1), Color(0.07, 0.24, 0.36), Color.BLACK][int(grass[i])])
+		if track.weather == Weather.SNOW and not colors.is_empty() and (grass.is_empty() or int(grass[i]) != 2):
+			colors[i] = colors[i].lerp(Color(0.44, 0.52, 0.66).linear_to_srgb() * dark if m_srgb else Color(0.44, 0.52, 0.66) * dark, 0.92)
 		if not colors.is_empty():
 			st.set_color(colors[i])
 		st.add_vertex(Vector3(g["x"] + (i % cols) * g["cell"], h[i], g["z"] + (i / cols) * g["cell"]))
@@ -87,7 +90,8 @@ func _build_ground() -> void:
 			for v: int in [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols]:
 				st.add_index(v)
 	st.generate_normals()
-	var m := _flat_material(Color(0.13, 0.11, 0.16) if grass.is_empty() else Color.WHITE)
+	var bare := Color(0.3, 0.3, 0.42) if track.weather == Weather.SNOW else Color(0.13, 0.11, 0.16)
+	var m := _flat_material(bare if grass.is_empty() else Color.WHITE)
 	m.vertex_color_use_as_albedo = not grass.is_empty()
 	m.vertex_color_is_srgb = not tint.is_empty()
 	st.set_material(m)

@@ -171,12 +171,13 @@ func _items(track: Track) -> void:
 			check(race.karts[0].coins == 7 and race.karts[1].coins == 3, "and steals 2 coins")
 		else:
 			check(race.karts[0].item == guard and race.karts[1].guard == 0, "or whatever they had raised")
+	_in_weather(track)
 	_far_reaching(track)
 	race = _pair(track, 160.0)
 	race._rank()
 	_fire(race, Race.Item.HOOK)
 	check(race.karts[0].item == Race.Item.HOOK, "a hook with nobody in range isn't wasted")
-	race = _pair(track, -60.0)
+	race = _pair(track, -160.0)
 	race._rank()
 	_fire(race, Race.Item.HOOK)
 	check(race.karts[0].item == 0 and race.karts[0].boost_time > 0.5, "and becomes a boost for whoever has taken the lead")
@@ -616,3 +617,38 @@ func _full_race(track: Track, level: int, laps: int, label: String) -> float:
 		check(used.size() >= 5 and hits + blocks > 0, label + ": items get used and land")
 		check(worst - best < 30.0, label + ": the pack stays close (%.1f s spread)" % (worst - best))
 	return best
+
+
+## Rain and snow make karts slide more, and rivals still get round.
+func _in_weather(track: Track) -> void:
+	var slid := []
+	for kind in 3:
+		track.weather = kind
+		var race := Race.new(track, [0] as Array[int], 1, 1)
+		var most := 0.0
+		for i in 214:
+			var input := KartInput.new()
+			input.throttle = 1.0
+			input.steer = 1.0 if i > 200 else 0.0
+			race.step([input] as Array[KartInput], DT)
+			most = maxf(most, absf(angle_difference(race.karts[0].yaw, race.karts[0].travel)))
+		slid.append(most)
+	check(slid[1] > slid[0] * 1.2 and slid[2] > slid[1] * 1.1, "tires slide more in rain, and most in snow (%.2f, %.2f, %.2f)" % slid)
+	for kind: int in [1, 2]:
+		track.weather = kind
+		var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 1, 5)
+		var drivers: Array[CpuDriver] = []
+		for i in 8:
+			drivers.append(CpuDriver.new(race, 2, 50 + i))
+		while race.time < 240.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
+			var inputs: Array[KartInput] = []
+			for i in 8:
+				inputs.append(drivers[i].drive(race.karts[i], track))
+			race.step(inputs, DT)
+		check(race.karts.all(func(k: KartSim) -> bool: return k.finish_time > 0.0), "every rival finishes in the %s, the last in %.0f s" % [Weather.NAMES[kind].to_lower(), race.time])
+	# Real places, some snowy and some not.
+	for place: Array in [["Ankara", 39.93, 32.86, 900, true], ["Istanbul", 41.0, 28.97, 30, true], ["Denver", 39.74, -104.99, 1600, true], ["New York", 40.7, -74.0, 10, true], ["Oslo", 59.9, 10.7, 20, true], ["Sapporo", 43.06, 141.35, 20, true], ["Queenstown", -45.03, 168.66, 330, true], ["Izmir", 38.42, 27.14, 10, false], ["Kauai", 22.1, -159.5, 20, false], ["Miami", 25.8, -80.2, 2, false], ["Los Angeles", 34.05, -118.24, 90, false], ["San Francisco", 37.77, -122.42, 20, false], ["Rome", 41.9, 12.5, 20, false], ["Nice", 43.7, 7.27, 10, false], ["Sydney", -33.87, 151.2, 20, false], ["Singapore", 1.3, 103.8, 10, false], ["Phoenix", 33.45, -112.07, 330, false], ["Mexico City", 19.43, -99.13, 2240, false]]:
+		if Weather.snows(place[1], place[2], place[3]) != place[4]:
+			check(false, "it %s in %s" % ["snows" if place[4] else "doesn't snow", place[0]])
+	check(Weather.settle(Weather.SNOW, false) == Weather.RAIN and Weather.settle(Weather.SNOW, true) == Weather.SNOW, "it only snows where it really does")
+	track.weather = 0

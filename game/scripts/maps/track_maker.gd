@@ -726,6 +726,10 @@ func _dress(title: String, look: String) -> Dictionary:
 	}
 	if sea_near:
 		city["sea"] = snappedf((0.4 - _base) * SCALE * _squash - 0.6, 0.1)
+	var above_sea := 0.0
+	for t in _tall:
+		above_sea += t / _tall.size()
+	city["high"] = int(above_sea / (SCALE * _squash) + _base)   # meters above the sea, for whether it snows
 	progress = 1.0
 	return {
 		"version": VERSION, "name": title, "open": not _loop, "width": WIDTH, "verge": VERGE, "points": points, "boost_pads": _pads(),

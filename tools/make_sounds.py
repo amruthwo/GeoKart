@@ -132,3 +132,14 @@ save("box", sum(bell(p, t - 0.06 * k, 12) for k, p in enumerate((523.3, 622.3, 7
 n = int(RATE * 0.34)
 t = np.arange(n) / RATE
 save("alert", (bell(466.2, t, 20) + bell(698.5, t - 0.13, 18)) * np.minimum((0.34 - t) / 0.04, 1), 0.45)
+
+# Rain: thousands of tiny drops over a soft wash.
+rng = np.random.default_rng(12)
+n = RATE * 5
+f = np.fft.rfftfreq(n, 1 / RATE)
+wash = np.fft.irfft(np.fft.rfft(rng.normal(0, 1, n)) * resonances(f, [(900, 700, 1.0), (4500, 3500, 0.5)]) * (f / (f + 300)), n)
+drops = np.zeros(n)
+for at in rng.integers(0, n, 2600):
+    drops[at] += rng.exponential(1.0)
+drops = np.fft.irfft(np.fft.rfft(drops) * resonances(f, [(2600, 300, 1.0), (5200, 600, 0.7)]), n)
+save("rain", wash / wash.std() + 0.7 * drops / drops.std(), 0.5)

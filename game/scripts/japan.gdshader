@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://scripts/snow.gdshaderinc"
 // Japanese fronts. Low ones are wooden townhouses or plain modern houses, taller ones are apartments with
 // balconies, tiled shop buildings, or offices with bands of glass. CustomView._japan_kind picks the same way.
 // UV is meters along the wall and meters up. Each wall is a whole number of 2.6 m bays. The rest is as in
@@ -144,6 +145,7 @@ void fragment() {
 		col *= mix(vec3(1.0), vec3(0.45, 0.46, 0.62), night);
 	}
 	ALBEDO = col * col;
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, mix(1.0, 0.3, night));
 	EMISSION = glow * night * 0.9;
 	ROUGHNESS = 0.75;
 }

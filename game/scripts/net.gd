@@ -19,7 +19,7 @@ const LOOKS: Array[String] = ["", "day", "sunset", "night"]
 const LOOK_NAMES: Array[String] = ["USUAL", "DAY", "SUNSET", "NIGHT"]
 const VOTE_TIME := 20.0     ## seconds to vote, once there is someone to vote with
 
-const VERSION := 5          ## raise this when messages, tracks or physics change
+const VERSION := 6          ## raise this when messages, tracks or physics change
 const PORT := 24642
 const FIND_PORT := 24643
 const SEATS := 8
@@ -39,7 +39,7 @@ static var _shared: Net
 
 var role := Role.OFF
 var players: Array[Dictionary] = []   ## host first: {"id", "name", "car", "paint", "rims", "graphic", "ups", "seat", "loaded", "done"}
-var rules := {"track": "", "track_name": "", "laps": 1, "level": 1, "rivals": true, "upgrades": true, "busy": false, "mode": 0, "look": 0, "ballot": [], "votes": [], "left": 0, "stage": "", "table": []}
+var rules := {"track": "", "track_name": "", "laps": 1, "level": 1, "rivals": true, "upgrades": true, "busy": false, "mode": 0, "look": 0, "weather": 0, "snowy": true, "ballot": [], "votes": [], "left": 0, "stage": "", "table": []}
 var cup := {}                         ## host: the cup being raced: {"name", "ids", "at", "points", "rivals"}
 var my_vote := -1
 var vote_ends := 0                    ## when voting closes, on this phone's own clock
@@ -57,6 +57,7 @@ var _answer: PacketPeerUDP
 var _ask_wait := 0.0
 var _join_wait := 0.0
 var _load_wait := 0.0
+var _lost := ""                       ## the connection dropped, and what to tell the player
 var _track_bytes := PackedByteArray() ## host: the shared track, packed. Guest: what has come so far
 var _track_size := 0
 var _track_hash := ""
@@ -123,7 +124,7 @@ func join(address: String, entry: Dictionary) -> bool:
 	_peer.peer_connected.connect(func(id: int) -> void:
 		_patience(id)
 		_tell(id, ["hello", VERSION, me]))
-	_peer.peer_disconnected.connect(func(_id: int) -> void: leave("THE HOST LEFT" if role == Role.GUEST else "COULDN'T JOIN THAT GAME"))
+	_peer.peer_disconnected.connect(func(_id: int) -> void: _lost = "THE HOST LEFT" if role == Role.GUEST else "COULDN'T JOIN THAT GAME")
 	_hold_radio(true)
 	changed.emit()
 	return true
@@ -135,8 +136,9 @@ func leave(why := "") -> void:
 		return
 	if role == Role.HOST:
 		_tell_all(["bye", "THE HOST LEFT"])
-	if _peer and _peer.host:
+	if _peer and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_peer.host.flush()
+	_lost = ""
 	_peer.close()
 	_peer = null
 	if _answer:
@@ -154,7 +156,6 @@ func leave(why := "") -> void:
 	my_vote = -1
 	rules.merge({"mode": Mode.SINGLE, "ballot": [], "votes": [], "stage": "", "table": []}, true)
 	_hold_radio(false)
-	Hotspot.stop()
 	ended.emit(why)
 
 
@@ -225,8 +226,8 @@ func _find(dt: float) -> void:
 		if bytes.size() > 200 or from == "":
 			continue
 		var said: Variant = bytes_to_var(bytes)
-		if said is Array and said.size() == 5 and said[0] is String and said[0] == "GEOKART!" and said[1] is int and said[2] is String and said[3] is int and said[4] is bool:
-			found[from] = {"version": said[1], "name": clean_name(said[2]), "players": clampi(said[3], 1, SEATS), "racing": said[4], "seen": Time.get_ticks_msec()}
+		if said is Array and said.size() == 6 and said[0] is String and said[0] == "GEOKART!" and said[1] is int and said[2] is String and said[3] is int and said[4] is bool and said[5] is String:
+			found[from] = {"version": said[1], "name": clean_name(said[2]), "players": clampi(said[3], 1, SEATS), "racing": said[4], "code": said[5], "seen": Time.get_ticks_msec()}
 	for from: String in found.keys():
 		if Time.get_ticks_msec() - int(found[from]["seen"]) > 3500:
 			found.erase(from)
@@ -239,7 +240,7 @@ func _reply() -> void:
 		var bytes := _answer.get_packet()
 		if bytes == HELLO.to_ascii_buffer():
 			_answer.set_dest_address(_answer.get_packet_ip(), _answer.get_packet_port())
-			_answer.put_packet(var_to_bytes(["GEOKART!", VERSION, me["name"], players.size(), racing]))
+			_answer.put_packet(var_to_bytes(["GEOKART!", VERSION, me["name"], players.size(), racing, Hotspot.join_code()]))
 
 
 # --- Messages
@@ -317,6 +318,10 @@ func poll(dt := 0.0) -> void:
 						_hear_guest(from, said)
 					else:
 						_hear_host(said)
+	# Only now, because letting go of the connection while it's busy polling crashes the game.
+	if _peer and _lost != "":
+		leave(_lost)
+		return
 	if role == Role.JOINING:
 		_join_wait -= dt
 		if _join_wait <= 0.0:
@@ -631,7 +636,7 @@ func start() -> void:
 	if role != Role.HOST or racing:
 		return
 	var spare: Array = range(Garage.CARS.size())
-	var plan := {"cars": [], "looks": [], "names": [], "ups": [], "seed": randi(), "people": players.size(), "laps": rules["laps"], "level": rules["level"], "track": rules["track"], "track_name": rules["track_name"], "look": rules["look"], "mode": rules["mode"]}
+	var plan := {"cars": [], "looks": [], "names": [], "ups": [], "seed": randi(), "people": players.size(), "laps": rules["laps"], "level": rules["level"], "track": rules["track"], "track_name": rules["track_name"], "look": rules["look"], "weather": Weather.settle(rules["weather"], rules["snowy"]), "mode": rules["mode"]}
 	for i in players.size():
 		var p := players[i]
 		p["seat"] = i
@@ -827,7 +832,7 @@ static func tidy_rules(from: Dictionary) -> Dictionary:
 	var key := str(from.get("track", ""))
 	if key.begins_with("shared:") and not key.trim_prefix("shared:").is_valid_hex_number():
 		key = ""
-	return {"track": key.left(64), "track_name": clean_name_long(from.get("track_name", "")), "laps": clampi(_whole(from, "laps", 9), 1, 9), "level": _whole(from, "level", CpuDriver.LEVELS.size() - 1), "rivals": bool(from.get("rivals", true)), "upgrades": bool(from.get("upgrades", true)), "busy": bool(from.get("busy", false)), "mode": _whole(from, "mode", 2), "look": _whole(from, "look", LOOKS.size() - 1), "ballot": _pairs(from.get("ballot"), 4, true), "votes": _numbers(from.get("votes"), 4), "left": _whole(from, "left", 60), "stage": clean_name_long(from.get("stage", "")), "table": _pairs(from.get("table"), SEATS, false)}
+	return {"track": key.left(64), "track_name": clean_name_long(from.get("track_name", "")), "laps": clampi(_whole(from, "laps", 9), 1, 9), "level": _whole(from, "level", CpuDriver.LEVELS.size() - 1), "rivals": bool(from.get("rivals", true)), "upgrades": bool(from.get("upgrades", true)), "busy": bool(from.get("busy", false)), "mode": _whole(from, "mode", 2), "look": _whole(from, "look", LOOKS.size() - 1), "weather": _whole(from, "weather", Weather.SURPRISE), "snowy": bool(from.get("snowy", true)), "ballot": _pairs(from.get("ballot"), 4, true), "votes": _numbers(from.get("votes"), 4), "left": _whole(from, "left", 60), "stage": clean_name_long(from.get("stage", "")), "table": _pairs(from.get("table"), SEATS, false)}
 
 
 ## Lists of [text, text] or [text, number] from another phone.

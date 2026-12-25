@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://scripts/snow.gdshaderinc"
 // Baked models: color in the vertices, glow in UV2.x, and sway in the wind in UV2.y.
 void vertex() {
 	vec3 spot = MODEL_MATRIX[3].xyz;
@@ -7,6 +8,7 @@ void vertex() {
 void fragment() {
 	vec3 c = pow(COLOR.rgb, vec3(2.2));
 	ALBEDO = c;
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, 1.0);
 	EMISSION = c * UV2.x;
 	ROUGHNESS = 0.6;
 }

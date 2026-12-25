@@ -11,6 +11,11 @@ const GRASS_LIMIT := 0.46      ## share of top speed
 const DIRT_LIMIT := 0.96       ## dirt roads are a little slower, and tires slide on them
 const DIRT_GRIP := 0.45
 const DIRT_DRIFT := 1.25      ## drifts charge faster there
+## How rain and snow change the road, by Weather kind.
+const WEATHER_GRIP: Array[float] = [1.0, 0.68, 0.48]
+const WEATHER_LIMIT: Array[float] = [1.0, 1.0, 0.97]
+const WEATHER_DRIFT: Array[float] = [1.0, 1.1, 1.2]
+const LEAST_GRIP := 0.36      ## however bad it gets
 const RED_LIMIT := 0.55        ## share of top speed at a red light
 const GRASS_BOOST := 0.62      ## share of boost speed
 const BOOST_STEER := 1.25      ## extra steering while boosting, so boosts stay controllable
@@ -52,6 +57,7 @@ var drift_time := 0.0
 var boost_time := 0.0
 var on_grass := false
 var on_dirt := false
+var _weather := 0
 var wall_hits := 0
 var braking := false
 var stunt_time := 0.0  ## counts down while a stunt plays
@@ -128,6 +134,7 @@ func drift_tier() -> int:
 
 
 func step(input: KartInput, track: Track, dt: float) -> void:
+	_weather = track.weather
 	lap_time += dt
 	shield_time = maxf(shield_time - dt, 0.0)
 	slick_time = maxf(slick_time - dt, 0.0)
@@ -150,7 +157,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 		rate *= 1.0 + absf(hit.bank)   # Banked corners help a little.
 	var speed_factor := clampf(absf(speed) / 9.0, 0.0, 1.0) * signf(speed)
 	yaw += rate * power() * speed_factor * (1.0 if grounded else 0.35) * dt
-	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1) * (DIRT_GRIP if on_dirt else 1.0)
+	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1) * maxf((DIRT_GRIP if on_dirt else 1.0) * WEATHER_GRIP[_weather], LEAST_GRIP)
 	if slick_time > 0.0:
 		hold = 0.25
 	travel = lerp_angle(travel, yaw, 1.0 - exp(-hold * dt))
@@ -325,7 +332,7 @@ func _update_drift(input: KartInput, dt: float) -> void:
 		drift_time = 0.0
 	elif grounded:
 		# Tighter drifts charge faster. A straight slide still charges, just slowly.
-		drift_time += dt * (DIRT_DRIFT if on_dirt else 1.0) * lerpf(0.75, 1.5, inverse_lerp(DRIFT_OUT, DRIFT_IN, drift_turn()))
+		drift_time += dt * (DIRT_DRIFT if on_dirt else 1.0) * WEATHER_DRIFT[_weather] * lerpf(0.75, 1.5, inverse_lerp(DRIFT_OUT, DRIFT_IN, drift_turn()))
 
 
 func _update_speed(input: KartInput, dt: float) -> void:
@@ -333,7 +340,7 @@ func _update_speed(input: KartInput, dt: float) -> void:
 	if boost_time > 0.0:
 		speed = move_toward(speed, boost_speed * power() * (GRASS_BOOST if on_grass else 1.0), 45.0 * dt)
 		return
-	var limit := top_speed * power() * (GRASS_LIMIT if on_grass else (DIRT_LIMIT if on_dirt else 1.0)) * (RED_LIMIT if red_time > 0.0 else 1.0)
+	var limit := top_speed * power() * (GRASS_LIMIT if on_grass else (DIRT_LIMIT if on_dirt else 1.0)) * WEATHER_LIMIT[_weather] * (RED_LIMIT if red_time > 0.0 else 1.0)
 	if speed > limit:
 		speed = move_toward(speed, limit, (26.0 if on_grass or red_time > 0.0 else 14.0) * dt)
 	elif input.throttle > 0.0 and input.brake <= 0.0:

@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://scripts/snow.gdshaderinc"
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 varying vec3 world;
 
@@ -14,4 +15,5 @@ void fragment() {
 	vec3 dirt = mix(vec3(0.26, 0.17, 0.09), vec3(0.4, 0.29, 0.16), a);
 	ALBEDO = mix(grass, dirt, smoothstep(0.56, 0.68, b)) * (0.65 + 0.7 * c);
 	ROUGHNESS = 1.0;
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, 1.0);
 }

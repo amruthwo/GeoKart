@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://scripts/snow.gdshaderinc"
 // Desert rock: level bands of color that show on slopes and fade into sand where it is flat.
 uniform vec3 bands[6] : source_color;
 uniform float night = 1.0;
@@ -18,4 +19,5 @@ void fragment() {
 	vec3 sand = mix(bands[1], bands[3], 0.35) * 0.72;
 	ALBEDO = mix(rock, sand, smoothstep(0.93, 0.985, normalize(up).y)) * night;
 	ROUGHNESS = 1.0;
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, night);
 }

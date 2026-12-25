@@ -10,6 +10,9 @@ uniform float lamp_offset = 10.0;
 uniform float brick_from = -1.0;   // a stretch paved in red brick
 uniform float brick_to = -1.0;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform float dark = 1.0;           // how bright snow is, less at night
+global uniform float wet;
+global uniform float snow;
 
 void fragment() {
 	float x = UV.x;
@@ -57,8 +60,24 @@ void fragment() {
 	float kerb = smoothstep(half_width - 0.7, half_width - 0.7 + aa, ax) * (1.0 - dirt);
 	col = mix(col, mix(vec3(0.8, 0.05, 0.06), vec3(0.88), step(0.5, fract(UV.y / 3.0))) * (0.8 + 0.25 * grain), kerb);
 
+	if (wet > 0.0) {
+		// Soaked asphalt is darker and shines, most of all where water stands.
+		float pool = smoothstep(0.5, 0.62, blotch * 0.75 + grain * 0.25);
+		col *= mix(0.8, 0.6, pool);
+		rough = mix(0.35, 0.06, pool);
+		SPECULAR = 0.7;
+	}
+	if (snow > 0.0) {
+		// Packed snow, worn down to the road where everyone drives.
+		float ruts = exp(-pow((ax - 2.0) * 1.0, 2.0)) * 0.75 + 0.2 * exp(-pow((ax - 5.2) * 1.2, 2.0));
+		float cover = clamp(1.05 - ruts * (0.6 + 0.8 * grain) - 0.15 * fine, 0.12, 1.0);
+		col = mix(col, vec3(0.33, 0.4, 0.53) * (0.85 + 0.2 * fine) * dark, cover * (1.0 - 0.75 * kerb));
+		rough = 0.7;
+	}
+
 	float grass = smoothstep(half_width, half_width + 0.25, ax + (grain - 0.5) * 0.5);
 	vec3 turf = mix(verge_dark, verge_light, grain * 0.6 + blotch * 0.4) * (0.65 + 0.7 * fine);
+	turf = mix(turf, vec3(0.43, 0.51, 0.65) * (0.92 + 0.1 * fine) * dark, snow * 0.95);
 	ALBEDO = mix(col, turf, grass);
 	ROUGHNESS = mix(rough, 1.0, grass);
 	if (lamp_spacing > 0.0) {

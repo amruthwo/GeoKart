@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://scripts/snow.gdshaderinc"
 // Daytime building fronts. UV is meters along the wall and meters up from the lowest corner.
 // UV2.x is the wall height. UV2.y is 1 on roofs, otherwise minus the part buried by the slope.
 // COLOR is the wall tone, COLOR.a a random seed.
@@ -74,5 +75,6 @@ void fragment() {
 		col *= 0.8 + 0.2 * smoothstep(0.0, 5.0, y);
 	}
 	ALBEDO = col * col;
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, 1.0);
 	ROUGHNESS = 0.85;
 }

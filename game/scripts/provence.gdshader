@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://scripts/snow.gdshaderinc"
 // Southern French fronts: rough plaster or stone, narrow deep-set windows, wooden shutters and very little trim.
 // UV is meters along the wall and meters up from the lowest corner. Each wall is a whole number of 2.9 m bays.
 // UV2.x is the wall height. UV2.y is 4 on roof tiles, 2 on plain parts, 1 on flat roofs, otherwise minus the
@@ -155,6 +156,7 @@ void fragment() {
 		col *= mix(vec3(1.0), vec3(0.5, 0.48, 0.62), night);
 	}
 	ALBEDO = col * col;
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, mix(1.0, 0.3, night));
 	EMISSION = glow * night;
 	ROUGHNESS = 0.95;
 }

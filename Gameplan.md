@@ -87,7 +87,7 @@ One item is held at a time, from item boxes. Racers further back get stronger it
 | Oil Change | Blocks one hit from behind. Anyone who rear-ends it spins out | Splashes ahead or behind. Karts lose grip |
 | Bubble Wrap | Blocks one hit from any side and bounces karts away, for 8 seconds | Bursts, shoving neighbors, with a small boost |
 | Premium Fuel | Can't be raised | One big boost, or three small ones for the back half |
-| Tow Hook | Can't be raised | Pulls alongside the racer ahead and slings past. Steals the item they have raised, or 2 coins. In first place it yanks back whoever is behind |
+| Tow Hook | Can't be raised | Pulls alongside the racer ahead and slings past. Steals the item they have raised, or 2 coins. In first place it yanks back whoever is behind, up to 110 m (360 ft) away |
 | Road Rage | Can't be raised | A shockwave that slows neighbors and clears traps and R/C cars |
 | Red Light | Can't be raised | Holds everyone else to about half speed for 2.6 seconds. Bubble Wrap blocks it, and any boost runs it |
 | Repo Drone | Can't be raised | Flies to whoever is in first and spins them out. Nothing blocks it except bursting Bubble Wrap in the last half second. A ring on screen shows when. At most one every 50 seconds |
@@ -221,9 +221,9 @@ Four races each, listed in `game/scripts/cups.gd`.
    - **How it runs:** the host's race is the real one (`host_sync.gd`). Each guest runs its own copy slightly ahead (`guest_sync.gd`), so steering is instant, and replays the last few ticks whenever a snapshot arrives, 20 times a second. A CPU drives for anyone who goes quiet.
    - **Tested** between two real devices on Wi-Fi.
    - **Ways to play:** a single race, a cup, or an endless vote where everyone picks from four tracks and ties are drawn at random. The host picks the time of day.
-   - **Hotspot:** START A HOTSPOT appears when there's no Wi-Fi, with a QR code that joins the network. The game then shows up under GAMES NEARBY. It uses a little Java (`android/src`) added to Godot's template by `android/make_template.sh`, which has to run once before exporting.
+   - **Hotspot:** START A HOTSPOT appears when there's no Wi-Fi, with a QR code that joins the network. The game then shows up under GAMES NEARBY. The password is `geokart_` and the join code in small letters. Android 16 calls the network GeoKartNet, Android 10 to 15 DIRECT-GK-GeoKartNet, and older versions pick their own name and password. It stays on between games until the host leaves multiplayer. It uses a little Java (`android/src`) added to Godot's template by `android/make_template.sh`, which has to run once before exporting.
    - **Still to do:** a race over that hotspot between real devices, and invite links or a QR code that open the game itself.
-9. **Weather.** Rain and snow as a choice next to the time of day, then ice and sand where the climate has them. Less grip, longer slides, and tires that show it.
+9. **Weather.** Done: rain and snow, chosen for each race or left as a surprise. Both mean longer slides and quicker drift charges. It only snows where it really does, judged from latitude and height. Elsewhere it rains.
 10. **Stretch: web app.** Playable on iPhone from the home screen, solo play first, then joining local races.
 
 Multiplayer and web support shape the code from phase 1: driving runs on a fixed tick from plain input values, and nothing depends on Android-only rendering.

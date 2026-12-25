@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://scripts/snow.gdshaderinc"
 // Side streets. UV.x is meters from the middle, UV.y meters along, UV2.x half the width.
 // UV2.y is 1 on plain concrete, such as the sides of bridges.
 uniform float night = 0.0;
@@ -13,5 +14,6 @@ void fragment() {
 	}
 	col = mix(col, vec3(0.6, 0.58, 0.56), step(0.5, UV2.y));
 	ALBEDO = col * col * mix(1.0, 0.45, night);
+	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, mix(1.0, 0.3, night));
 	ROUGHNESS = 0.92;
 }
