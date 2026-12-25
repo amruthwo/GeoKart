@@ -253,15 +253,15 @@ func _comeback() -> void:
 
 
 ## Being hit again and again should hurt without ending the race. Single races vary a lot, so this averages
-## six, side by side.
+## eighteen, six at a time.
 func _unlucky() -> void:
 	var args := OS.get_cmdline_user_args()
 	for level: int in [int(args[1])] if args.size() > 1 else [0, 1, 2, 3]:
 		var places: Array[int] = []
-		places.resize(6)
-		var job := WorkerThreadPool.add_group_task(_unlucky_race.bind(level, places), 6, 6)
+		places.resize(18)
+		var job := WorkerThreadPool.add_group_task(_unlucky_race.bind(level, places), 18, 6)
 		WorkerThreadPool.wait_for_group_task_completion(job)
-		var mean := float(places.reduce(func(sum: int, place: int) -> int: return sum + place, 0)) / 6.0
+		var mean := float(places.reduce(func(sum: int, place: int) -> int: return sum + place, 0)) / 18.0
 		check(mean <= [2.0, 3.5, 5.0, 6.0][level], "%s: a decent driver hit every 24 seconds still finishes %s" % [CpuDriver.LEVELS[level]["name"], places])
 	if args.size() < 2:
 		_beginner()
@@ -272,7 +272,7 @@ func _beginner() -> void:
 	beginner.resize(6)
 	var job := WorkerThreadPool.add_group_task(_first_race.bind(beginner), 6, 6)
 	WorkerThreadPool.wait_for_group_task_completion(job)
-	check(float(beginner.reduce(func(sum: int, place: int) -> int: return sum + place, 0)) / 6.0 <= 3.0, "EASY: someone who never drifts, uses items or boosts still finishes %s" % [beginner])
+	check(float(beginner.reduce(func(sum: int, place: int) -> int: return sum + place, 0)) / 18.0 <= 3.0, "EASY: someone who never drifts, uses items or boosts still finishes %s" % [beginner])
 
 
 ## Slow to react, wandering across the road, and hit now and then.

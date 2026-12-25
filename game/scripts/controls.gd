@@ -199,6 +199,11 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		pause_pressed.emit()
 		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_R, KEY_C]:
+		if event.keycode == KEY_R:
+			reset_pressed.emit()
+		else:
+			camera_pressed.emit()
 	elif event is InputEventScreenTouch:
 		var at := get_global_transform_with_canvas().affine_inverse() * (event as InputEventScreenTouch).position
 		if event.pressed:

@@ -41,7 +41,20 @@ class Hit:
 
 
 static func load_file(path: String) -> Track:
-	return from_data(JSON.parse_string(FileAccess.get_file_as_string(path)))
+	return from_data(JSON.parse_string(read(path)))
+
+
+## A track's text. The browser version keeps its tracks compressed, to download a fifth as much.
+static func read(path: String) -> String:
+	if FileAccess.file_exists(path):
+		return FileAccess.get_file_as_string(path)
+	var small := FileAccess.open_compressed(path + ".z", FileAccess.READ, FileAccess.COMPRESSION_DEFLATE)
+	return small.get_as_text() if small else ""
+
+
+## Whether a track comes with the game.
+static func comes_with(id: String) -> bool:
+	return FileAccess.file_exists("res://tracks/%s.json" % id) or FileAccess.file_exists("res://tracks/%s.json.z" % id)
 
 
 static func from_data(data: Dictionary) -> Track:

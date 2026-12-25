@@ -12,11 +12,21 @@ const PHOTOS := "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g
 const COARSE := 12           ## elevation used to mend holes in the detailed tiles
 const FAR := 10              ## elevation for the hills on the horizon
 const FINDER := "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q="
-const AGENT := "User-Agent: geo-track-builder/0.1"
+## Lets us move to other services without an app update, which the place search asks of everyone who uses it.
+## An empty address there turns the photos or the search off.
+const SERVICES := "https://raw.githubusercontent.com/amruthwo/GeoKart/main/services.json"
+const AGENT := "User-Agent: GeoKart (github.com/amruthwo/GeoKart)"   ## the services ask apps to say who they are
 const FOLDER := "user://maps/"
 const DEEPEST := 14
 const KEEP := 48             ## tiles held in memory
 const KEEP_FILES := 400
+const KEEP_FOUND := 200      ## places looked up before
+const PAUSE := 1100          ## milliseconds between searches, at least
+
+static var _at := {"source": SOURCE, "heights": HEIGHTS, "photos": PHOTOS, "finder": FINDER}
+static var _found := {}      ## words: the answer
+static var _searched := -PAUSE
+static var _told := false
 
 var tiles := {}              ## Vector3i(x, y, zoom): {"tile", "mesh", "net"}
 var heights := {}            ## Vector2i: Image
@@ -29,6 +39,7 @@ var _asked := {}             ## what is being fetched or read right now
 var _queue: Array[Array] = []  ## [url, path, handler]
 var _idle: Array[HTTPRequest] = []
 var _finder := HTTPRequest.new()
+var _search_no := 0
 var _wanted: Array[Vector3i] = []
 var _tasks: Array[int] = []
 var _needs: Array[Vector2i] = []
@@ -38,16 +49,47 @@ var _on_ready := Callable()
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(FOLDER)
 	_tidy()
-	for i in 5:
+	# OpenFreeMap allows four at a time.
+	for i in 4:
 		var http := HTTPRequest.new()
-		http.use_threads = true
+		http.use_threads = not OS.has_feature("web")
 		http.timeout = 20.0
 		add_child(http)
 		_idle.append(http)
 	_finder.timeout = 12.0
 	add_child(_finder)
-	_queue.append([SOURCE, "", _got_source])
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(FOLDER + "found.json")) if FileAccess.file_exists(FOLDER + "found.json") else null
+	if saved is Dictionary:
+		_found = saved
+	if _told:
+		_begin()
+	else:
+		_queue.append([SERVICES, "", func(ok: bool, body: PackedByteArray) -> void:
+			_told = _told or ok
+			if ok:
+				use_services(JSON.parse_string(body.get_string_from_utf8()))
+			_begin()])
 	_pump()
+
+
+func _begin() -> void:
+	_queue.append([_at["source"], "", _got_source])
+	_pump()
+
+
+static func _url(kind: String, parts: Array) -> String:
+	return "" if _at[kind] == "" else _at[kind] % parts
+
+
+## Takes new addresses, leaving out any that couldn't work.
+static func use_services(told: Variant) -> void:
+	if not told is Dictionary:
+		return
+	for key: String in _at:
+		var url: Variant = told.get(key)
+		var usual: String = {"source": SOURCE, "heights": HEIGHTS, "photos": PHOTOS, "finder": FINDER}[key]
+		if url is String and ((url == "" and key in ["photos", "finder"]) or (url.begins_with("https://") and url.count("%") == usual.count("%") and url.count("%d") == usual.count("%d"))):
+			_at[key] = url
 
 
 func _exit_tree() -> void:
@@ -77,7 +119,7 @@ func _got_source(ok: bool, body: PackedByteArray) -> void:
 	else:
 		trouble.emit("CAN'T REACH THE MAP. CHECK YOUR CONNECTION")
 		get_tree().create_timer(4.0).timeout.connect(func() -> void:
-			_queue.append([SOURCE, "", _got_source])
+			_queue.append([_at["source"], "", _got_source])
 			_pump())
 		return
 	look_at_tiles(_wanted)
@@ -129,12 +171,12 @@ func _ask_needs() -> void:
 	for key in _needs:
 		_ask(Vector3i(key.x, key.y, DEEPEST))
 		if not heights.has(key):
-			_fetch("h%d_%d.png" % [key.x, key.y], HEIGHTS % [DEEPEST, key.x, key.y], _read_height.bind(key))
+			_fetch("h%d_%d.png" % [key.x, key.y], _url("heights", [DEEPEST, key.x, key.y]), _read_height.bind(key))
 		if not photos.has(key):
-			_fetch("s%d_%d.jpg" % [key.x, key.y], PHOTOS % [key.y, key.x], _read_extra.bind(photos, key, true), func() -> void: photos[key] = null)
+			_fetch("s%d_%d.jpg" % [key.x, key.y], _url("photos", [key.y, key.x]), _read_extra.bind(photos, key, true), func() -> void: photos[key] = null)
 		var far := key / (1 << (DEEPEST - FAR))
 		if not horizon.has(far):
-			_fetch("f%d_%d.png" % [far.x, far.y], HEIGHTS % [FAR, far.x, far.y], _read_extra.bind(horizon, far, false), func() -> void: horizon[far] = null)
+			_fetch("f%d_%d.png" % [far.x, far.y], _url("heights", [FAR, far.x, far.y]), _read_extra.bind(horizon, far, false), func() -> void: horizon[far] = null)
 	_pump()
 
 
@@ -285,7 +327,7 @@ func _got_height(key: Vector2i, image: Image, holes: bool) -> void:
 	if not _holes.has(from):
 		_holes[from] = []
 	_holes[from].append([key, image])
-	_fetch("c%d_%d.png" % [from.x, from.y], HEIGHTS % [COARSE, from.x, from.y], _read_coarse.bind(from))
+	_fetch("c%d_%d.png" % [from.x, from.y], _url("heights", [COARSE, from.x, from.y]), _read_coarse.bind(from))
 	_pump()
 
 
@@ -334,17 +376,44 @@ func find(words: String, answer: Callable) -> void:
 	_finder.cancel_request()
 	for c in _finder.request_completed.get_connections():
 		_finder.request_completed.disconnect(c["callable"])
+	var key := words.to_lower()
+	if _found.has(key):
+		answer.call(_found[key])
+		return
+	if _at["finder"] == "":
+		trouble.emit("SEARCH IS OFF RIGHT NOW. MOVE THE MAP INSTEAD")
+		answer.call([])
+		return
 	_finder.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 		var data: Variant = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
 		if not (data is Array):
 			trouble.emit("SEARCH DIDN'T ANSWER. TRY AGAIN")
 			answer.call([])
 			return
-		if data.is_empty():
-			answer.call([])
+		var place := []
+		if not data.is_empty():
+			var lat := deg_to_rad(clampf(float(data[0]["lat"]), -84.0, 84.0))
+			var box: Array = data[0]["boundingbox"]
+			var span := maxf(absf(float(box[3]) - float(box[2])), absf(float(box[1]) - float(box[0])) * 1.6)
+			place = [(float(data[0]["lon"]) + 180.0) / 360.0, (1.0 - asinh(tan(lat)) / PI) / 2.0, clampf(log(360.0 / maxf(span, 0.0001)) / log(2.0) + 0.6, 3.0, 15.2), str(data[0].get("name", words))]
+		_remember(key, place)
+		answer.call(place), CONNECT_ONE_SHOT)
+	_search_no += 1
+	var mine := _search_no
+	var wait := _searched + PAUSE - Time.get_ticks_msec()
+	if wait > 0:
+		await get_tree().create_timer(wait / 1000.0).timeout
+		if mine != _search_no or not is_inside_tree():
 			return
-		var lat := deg_to_rad(clampf(float(data[0]["lat"]), -84.0, 84.0))
-		var box: Array = data[0]["boundingbox"]
-		var span := maxf(absf(float(box[3]) - float(box[2])), absf(float(box[1]) - float(box[0])) * 1.6)
-		answer.call([(float(data[0]["lon"]) + 180.0) / 360.0, (1.0 - asinh(tan(lat)) / PI) / 2.0, clampf(log(360.0 / maxf(span, 0.0001)) / log(2.0) + 0.6, 3.0, 15.2), str(data[0].get("name", words))]), CONNECT_ONE_SHOT)
-	_finder.request(FINDER + words.uri_encode(), [AGENT])
+	_searched = Time.get_ticks_msec()
+	_finder.request(_at["finder"] + words.uri_encode(), [AGENT])
+
+
+## Keeps answers, so the same place is only looked up once.
+static func _remember(key: String, place: Array) -> void:
+	_found[key] = place
+	while _found.size() > KEEP_FOUND:
+		_found.erase(_found.keys()[0])
+	var file := FileAccess.open(FOLDER + "found.json", FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(_found))

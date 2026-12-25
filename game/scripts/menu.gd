@@ -225,6 +225,8 @@ func _go_center() -> Vector2:
 
 
 func _add_rows(keys: Array, top: float, step := 66) -> void:
+	if OS.has_feature("web"):
+		keys = keys.filter(func(key: String) -> bool: return key != "tilt")   # browsers don't say how a phone is held
 	for i in keys.size():
 		var row := _add(LABELS[keys[i]], Rect2(74, top + i * step, 560, 48), PURPLE, Callable(), 28, InkButton.Look.ROW)
 		row.turned.connect(func(by: int) -> void: changed.emit(keys[i], by))
@@ -238,7 +240,7 @@ func _home() -> void:
 	var left := (size.x - wide * 3.0 - gap * 2.0) / 2.0
 	var tall := 300.0
 	var top := size.y - tall - 112.0
-	var cards := [["CUPS", "55 REAL ROADS, 10 TROPHIES", RED, _trophy.bind(1.0, Color(1.0, 0.8, 0.2)), open.bind(Page.CUPS)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT", ORANGE, _friends, open.bind(Page.MULTI)]]
+	var cards := [["CUPS", "55 REAL ROADS, 10 TROPHIES", RED, _trophy.bind(1.0, Color(1.0, 0.8, 0.2)), open.bind(Page.CUPS)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT" if Net.possible() else "ONLY IN THE ANDROID APP", ORANGE, _friends, open.bind(Page.MULTI) if Net.possible() else _no_friends]]
 	for i in 3:
 		var card := _add(cards[i][0], Rect2(left + i * (wide + gap), top, wide, tall), cards[i][2], cards[i][4], 52, InkButton.Look.CARD)
 		card.value = cards[i][1]
@@ -247,7 +249,8 @@ func _home() -> void:
 	_add("SETTINGS", Rect2(size.x / 2 - 105, size.y - 84, 210, 58), PURPLE, open.bind(Page.SETTINGS), 32)
 	if Updates.newer != "":
 		_add("GET VERSION " + Updates.newer, Rect2(40, 28, 300, 58), GREEN, Updates.get_it, 28)
-	_add("EXIT", Rect2(size.x / 2 + 135, size.y - 84, 210, 58), PURPLE, exit_pressed.emit, 32)
+	if not OS.has_feature("web"):
+		_add("EXIT", Rect2(size.x / 2 + 135, size.y - 84, 210, 58), PURPLE, exit_pressed.emit, 32)
 
 
 func _cups() -> void:
@@ -305,7 +308,7 @@ func _cup() -> void:
 
 ## A single race, on a built-in track or one of the player's own.
 func _one_race(id: String) -> void:
-	if FileAccess.file_exists("res://tracks/%s.json" % id):
+	if Track.comes_with(id):
 		race_picked.emit(id)
 	else:
 		track_picked.emit(id)
@@ -333,6 +336,11 @@ func _tiles() -> void:
 		open(Page.CUP))
 	add_child(here)
 	_page = here
+
+
+## Browsers can't reach other devices, so this leads to the app that can.
+func _no_friends() -> void:
+	OS.shell_open("https://github.com/amruthwo/GeoKart/releases/latest")
 
 
 func _badge_spot() -> Rect2:

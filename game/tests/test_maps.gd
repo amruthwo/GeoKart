@@ -12,6 +12,10 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	GeoStore.use_services({"finder": "", "photos": "https://a.example/%d/%d.jpg", "heights": "https://a.example/%d.png", "source": "http://a.example"})
+	check(GeoStore._at["finder"] == "" and GeoStore._url("photos", [1, 2]) == "https://a.example/1/2.jpg" and GeoStore._at["heights"] == GeoStore.HEIGHTS and GeoStore._at["source"] == GeoStore.SOURCE, "map services can be switched, but not to broken ones")
+	GeoStore.use_services(JSON.parse_string(FileAccess.get_file_as_string("res://../services.json")))
+	check(GeoStore._at == {"source": GeoStore.SOURCE, "heights": GeoStore.HEIGHTS, "photos": GeoStore.PHOTOS, "finder": GeoStore.FINDER}, "the published services are the usual ones")
 	_test_land()
 	var odd := []
 	for style: String in Walls.KITS.keys() + Walls.PLACES.keys():

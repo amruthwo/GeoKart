@@ -1,0 +1,6 @@
+{
+	"source": "https://tiles.openfreemap.org/planet",
+	"heights": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png",
+	"photos": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/14/%d/%d.jpg",
+	"finder": "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q="
+}

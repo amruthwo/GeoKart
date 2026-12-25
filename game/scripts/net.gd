@@ -31,6 +31,8 @@ const LOAD_TIME := 60.0     ## seconds before starting without someone
 const SHARED := "user://shared/"
 const NAMES_A: Array[String] = ["TURBO", "CAPTAIN", "SPICY", "DIZZY", "MEGA", "SNEAKY", "COSMIC", "LUCKY", "RUSTY", "FUZZY"]
 const NAMES_B: Array[String] = ["TACO", "NOODLE", "WAFFLE", "GECKO", "PICKLE", "BISCUIT", "MANGO", "BADGER", "PRETZEL", "DUMPLING"]
+const ROUND_TRIP := 3        ## ENetPacketPeer.PEER_ROUND_TRIP_TIME
+const PACKET_LOSS := 0       ## ENetPacketPeer.PEER_PACKET_LOSS
 const TAG_CONTROL := 1
 const TAG_RACE := 2
 const TAG_TRACK := 3
@@ -51,7 +53,8 @@ var found := {}                       ## nearby games, by address: {"name", "pla
 var racing := false
 var share := 1.0                      ## how much of the track has arrived
 var port := PORT
-var _peer: ENetMultiplayerPeer
+## ENet, held loosely because browsers don't have it and wouldn't load a script that names it.
+var _peer: MultiplayerPeer
 var _finder: PacketPeerUDP
 var _answer: PacketPeerUDP
 var _ask_wait := 0.0
@@ -71,6 +74,11 @@ static func shared(tree: SceneTree) -> Net:
 		_shared.process_mode = Node.PROCESS_MODE_ALWAYS
 		tree.root.add_child.call_deferred(_shared)
 	return _shared
+
+
+## Browsers can't reach other devices directly.
+static func possible() -> bool:
+	return not OS.has_feature("web")
 
 
 ## The running game, if there is one.
@@ -94,8 +102,10 @@ static func clean_name(typed: Variant) -> String:
 
 func host(entry: Dictionary) -> bool:
 	leave("")
-	_peer = ENetMultiplayerPeer.new()
-	if _peer.create_server(port, SEATS - 1, 3) != OK:
+	if not possible():
+		return false
+	_peer = ClassDB.instantiate("ENetMultiplayerPeer")
+	if _peer.call("create_server", port, SEATS - 1, 3) != OK:
 		_peer = null
 		return false
 	role = Role.HOST
@@ -114,8 +124,10 @@ func host(entry: Dictionary) -> bool:
 
 func join(address: String, entry: Dictionary) -> bool:
 	leave("")
-	_peer = ENetMultiplayerPeer.new()
-	if _peer.create_client(address, port, 3) != OK:
+	if not possible():
+		return false
+	_peer = ClassDB.instantiate("ENetMultiplayerPeer")
+	if _peer.call("create_client", address, port, 3) != OK:
 		_peer = null
 		return false
 	role = Role.JOINING
@@ -137,7 +149,7 @@ func leave(why := "") -> void:
 	if role == Role.HOST:
 		_tell_all(["bye", "THE HOST LEFT"])
 	if _peer and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-		_peer.host.flush()
+		_peer.get("host").flush()
 	_lost = ""
 	_peer.close()
 	_peer = null
@@ -162,7 +174,7 @@ func leave(why := "") -> void:
 ## Drops a silent connection after a few seconds instead of half a minute.
 ## Building a big track can keep a phone busy for longer than that, so loading gets more time.
 func _patience(id: int, loading := false) -> void:
-	var link := _peer.get_peer(id)
+	var link: Variant = _peer.call("get_peer", id)
 	if link:
 		link.set_timeout(64 if loading else 16, 45000 if loading else 5000, 60000 if loading else 9000)
 
@@ -258,7 +270,7 @@ func _tell_all(what: Array) -> void:
 func _put(id: int, tag: int, body: PackedByteArray, sure: bool, lane: int) -> void:
 	if _peer == null or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return
-	if role == Role.HOST and _peer.get_peer(id) == null:
+	if role == Role.HOST and _peer.call("get_peer", id) == null:
 		return
 	var out := PackedByteArray([tag])
 	out.append_array(body)
@@ -418,7 +430,7 @@ func _hear_host(said: Array) -> void:
 				started.emit()
 		"go":
 			_patience(1)
-			var trip := _peer.get_peer(1).get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME) / 1000.0 if _peer.get_peer(1) else 0.0
+			var trip: float = _peer.call("get_peer", 1).get_statistic(ROUND_TRIP) / 1000.0 if _peer.call("get_peer", 1) else 0.0
 			go.emit(minf(trip, 0.5))
 		"events":
 			if said.size() == 2 and said[1] is Array:
@@ -770,12 +782,12 @@ func _check_track() -> void:
 ## Feeds each waiting guest a little per tick, so the lobby stays responsive.
 func _send_tracks() -> void:
 	for id: int in _sending.keys():
-		var link := _peer.get_peer(id)
+		var link: Variant = _peer.call("get_peer", id)
 		if link == null:
 			_sending.erase(id)
 			continue
 		# Lost messages pile up as unsent data, so wait for those to clear.
-		if link.get_statistic(ENetPacketPeer.PEER_PACKET_LOSS) > 12000 and Engine.get_physics_frames() % 4 != 0:
+		if link.get_statistic(PACKET_LOSS) > 12000 and Engine.get_physics_frames() % 4 != 0:
 			continue
 		var from: int = _sending[id]
 		if from >= _track_bytes.size():
