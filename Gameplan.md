@@ -230,8 +230,9 @@ Multiplayer and web support shape the code from phase 1: driving runs on a fixed
 
 ## Updates
 
-- Check GitHub Releases automatically at most once a day when online, plus a **Check for updates** button.
-- Downloading is one tap. Android then asks the player to confirm the install.
+- The released app checks GitHub Releases at most once a day. When there's a newer version, a button on the main menu opens its page.
+- **Making a release:** add notes as `releases/v0.2.0.md`, commit, then push a tag with the same name. `.github/workflows/release.yml` tests, builds, signs and publishes it. The signing key is a repository secret. Without it, players would have to uninstall to update.
+- **Still to do:** download and install from inside the game.
 
 ## Matching the scenery to the place
 

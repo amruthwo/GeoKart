@@ -245,6 +245,8 @@ func _home() -> void:
 		card.art = cards[i][3]
 	_add("GARAGE", Rect2(size.x / 2 - 345, size.y - 84, 210, 58), PURPLE, open.bind(Page.GARAGE), 32)
 	_add("SETTINGS", Rect2(size.x / 2 - 105, size.y - 84, 210, 58), PURPLE, open.bind(Page.SETTINGS), 32)
+	if Updates.newer != "":
+		_add("GET VERSION " + Updates.newer, Rect2(40, 28, 300, 58), GREEN, Updates.get_it, 28)
 	_add("EXIT", Rect2(size.x / 2 + 135, size.y - 84, 210, 58), PURPLE, exit_pressed.emit, 32)
 
 

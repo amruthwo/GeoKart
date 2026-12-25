@@ -1,0 +1,124 @@
+# Tests the game, then builds and publishes a signed Android app.
+# Push a tag such as v0.1.0 to release it. Running it by hand only builds, without publishing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT: 4.7.1
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Remember Godot
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT }}-android-1
+
+      - name: Get Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          from=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          to=~/.local/share/godot/export_templates/$GODOT.stable
+          mkdir -p ~/godot "$to"
+          curl -fsSL -o /tmp/godot.zip "$from/Godot_v$GODOT-stable_linux.x86_64.zip"
+          curl -fsSL -o /tmp/templates.tpz "$from/Godot_v$GODOT-stable_export_templates.tpz"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv ~/godot/Godot_v*_linux.x86_64 ~/godot/godot
+          unzip -q -j /tmp/templates.tpz templates/version.txt templates/android_release.apk templates/android_debug.apk -d "$to"
+          rm /tmp/godot.zip /tmp/templates.tpz
+
+      - name: Set up Godot
+        run: |
+          chmod +x ~/godot/godot
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null || true
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.7.tres <<END
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          END
+
+      - name: Import
+        run: timeout 600 godot --headless --path game --import
+
+      - name: Test
+        run: |
+          cd game
+          failed=0
+          test() {
+            echo "::group::$*"
+            timeout 400 godot --headless --path . -s "$@" || { echo "::error::$* failed"; failed=1; }
+            echo "::endgroup::"
+          }
+          test res://tests/test_drive.gd
+          test res://tests/test_race.gd
+          test res://tests/test_net.gd -- sync
+          test res://tests/test_net.gd -- lobby
+          test res://tests/test_cups.gd -- points
+          test res://tests/test_shop.gd
+          test res://tests/test_maps.gd
+          exit $failed
+
+      - name: Name the version
+        run: |
+          name=${GITHUB_REF_NAME#v}
+          case "$GITHUB_REF" in refs/tags/v*) ;; *) name=0.0.${{ github.run_number }} ;; esac
+          IFS=. read -r a b c <<< "${name%%-*}"
+          code=$((a * 10000 + b * 100 + c))
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          sed -i "s|^config/version=.*|config/version=\"$name\"|" game/project.godot
+          sed -i "s|^version/name=.*|version/name=\"$name\"|; s|^version/code=.*|version/code=$code|" game/export_presets.cfg
+
+      - name: Build
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: geokart
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          ANDROID_HOME="$ANDROID_HOME" JAVA_HOME="$JAVA_HOME" android/make_template.sh
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/release.keystore"
+          echo "$KEYSTORE" | base64 -d > "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          apk="$PWD/build/GeoKart-$NAME.apk"
+          timeout 900 godot --headless --path game --export-release "Android" "$apk"
+          rm "$GODOT_ANDROID_KEYSTORE_RELEASE_PATH"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          (cd build && sha256sum "GeoKart-$NAME.apk" > "GeoKart-$NAME.apk.sha256")
+          ls -la build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GeoKart-android
+          path: build/GeoKart-*.apk
+          retention-days: 7
+
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=releases/$GITHUB_REF_NAME.md
+          [ -f "$notes" ] || echo "GeoKart $NAME" > "$notes"
+          gh release create "$GITHUB_REF_NAME" build/GeoKart-$NAME.apk build/GeoKart-$NAME.apk.sha256 --title "GeoKart $NAME" --notes-file "$notes"

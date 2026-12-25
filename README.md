@@ -6,16 +6,17 @@ Ever sat at a red light and thought, *"this would make a great kart track"*? Sam
 
 GeoKart is a free arcade kart racer for Android where the tracks come from the real world. Slide a pickup through downtown, boost a tiny hatchback past the casinos, and launch something unfair at your best friend on the final corner.
 
-> **GeoKart has just started development.** There's nothing to download yet. Everything below is where we're headed!
+> **GeoKart is young.** It's playable and growing fast, so expect rough edges. [Tell us what you find.](https://github.com/amruthwo/GeoKart/issues)
 
-## What you'll be able to do
+## What you can do
 
-- **Race on real places.** Famous street circuits, race tracks, and maybe the roads around your own neighborhood.
-- **Drive the cars you see every day.** Twenty cartoon takes on America's most common vehicles, with silly names and their own strengths. Light ones zip, heavy ones shove.
+- **Race on real places.** 55 tracks built from real roads, from the Las Vegas Strip to Bolivia's Death Road, and maybe the ones around your own neighborhood.
+- **Drive the cars you see every day.** Cartoon takes on America's most common vehicles, with silly names and their own strengths. Light ones zip, heavy ones shove.
 - **Cause trouble.** Drift, boost, and use battle items at the worst possible moment (for somebody else).
-- **Win cups.** Ten single-player cups with trophies and lap records to chase.
+- **Win cups.** Ten cups with trophies to chase at four difficulty levels, or build your own from any four tracks.
+- **Slide around in any weather.** Rain, snow (where it really snows) and dirt roads all handle differently.
 - **Play with friends in the same room.** Share Wi-Fi, or let one phone make a hotspot and race with no internet at all.
-- **Make your own tracks.** Pick a place, draw a route, and share it.
+- **Make your own tracks.** Pick a place anywhere on Earth, draw a route, and share it.
 - **Play your way.** Touch, tilt, or a game controller.
 
 First stop: **Las Vegas**, at night, obviously.
@@ -26,7 +27,12 @@ Nothing. No ads, no purchases, no coins to buy. GeoKart is free, always.
 
 ## How do I get it?
 
-When the first playable version is ready, it will be on the [Releases page](https://github.com/amruthwo/GeoKart/releases). The game will be able to tell you when a new version is out.
+You need a phone, tablet or handheld with 64-bit Android 7 or newer.
+
+1. Open the [latest release](https://github.com/amruthwo/GeoKart/releases/latest) on your device and download the `.apk` file.
+2. Open the file. Android will ask whether to allow installs from your browser. Say yes, then tap **Install**.
+
+The game tells you when a new version is out. It checks GitHub once a day and sends nothing about you.
 
 Curious what's coming? The whole roadmap is in [Gameplan.md](Gameplan.md).
 

@@ -17,6 +17,7 @@ func _initialize() -> void:
 	old.set_value("coins", "bank", 700)
 	old.set_value("best_lap", "Somewhere", 12.5)
 	old.save(Shop.path)
+	check(Updates.later("v0.10.0", "0.9.2") and Updates.later("v1.0", "0.99.99") and not Updates.later("v0.1.0", "0.1.0") and not Updates.later("0.1.9", "v0.2"), "newer versions are recognized")
 	Shop.restore()
 	check(Shop.bank == 700, "coins from before the shop are kept")
 	check(Shop.buy(0, "graphic", 1) and Shop.bank == 450, "stripes cost 250")

@@ -13,6 +13,7 @@ rm -rf "$out"
 mkdir -p "$out/classes"
 "$jdk/bin/javac" -source 8 -target 8 -nowarn -classpath "$platform" -d "$out/classes" $(find "$here/src" -name '*.java')
 for kind in debug release; do
+	[ -f "$templates/android_$kind.apk" ] || continue
 	cp "$templates/android_$kind.apk" "$out/$kind.apk"
 	n=$(unzip -l "$out/$kind.apk" | grep -c ' classes[0-9]*\.dex$')
 	mkdir -p "$out/$kind"
