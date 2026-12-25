@@ -1260,11 +1260,11 @@ func _wants_house(at: Vector2, id: int, away: Vector2) -> bool:
 	return _around(_lanes, at, 2) >= 9
 
 
-## Cuts side streets where they would climb a wall, such as the bank beside the race.
+## Cuts side streets and ramps where they would climb a wall, such as the bank beside the race. Bridges stay whole.
 func _drivable(streets: Array) -> Array:
 	var out := []
 	for s: Array in streets:
-		if s[1] != 0:
+		if s[1] == 2:
 			out.append(s)
 			continue
 		var part := [s[0], s[1], s[2], s[3], s[4]]
