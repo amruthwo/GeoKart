@@ -46,7 +46,7 @@ func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := t
 		var along := track.length if i == count else track.dists[i]
 		for s in wide:
 			st.set_uv(Vector2(section[s].x if u_from_lateral else section[s].y, along))
-			st.add_vertex(track.centers[k] + track.rights[k] * section[s].x + Vector3.UP * section[s].y)
+			st.add_vertex(track.centers[k] + track.rights[k] * section[s].x + Vector3.UP * (section[s].y + track.banks[k] * section[s].x))
 	for i in count:
 		for s in wide - 1:
 			var a := i * wide + s
@@ -86,7 +86,7 @@ func _build_walls() -> void:
 	for side: float in [-1.0, 1.0]:
 		var inner := x * side
 		var outer := (x + 0.3) * side
-		var points := [Vector2(inner, -0.1), Vector2(inner, WALL_HEIGHT), Vector2(outer, WALL_HEIGHT), Vector2(outer, -3.0)]
+		var points := [Vector2(inner, -0.1), Vector2(inner, WALL_HEIGHT), Vector2(outer, WALL_HEIGHT), Vector2(outer, -5.0)]
 		var band := [Vector2(inner - 0.02 * side, 0.5), Vector2(inner - 0.02 * side, 0.68)]
 		if side > 0:
 			_sweep(PackedVector2Array(points), wall, false)
@@ -123,7 +123,7 @@ func _build_ground() -> void:
 				var d := (q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z)
 				if d < best:
 					best = d
-					base = q.y
+					base = q.y - track.lift(track.banks[i])
 			var away := maxf(sqrt(best) - shoulder - CELL, 0.0)
 			p.y = lerpf(base - 1.2, hills.get_noise_2d(p.x, p.z) * 16.0 + away * 0.06, smoothstep(0.0, 60.0, away))
 			st.add_vertex(p)
@@ -186,8 +186,15 @@ func _flat_material(color: Color, glow := 0.0) -> StandardMaterial3D:
 	return m
 
 
-func _on_road(dist: float) -> Transform3D:
+## Beside the road at its real height, ignoring banking, for things standing on the ground.
+func _on_ground(dist: float) -> Transform3D:
 	var right := track.right_at(dist)
+	var ahead := Vector3(right.z, 0, -right.x)
+	return Transform3D(Basis(right, Vector3.UP, -ahead), track.point_at(dist) - Vector3.UP * track.lift(track.bank_at(dist)))
+
+
+func _on_road(dist: float) -> Transform3D:
+	var right := (track.right_at(dist) + Vector3.UP * track.bank_at(dist)).normalized()
 	var ahead := (track.point_at(dist + 1.5) - track.point_at(dist - 1.5)).normalized()
 	return Transform3D(Basis(right, right.cross(ahead).normalized(), -ahead), track.point_at(dist))
 
@@ -209,8 +216,8 @@ func _build_arch() -> void:
 	add_child(arch)
 	var x := track.half_width + track.verge + 0.6
 	for part: Array in [
-		[Vector3(0.7, 8, 0.7), Vector3(-x, 4, 0)], [Vector3(0.7, 8, 0.7), Vector3(x, 4, 0)],
-		[Vector3(x * 2 + 0.7, 1.9, 0.5), Vector3(0, 7.6, 0)],
+		[Vector3(0.7, 10, 0.7), Vector3(-x, 5, 0)], [Vector3(0.7, 10, 0.7), Vector3(x, 5, 0)],
+		[Vector3(x * 2 + 0.7, 2.6, 0.5), Vector3(0, 9.0, 0)],
 	]:
 		var mesh := BoxMesh.new()
 		mesh.size = part[0]
@@ -219,14 +226,13 @@ func _build_arch() -> void:
 		node.mesh = mesh
 		node.position = part[1]
 		arch.add_child(node)
-	var label := Label3D.new()
-	label.text = "GEOKART"
-	label.font_size = 220
-	label.pixel_size = 0.01
-	label.outline_size = 30
-	label.modulate = Color(1.0, 0.83, 0.25)
-	label.position = Vector3(0, 7.6, 0.3)
-	arch.add_child(label)
+	var logo := Sprite3D.new()
+	logo.texture = load("res://logo.png")
+	logo.pixel_size = 17.0 / logo.texture.get_width()
+	logo.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	logo.double_sided = false
+	logo.position = Vector3(0, 9.0, 0.35)
+	arch.add_child(logo)
 
 
 ## Which way arrows point along a panel's own X axis. Panels face the road, so on the right-hand
@@ -246,7 +252,7 @@ func _build_arrows() -> void:
 			# Turning left (positive) means the outside wall is on the right.
 			var outside := signf(turn)
 			var road := _on_road(dist)
-			var inward := -road.basis.x * outside
+			var inward := -track.right_at(dist) * outside
 			var basis := Basis(Vector3.UP.cross(inward), Vector3.UP, inward)
 			spots[outside].append(Transform3D(basis, road.origin + road.basis.x * outside * (track.half_width + track.verge + 0.1) + Vector3.UP * 2.0))
 		dist += step

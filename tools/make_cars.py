@@ -1,4 +1,4 @@
-"""Builds the heavy-class parody pickup.  blender -b -P tools/make_pickup.py -- game/cars/pickup.glb
+"""Builds a car body: pickup, suv or sedan.  blender -b -P tools/make_cars.py -- game/cars/pickup.glb
 
 Blender axes: +Y is the nose, +Z is up. The glTF exporter turns +Y into Godot's -Z (forward).
 """
@@ -82,29 +82,71 @@ def wheel_cylinder(name, mat, radius, width, at, bevel):
     return finish(obj, mat, bevel)
 
 
+KIND = sys.argv[-1].split("/")[-1].split(".")[0]
+SPEC = {
+    # Side profiles run from tail (-Y) to nose (+Y).
+    "pickup": dict(
+        lower=[(-1.75, 0.42), (1.7, 0.42), (1.78, 0.62), (1.74, 1.02), (1.62, 1.12), (0.62, 1.18), (-1.75, 1.0)],
+        cab=[(-0.55, 1.0), (0.85, 1.0), (0.36, 1.7), (-0.44, 1.72)],
+        front=[(0.80, 1.12), (0.86, 1.14), (0.44, 1.66), (0.38, 1.64)],
+        rear=[(-0.58, 1.2), (-0.52, 1.2), (-0.45, 1.6), (-0.51, 1.6)],
+        side=[(-0.40, 1.2), (0.60, 1.2), (0.32, 1.60), (-0.36, 1.62)],
+        lamp=0.84, tail=0.92, grille=(0.83, 0.36), mirror=1.24),
+    "suv": dict(
+        lower=[(-1.72, 0.42), (1.64, 0.42), (1.75, 0.6), (1.71, 0.96), (1.55, 1.08), (0.78, 1.17), (-1.75, 1.14)],
+        cab=[(-1.68, 1.05), (0.88, 1.05), (0.30, 1.68), (-0.2, 1.74), (-1.36, 1.68)],
+        front=[(0.83, 1.17), (0.90, 1.18), (0.38, 1.65), (0.31, 1.64)],
+        rear=[(-1.73, 1.2), (-1.66, 1.2), (-1.42, 1.6), (-1.49, 1.6)],
+        side=[(-1.46, 1.2), (0.62, 1.2), (0.26, 1.58), (-1.3, 1.6)],
+        lamp=0.86, tail=1.0, grille=(0.78, 0.26), mirror=1.24),
+    "sedan": dict(
+        lower=[(-1.76, 0.34), (1.7, 0.34), (1.8, 0.5), (1.73, 0.78), (1.5, 0.89), (0.72, 0.99), (-1.2, 1.02), (-1.79, 0.95)],
+        cab=[(-1.2, 0.93), (0.78, 0.93), (0.14, 1.40), (-0.62, 1.43)],
+        front=[(0.74, 1.0), (0.81, 1.01), (0.23, 1.375), (0.16, 1.37)],
+        rear=[(-1.21, 1.03), (-1.13, 1.03), (-0.64, 1.40), (-0.72, 1.40)],
+        side=[(-0.94, 1.03), (0.56, 1.03), (0.11, 1.34), (-0.58, 1.36)],
+        lamp=0.70, tail=0.80, grille=(0.62, 0.18), mirror=1.08),
+}[KIND]
+gz, gh = SPEC["grille"]
 body = [
-    # Lower body with an open bed and a tall, blunt nose.
-    prism("Lower", PAINT, [(-1.75, 0.42), (1.7, 0.42), (1.78, 0.62), (1.74, 1.02), (1.62, 1.12), (0.62, 1.18), (-1.75, 1.0)], 0.88, 0.05, 0.08),
-    prism("Cab", PAINT, [(-0.55, 1.0), (0.85, 1.0), (0.36, 1.7), (-0.44, 1.72)], 0.80, 0.14, 0.07),
-    prism("Windshield", GLASS, [(0.80, 1.12), (0.86, 1.14), (0.44, 1.66), (0.38, 1.64)], 0.68, 0.10, 0.0),
-    prism("RearGlass", GLASS, [(-0.58, 1.2), (-0.52, 1.2), (-0.45, 1.6), (-0.51, 1.6)], 0.62, 0.08, 0.0),
-    prism("SideGlass", GLASS, [(-0.40, 1.2), (0.60, 1.2), (0.32, 1.60), (-0.36, 1.62)], 0.785, 0.075, 0.0),
-    box("BedLeft", PAINT, (0.12, 1.2, 0.26), (-0.77, -1.15, 1.09)),
-    box("BedRight", PAINT, (0.12, 1.2, 0.26), (0.77, -1.15, 1.09)),
-    box("Tailgate", PAINT, (1.62, 0.12, 0.28), (0, -1.70, 1.09)),
-    box("BedFloor", TRIM, (1.44, 1.1, 0.04), (0, -1.12, 1.02), 0.0),
-    box("Grille", CHROME, (1.24, 0.10, 0.36), (0, 1.77, 0.83), 0.04),
-    box("GrilleSlot1", TRIM, (1.06, 0.06, 0.09), (0, 1.81, 0.92), 0.0),
-    box("GrilleSlot2", TRIM, (1.06, 0.06, 0.09), (0, 1.81, 0.76), 0.0),
-    box("BumperFront", CHROME, (1.74, 0.24, 0.20), (0, 1.80, 0.48), 0.06),
-    box("BumperRear", CHROME, (1.70, 0.20, 0.18), (0, -1.82, 0.50), 0.05),
-    box("Plate", LAMP, (0.42, 0.03, 0.16), (0, -1.77, 0.78), 0.0),
+    prism("Lower", PAINT, SPEC["lower"], 0.88, 0.05, 0.08),
+    prism("Cab", PAINT, SPEC["cab"], 0.80, 0.14, 0.07),
+    prism("Windshield", GLASS, SPEC["front"], 0.68, 0.10, 0.0),
+    prism("RearGlass", GLASS, SPEC["rear"], 0.62, 0.08, 0.0),
+    prism("SideGlass", GLASS, SPEC["side"], 0.785, 0.075, 0.0),
+    box("Grille", CHROME, (1.24, 0.10, gh), (0, 1.77, gz), 0.03),
+    box("GrilleSlot1", TRIM, (1.06, 0.06, gh * 0.25), (0, 1.81, gz + gh * 0.24), 0.0),
+    box("GrilleSlot2", TRIM, (1.06, 0.06, gh * 0.25), (0, 1.81, gz - gh * 0.2), 0.0),
+    box("BumperFront", CHROME if KIND == "pickup" else TRIM, (1.74, 0.24, 0.20), (0, 1.80, 0.46), 0.06),
+    box("BumperRear", CHROME if KIND == "pickup" else TRIM, (1.70, 0.20, 0.18), (0, -1.82, 0.48), 0.05),
+    box("Plate", LAMP, (0.42, 0.03, 0.16), (0, -1.80, 0.70), 0.0),
 ]
+if KIND == "pickup":
+    body += [
+        box("BedLeft", PAINT, (0.12, 1.2, 0.26), (-0.77, -1.15, 1.09)),
+        box("BedRight", PAINT, (0.12, 1.2, 0.26), (0.77, -1.15, 1.09)),
+        box("Tailgate", PAINT, (1.62, 0.12, 0.28), (0, -1.70, 1.09)),
+        box("BedFloor", TRIM, (1.44, 1.1, 0.04), (0, -1.12, 1.02), 0.0),
+    ]
+elif KIND == "suv":
+    body += [
+        box("RailL", CHROME, (0.06, 1.5, 0.07), (-0.56, -0.55, 1.78), 0.02),
+        box("RailR", CHROME, (0.06, 1.5, 0.07), (0.56, -0.55, 1.78), 0.02),
+        box("Skid", TRIM, (1.80, 3.1, 0.14), (0, 0.0, 0.42), 0.03),
+        box("RoofSpoiler", PAINT, (1.2, 0.26, 0.06), (0, -1.48, 1.69), 0.02),
+    ]
+else:
+    body += [
+        box("Wing", PAINT, (1.62, 0.34, 0.06), (0, -1.62, 1.26), 0.02),
+        box("PostL", TRIM, (0.07, 0.16, 0.26), (-0.58, -1.60, 1.12), 0.0),
+        box("PostR", TRIM, (0.07, 0.16, 0.26), (0.58, -1.60, 1.12), 0.0),
+        box("Stripe", TRIM, (0.34, 0.98, 0.03), (0, 1.12, 0.955), 0.0),
+    ]
 for s in (-1, 1):
     body += [
-        box("Head", LAMP, (0.20, 0.10, 0.30), (s * 0.73, 1.76, 0.84), 0.03),
-        box("Tail", TAIL, (0.13, 0.08, 0.34), (s * 0.78, -1.76, 0.92), 0.02),
-        box("Mirror", TRIM, (0.16, 0.12, 0.18), (s * 0.89, 0.62, 1.24), 0.03),
+        box("Head", LAMP, (0.24, 0.10, 0.30 if KIND == "pickup" else 0.17), (s * 0.71, 1.74, SPEC["lamp"]), 0.03),
+        box("Tail", TAIL, (0.13 if KIND == "pickup" else 0.34, 0.08, 0.34 if KIND == "pickup" else 0.16), (s * (0.78 if KIND == "pickup" else 0.66), -1.77, SPEC["tail"]), 0.02),
+        box("Mirror", TRIM, (0.16, 0.12, 0.18), (s * 0.89, 0.62, SPEC["mirror"]), 0.03),
         wheel_cylinder("ArchF", TRIM, 0.47, 0.12, (s * 0.84, 1.10, 0.46), 0.03),
         wheel_cylinder("ArchR", TRIM, 0.47, 0.12, (s * 0.84, -1.08, 0.46), 0.03),
     ]

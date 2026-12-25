@@ -1,4 +1,4 @@
-# GeoKart
+<h1 align="center"><img src="game/logo.png" alt="GeoKart" width="620"></h1>
 
 **Real streets. Ridiculous racing.**
 

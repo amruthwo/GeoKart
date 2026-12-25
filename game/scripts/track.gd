@@ -5,6 +5,8 @@ extends RefCounted
 
 const SPACING := 3.0
 const SEARCH := 10
+const MAX_BANK := 0.1        ## steepest sideways tilt, about 6 degrees
+const BANK_PER_BEND := 4.0   ## tilt for each 1/meter of curvature
 
 var name := ""
 var length := 0.0
@@ -13,6 +15,7 @@ var verge := 5.0
 var centers := PackedVector3Array()
 var rights := PackedVector3Array()
 var dists := PackedFloat32Array()
+var banks := PackedFloat32Array()  ## sideways tilt: positive when the right side is higher
 var pads := PackedFloat32Array()
 var city := {}  ## buildings, ground and landmarks for tracks made from real places
 
@@ -23,6 +26,8 @@ class Hit:
 	var lateral := 0.0
 	var height := 0.0
 	var slope := 0.0
+	var bank := 0.0
+	var tilt := 0.0   ## how much of the height comes from banking
 	var forward := Vector3.FORWARD
 	var right := Vector3.RIGHT
 
@@ -59,6 +64,34 @@ func _build(points: PackedVector3Array) -> void:
 		rights.append(Vector3(-along.z, 0, along.x).normalized())
 		dists.append(length)
 		length += _flat(centers[(i + 1) % count] - centers[i]).length()
+	_build_banks()
+
+
+## Tilts corners toward their inside. Real streets are flat, but this reads better at kart speed.
+## The inside edge stays at the real height and everything else rises, so the ground never pokes through.
+func _build_banks() -> void:
+	var n := size()
+	var bends := PackedFloat32Array()
+	for i in n:
+		var turn := rights[posmod(i - 2, n)].signed_angle_to(rights[(i + 2) % n], Vector3.UP)
+		bends.append(clampf(turn / (4.0 * SPACING) * BANK_PER_BEND, -MAX_BANK, MAX_BANK))
+	# Three passes of averaging ease the tilt in and out over about 70 m.
+	for step in 3:
+		var smooth := PackedFloat32Array()
+		for i in n:
+			var sum := 0.0
+			for k in range(-4, 5):
+				sum += bends[posmod(i + k, n)]
+			smooth.append(sum / 9.0)
+		bends = smooth
+	banks = bends
+	for i in n:
+		centers[i].y += lift(banks[i])
+
+
+## How far banking raises the middle of the road above the real ground.
+func lift(bank: float) -> float:
+	return absf(bank) * (half_width + verge)
 
 
 func size() -> int:
@@ -92,9 +125,12 @@ func locate(pos: Vector3, hint := -1) -> Hit:
 	hit.dist = fposmod(dists[best_i] + run * best_t, length)
 	hit.height = lerpf(centers[best_i].y, centers[j].y, best_t)
 	hit.slope = seg.y / run
+	hit.bank = lerpf(banks[best_i], banks[j], best_t)
 	hit.right = rights[best_i].lerp(rights[j], best_t).normalized()
 	hit.forward = Vector3(hit.right.z, 0, -hit.right.x)
 	hit.lateral = _flat(pos - centers[best_i].lerp(centers[j], best_t)).dot(hit.right)
+	hit.tilt = hit.bank * hit.lateral + lift(hit.bank)
+	hit.height += hit.bank * hit.lateral
 	return hit
 
 
@@ -103,6 +139,17 @@ func point_at(dist: float) -> Vector3:
 	var j := (i + 1) % size()
 	var run := _flat(centers[j] - centers[i]).length()
 	return centers[i].lerp(centers[j], (fposmod(dist, length) - dists[i]) / run)
+
+
+func bank_at(dist: float) -> float:
+	var i := _index_at(dist)
+	var j := (i + 1) % size()
+	return lerpf(banks[i], banks[j], clampf((fposmod(dist, length) - dists[i]) / SPACING, 0.0, 1.0))
+
+
+## A point on the road surface, including the banking.
+func surface_at(dist: float, lateral: float) -> Vector3:
+	return point_at(dist) + right_at(dist) * lateral + Vector3.UP * bank_at(dist) * lateral
 
 
 func right_at(dist: float) -> Vector3:

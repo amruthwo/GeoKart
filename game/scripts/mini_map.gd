@@ -5,9 +5,9 @@ extends Control
 
 signal tapped
 
-const RADIUS := 104.0
-const AHEAD := 330.0         ## meters of highlighted road
-const CLOSE_SCALE := 0.5     ## pixels per meter
+const RADIUS := 112.0
+const AHEAD := 520.0         ## meters of highlighted road
+const CLOSE_SCALE := 0.33    ## pixels per meter
 const STRIDE := 2
 const EASY := Color(0.55, 0.95, 1.0)
 const MEDIUM := Color(1.0, 0.82, 0.2)
@@ -18,6 +18,8 @@ var _points := PackedVector2Array()
 var _colors := PackedColorArray()
 var _track: Track
 var _kart: KartSim
+var rivals: Array[KartSim] = []
+var rival_colors: Array[Color] = []
 var _fit := 1.0
 var _middle := Vector2.ZERO
 
@@ -61,8 +63,9 @@ func _draw() -> void:
 	if _kart == null:
 		return
 	var center := Vector2.ONE * RADIUS
-	draw_circle(center, RADIUS, Color(0.05, 0.03, 0.15, 0.62))
-	draw_arc(center, RADIUS, 0, TAU, 56, Color(1, 1, 1, 0.55), 3, true)
+	draw_circle(center + Vector2(0, 5), RADIUS + 5, Color(0.05, 0.03, 0.15, 0.8))
+	draw_circle(center, RADIUS, Color(0.12, 0.08, 0.27, 0.9))
+	draw_arc(center, RADIUS, 0, TAU, 56, Color.WHITE, 5, true)
 	var here := Vector2(_kart.pos.x, _kart.pos.z)
 	# Heading up: forward is (-sin, -cos) in the world and (0, -1) on the map.
 	var view := Transform2D(0.0, Vector2.ONE * _fit, 0.0, center - _middle * _fit)
@@ -75,7 +78,7 @@ func _draw() -> void:
 		var q := view * p
 		on_map.append(q)
 		visible_points.append(1 if q.distance_squared_to(center) < (RADIUS - 7.0) * (RADIUS - 7.0) else 0)
-	var wide := 7.0 if not whole else 4.0
+	var wide := 6.0 if not whole else 4.0
 	for i in n:
 		var j := (i + 1) % n
 		if visible_points[i] and visible_points[j]:
@@ -90,6 +93,11 @@ func _draw() -> void:
 	if visible_points[0]:
 		draw_circle(on_map[0], 5.0, Color.WHITE)
 		draw_circle(on_map[0], 2.5, Color(0.05, 0.03, 0.15))
+	for i in rivals.size():
+		var dot := view * Vector2(rivals[i].pos.x, rivals[i].pos.z)
+		if rivals[i] != _kart and dot.distance_to(center) < RADIUS - 6.0:
+			draw_circle(dot, 7.0, Color(0.05, 0.03, 0.15))
+			draw_circle(dot, 5.0, rival_colors[i])
 	var turn := 0.0 if not whole else -_kart.travel
 	draw_set_transform(view * here, turn)
 	draw_colored_polygon(PackedVector2Array([Vector2(0, -13), Vector2(10, 10), Vector2(0, 5), Vector2(-10, 10)]), Color(0.05, 0.03, 0.15))

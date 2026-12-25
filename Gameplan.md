@@ -72,34 +72,34 @@ Players can also pick a style kit and add their own landmarks or colors in the t
 - Upgrades still need a design. They should widen choices, not decide races, and local multiplayer should have an option to turn them off.
 - Hitting a hazard, or being hit by another racer, takes 3 coins off the meter and causes a spin-out, followed by a short grace period.
 
-## Power-ups (draft)
+## Power-ups
 
-One item is held at a time, from item boxes. Racers further back get stronger items.
+One item is held at a time, from item boxes. Racers further back get stronger items. Every item is both a shield and a weapon, with one rule: **raise it to guard, let go to attack.**
 
-| Item | Type | What it does |
+- **Gamepad:** hold the item button to guard, release to fire. Hold the stick down to fire behind.
+- **Touch:** a quick tap raises the item and keeps it up, so the thumb can go back to drifting. A second tap fires it. Holding works too, and pulling down before letting go fires behind.
+
+| Item | Raised | Fired |
 |---|---|---|
-| Traffic Cone | Attack | Drop behind, or lob forward |
-| Road Rage | Attack | Honk a shockwave that shoves nearby racers |
-| Tow Hook | Attack | Latch onto the racer ahead, slingshot past and steal 2 coins |
-| Runaway Tire | Attack | Bounces off walls until it hits someone |
-| Pothole | Trap | Opens a hole that stays for the lap |
-| Oil Change | Trap | A slick that sends racers into a forced drift |
-| Speed Trap | Trap | Radar that tickets the next fast racer 3 coins |
-| Airbag | Defense | Absorbs one hit |
-| Full Coverage | Defense | Insurance: the next hit pays you coins instead |
-| Mud Flaps | Defense | Bounces back anything from behind for a few seconds |
-| Premium Fuel | Boost | One big boost, or three small ones |
-| Car Wash | Boost | Clears effects and briefly makes you too slippery to hit |
-| Detour | Rare | Swaps everyone's left and right arrows and road signs for a few seconds |
-| Rush Hour | Rare | Sends a wave of traffic at the leaders |
+| Traffic Cone | Blocks one hit from behind | Thrown ahead, or dropped behind. Spins karts out |
+| Oil Change | Blocks one hit from behind and spills a slick | Splashes ahead or behind. Karts lose grip |
+| Premium Fuel | Blocks one hit from behind with a small boost | One big boost, or three small ones for the back half |
+| Tow Hook | Blocks one hit from the front and gains 2 coins | Reels in the racer ahead, steals 2 coins and slingshots past |
+| Bubble Wrap | Blocks one hit from any side and bounces karts away, for 8 seconds | Bursts, shoving neighbors, with a small boost |
+| Road Rage | Blocks one hit from any side and honks back, for 5 seconds | A shockwave that shoves neighbors and clears traps |
 
-Weight matters: heavy vehicles spin out for less time, light ones recover speed faster. First to build: Traffic Cone, Oil Change, Airbag, Premium Fuel, Road Rage and Tow Hook.
+**Ideas for later:** Runaway Tire (bounces off walls), Pothole (stays for the lap), Speed Trap (tickets fast racers 3 coins), Car Wash (clears effects), Rush Hour (traffic for the leaders) and Detour (scrambles the road signs). Each needs a guard as well as an attack.
+
+## CPU racers
+
+Seven rivals drive with the same controls and rules as players. Difficulty changes their speed, how fast they react, how often they guard and how gently they keep the pack together. In a race, heavier vehicles are harder to shove and lighter ones accelerate faster.
 
 ## Handling
 
 - **Drift:** steering out of a drift holds a nearly straight slide, and steering in hooks around tight corners. Boost builds through three levels, faster in tighter drifts. A comic "SKRRRT" grows from the sliding wheel, gaining letters and color with the charge.
 - **Stunts:** press drift in the air, or on a boost strip, for a random flip, roll or spin and a short boost on landing.
 - **Limits:** drifts need about 38 mph to start, and going off the road slows karts below that.
+- **Banked corners:** tilted up to about 6 degrees toward the inside, even where the real street is flat. It looks better at kart speed and helps steering slightly.
 - **Steering curve:** precise near the center, stronger toward full lock.
 - **Mini-map:** shows the road ahead with corners colored by tightness. Tap it for the whole lap.
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.

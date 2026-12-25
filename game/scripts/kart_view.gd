@@ -2,12 +2,19 @@ class_name KartView
 extends Node3D
 ## Shows a KartSim: lean, stunts, wheels, lights, skid lettering, flames and sound.
 
-const ENGINE_RPMS: Array[int] = [800, 2200, 4600]
+const ENGINE_RPMS := {"v8": [800, 2200, 4600], "four": [800, 2200, 4600], "electric": [2200]}
 const GEAR_TOPS: Array[float] = [0.2, 0.38, 0.58, 0.8, 1.05]  ## fraction of top speed
 const EYE := Vector3(-0.36, 1.47, 0.1) * KartSim.SIZE
 const NOSE := Vector3(0, 0.75, -2.15) * KartSim.SIZE
 const PIVOT := Vector3(0, 0.8, 0) * KartSim.SIZE
 
+var car := 0
+var player := true   ## the player's kart gets the detailed sound, lights and lettering
+var _rpms: Array = []
+var _rival_engine: AudioStreamPlayer3D
+var _guard: Node3D
+var _guard_kind := 0
+var _guard_clock := 0.0
 var _model: Node3D
 var _front: Array[Node3D] = []
 var _wheels: Array[Node3D] = []
@@ -15,6 +22,7 @@ var _spin := 0.0
 var _lean := 0.0
 var _slide := 0.0
 var _pitch := 0.0
+var _bank := 0.0
 var _skid_word := SkidWord.new()
 var _flames: Array[MeshInstance3D] = []
 var _body: Node3D
@@ -41,8 +49,13 @@ var _hits := 0
 var _first_person := false
 
 
+func _init(which := 0, is_player := true) -> void:
+	car = which
+	player = is_player
+
+
 func _ready() -> void:
-	_model = (load("res://cars/pickup.glb") as PackedScene).instantiate()
+	_model = (load("res://cars/%s.glb" % Garage.CARS[car]["body"]) as PackedScene).instantiate()
 	add_child(_model)
 	_body = _model.find_child("Body", true, false)
 	_cockpit = _model.find_child("Cockpit", true, false)
@@ -57,8 +70,21 @@ func _ready() -> void:
 			_front.append(node)
 	for x: float in [-0.8, 0.8]:
 		_flames.append(_flame(Vector3(x * 0.6, 0.45, 1.95)))
+	_setup_lights_and_paint()
+	var engine := Garage.engine(car)
+	if not player:
+		for wheel in _wheels:
+			for part: GeometryInstance3D in wheel.find_children("*", "GeometryInstance3D", true, false) + ([wheel] if wheel is GeometryInstance3D else []):
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_rival_engine = AudioStreamPlayer3D.new()
+		_rival_engine.stream = _loop("%s_2200" % engine)
+		_rival_engine.unit_size = 5.0
+		_rival_engine.max_distance = 70.0
+		_rival_engine.volume_db = -8.0
+		add_child(_rival_engine)
+		_rival_engine.play(randf())
+		return
 	add_child(_skid_word)
-	_setup_brake_lights()
 	_headlight = SpotLight3D.new()
 	_headlight.position = Vector3(0, 0.9, -1.9)
 	_headlight.rotation.x = -0.12
@@ -68,22 +94,29 @@ func _ready() -> void:
 	_headlight.light_color = Color(1.0, 0.93, 0.78)
 	_headlight.visible = false
 	_model.add_child(_headlight)
-	for rpm in ENGINE_RPMS:
-		_engine.append(_player("v8_%d" % rpm, true))
+	_rpms = ENGINE_RPMS[engine]
+	for rpm: int in _rpms:
+		_engine.append(_player("%s_%d" % [engine, rpm], true))
 	_skid = _player("skid", true)
 	_whoosh = _player("boost", false)
 	_coin_sound = _player("coin", false)
 	_hit_sound = _player("hit", false)
 
 
-func _setup_brake_lights() -> void:
+func _setup_lights_and_paint() -> void:
 	var mesh := (_body as MeshInstance3D).mesh
 	for i in mesh.get_surface_count():
 		var m := mesh.surface_get_material(i)
+		if m.resource_name == "Paint":
+			var coat: StandardMaterial3D = m.duplicate()
+			coat.albedo_color = Garage.CARS[car]["color"]
+			(_body as MeshInstance3D).set_surface_override_material(i, coat)
 		if m.resource_name == "TailLamp":
 			_tail = m.duplicate()
 			_tail.albedo_color = Color(0.45, 0.01, 0.01)
 			(_body as MeshInstance3D).set_surface_override_material(i, _tail)
+	if not player:
+		return
 	var fade := GradientTexture2D.new()
 	fade.fill = GradientTexture2D.FILL_RADIAL
 	fade.fill_from = Vector2(0.5, 0.5)
@@ -110,21 +143,25 @@ func _setup_brake_lights() -> void:
 
 
 func _player(sound: String, looping: bool) -> AudioStreamPlayer:
+	var speaker := AudioStreamPlayer.new()
+	speaker.stream = _loop(sound) if looping else load("res://sounds/%s.wav" % sound)
+	speaker.volume_db = -80 if looping else -8
+	add_child(speaker)
+	if looping:
+		speaker.play()
+	return speaker
+
+
+static func _loop(sound: String) -> AudioStreamWAV:
 	var stream: AudioStreamWAV = load("res://sounds/%s.wav" % sound)
-	if looping:
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		stream.loop_end = int(stream.get_length() * stream.mix_rate)
-	var player := AudioStreamPlayer.new()
-	player.stream = stream
-	player.volume_db = -80 if looping else -8
-	add_child(player)
-	if looping:
-		player.play()
-	return player
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = int(stream.get_length() * stream.mix_rate)
+	return stream
 
 
 func set_night(night: bool) -> void:
-	_headlight.visible = night
+	if _headlight:
+		_headlight.visible = night
 
 
 ## The cockpit swaps the body for an interior, and first-person views skip stunt spins.
@@ -177,9 +214,15 @@ static func _stunt_angle(t: float) -> float:
 func show_kart(kart: KartSim, dt: float) -> void:
 	position = kart.pos
 	var along := Vector3(-sin(kart.yaw), 0, -cos(kart.yaw))
-	var climb := atan(kart.hit.slope) * along.dot(kart.hit.forward) if kart.grounded else 0.1
+	var climb := 0.1
+	var tilt := 0.0
+	if kart.grounded:
+		# On a banked road, both numbers depend on which way the kart points.
+		climb = atan(kart.hit.slope * along.dot(kart.hit.forward) + kart.hit.bank * along.dot(kart.hit.right))
+		tilt = atan(kart.hit.bank * along.dot(kart.hit.forward))
 	_pitch = lerpf(_pitch, climb, 1.0 - exp(-12.0 * dt))
-	rotation = Vector3(_pitch, kart.yaw, 0)
+	_bank = lerpf(_bank, tilt, 1.0 - exp(-12.0 * dt))
+	rotation = Vector3(_pitch, kart.yaw, _bank)
 
 	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
 	_lean = lerpf(_lean, kart.steer * pace * (0.13 if kart.drift_dir else 0.07), 1.0 - exp(-9.0 * dt))
@@ -205,6 +248,8 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	if kart.hit_time > 0.0 and not _first_person:
 		var out := 1.0 - kart.hit_time / KartSim.HIT_TIME
 		pose *= Basis(Vector3.UP, TAU * 2.0 * (1.0 - pow(1.0 - out, 2.0)))
+	elif kart.slick_time > 0.0 and not _first_person:
+		pose *= Basis(Vector3.UP, 0.7 * sin(kart.slick_time * 9.0) * kart.slick_time)
 	_model.visible = kart.hit_time > 0.0 or kart.shield_time <= 0.0 or fmod(kart.shield_time, 0.2) > 0.07
 	_model.transform = Transform3D(pose, PIVOT - pose * PIVOT) * Transform3D(Basis.from_scale(Vector3(2.0 - stretch, stretch, 2.0 - stretch) * KartSim.SIZE), Vector3.ZERO)
 	_steering_wheel.basis = _steering_rest * Basis(Vector3.UP, -kart.steer * 1.8)
@@ -212,7 +257,9 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	for wheel in _wheels:
 		wheel.rotation = Vector3(_spin, -kart.steer * 0.45 if wheel in _front else 0.0, 0)
 
-	_skid_word.show_drift(kart, dt)
+	_show_guard(kart, dt)
+	if player:
+		_skid_word.show_drift(kart, dt)
 	for i in _flames.size():
 		var flame := _flames[i]
 		flame.visible = kart.boost_time > 0.0 and not _first_person
@@ -224,8 +271,44 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	_update_sound(kart, dt)
 
 
+## Shows a raised item on the side it protects.
+func _show_guard(kart: KartSim, dt: float) -> void:
+	if kart.guard != _guard_kind:
+		_guard_kind = kart.guard
+		_guard_clock = 0.0
+		if _guard:
+			_guard.queue_free()
+			_guard = null
+		if _guard_kind != 0:
+			_guard = ItemArt.model(_guard_kind)
+			_model.add_child(_guard)
+	if _guard == null:
+		return
+	_guard_clock += dt
+	var bob := sin(_guard_clock * 7.0) * 0.08
+	var grow := minf(_guard_clock * 6.0, 1.0)
+	_guard.visible = not _first_person or _guard_kind == Race.Item.HOOK
+	match _guard_kind:
+		Race.Item.BUBBLE:
+			_guard.position = Vector3(0, 0.85, 0)
+			_guard.scale = Vector3(1.75, 1.45, 2.6) * grow * (1.0 + bob * 0.5)
+		Race.Item.HONK:
+			_guard.position = Vector3(0, 1.75 + bob, 0)
+			_guard.scale = Vector3.ONE * 1.2 * grow * (1.0 + maxf(sin(_guard_clock * 22.0), 0.0) * 0.12)
+		Race.Item.HOOK:
+			_guard.position = Vector3(0, 1.75 + bob, -0.9)
+			_guard.scale = Vector3.ONE * 1.3 * grow
+		_:
+			_guard.position = Vector3(0, 0.25 + bob, 2.75)
+			_guard.rotation.y = _guard_clock * 2.0
+			_guard.scale = Vector3.ONE * 1.2 * grow
+
+
 func _update_sound(kart: KartSim, dt: float) -> void:
 	var pace := absf(kart.speed) / kart.top_speed
+	if not player:
+		_rival_engine.pitch_scale = 0.55 + 1.15 * pace + 0.04 * (car % 4)
+		return
 	while _gear < GEAR_TOPS.size() - 1 and pace > GEAR_TOPS[_gear]:
 		_gear += 1
 	while _gear > 0 and pace < GEAR_TOPS[_gear - 1] * 0.86:
@@ -235,16 +318,16 @@ func _update_sound(kart: KartSim, dt: float) -> void:
 		target += 500.0
 	_rpm = lerpf(_rpm, target, 1.0 - exp(-11.0 * dt))
 	var load_db := -9.0 if kart.braking else -3.0
-	for i in ENGINE_RPMS.size():
+	for i in _rpms.size():
 		# Blend neighboring recordings by how close they are to the current engine speed.
 		var here := log(_rpm)
-		var center := log(ENGINE_RPMS[i])
+		var center := log(_rpms[i])
 		var weight := 1.0
 		if here < center and i > 0:
-			weight = clampf(inverse_lerp(log(ENGINE_RPMS[i - 1]), center, here), 0, 1)
-		elif here > center and i < ENGINE_RPMS.size() - 1:
-			weight = clampf(inverse_lerp(log(ENGINE_RPMS[i + 1]), center, here), 0, 1)
-		_engine[i].pitch_scale = clampf(_rpm / ENGINE_RPMS[i], 0.25, 3.0)
+			weight = clampf(inverse_lerp(log(_rpms[i - 1]), center, here), 0, 1)
+		elif here > center and i < _rpms.size() - 1:
+			weight = clampf(inverse_lerp(log(_rpms[i + 1]), center, here), 0, 1)
+		_engine[i].pitch_scale = clampf(_rpm / _rpms[i], 0.25, 3.0)
 		_engine[i].volume_db = linear_to_db(maxf(sqrt(weight), 0.0001)) + load_db - 6.0
 	var sliding := kart.drift_dir != 0 and kart.grounded
 	_skid.volume_db = move_toward(_skid.volume_db, -15.0 if sliding else -80.0, (500.0 if sliding else 160.0) * dt)

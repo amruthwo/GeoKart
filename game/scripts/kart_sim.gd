@@ -53,6 +53,28 @@ var collected := 0     ## every coin picked up this run, kept for upgrades whate
 var hit_time := 0.0    ## counts down while spinning out
 var shield_time := 0.0 ## can't be hit again until this runs out
 var hits := 0
+
+# Set by Race.
+var id := 0
+var weight := 1.0
+var pace := 1.0        ## CPU difficulty and catch-up
+var item := 0          ## Race.Item
+var item_count := 0
+var item_wait := 0.0   ## item box still shuffling
+var guard := 0         ## the item, while it's raised as a guard
+var guard_time := 0.0  ## how long it has been up
+var guard_breaks := 0  ## attacks blocked so far
+var guard_broke := 0   ## the item that blocked the last one
+var slick_time := 0.0
+var shove := Vector3.ZERO
+var hook_target := -1
+var hook_time := 0.0
+var pass_time := 0.0   ## slips past other karts after a tow hook
+var rank := 1
+var finish_time := 0.0
+var item_held := false
+var item_age := 0.0      ## how long the item button has been down
+var item_ready := false  ## the guard was already up when the button went down
 var stunts := 0
 var hit: Track.Hit
 
@@ -62,6 +84,8 @@ var last_lap := 0.0
 var progress := 0.0
 var _drift_held := false
 var _ground := 0.0
+var _tilt := 0.0
+var _air := 0.0
 var _hopping := false
 var _stunt_pending := false
 var _pad_window := 0.0
@@ -69,11 +93,12 @@ var _press_window := 0.0
 
 
 func place(track: Track, dist: float, lateral := 0.0) -> void:
-	pos = track.point_at(dist) + track.right_at(dist) * lateral
+	pos = track.surface_at(dist, lateral)
 	hit = track.locate(pos)
 	yaw = atan2(-hit.forward.x, -hit.forward.z)
 	travel = yaw
 	_ground = hit.height
+	_tilt = hit.tilt
 	speed = 0.0
 	vertical = 0.0
 	drift_dir = 0
@@ -93,6 +118,9 @@ func drift_tier() -> int:
 func step(input: KartInput, track: Track, dt: float) -> void:
 	lap_time += dt
 	shield_time = maxf(shield_time - dt, 0.0)
+	slick_time = maxf(slick_time - dt, 0.0)
+	pass_time = maxf(pass_time - dt, 0.0)
+	_air = 0.0 if grounded else _air + dt
 	if hit_time > 0.0:
 		hit_time = maxf(hit_time - dt, 0.0)
 		input = KartInput.new()
@@ -105,12 +133,17 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 	if drift_dir != 0:
 		# Steering out of the drift holds a nearly straight slide; steering in hooks around tight corners.
 		rate = -drift_dir * drift_rate * drift_turn()
+	if rate * hit.bank > 0.0:
+		rate *= 1.0 + absf(hit.bank)   # Banked corners help a little.
 	var speed_factor := clampf(absf(speed) / 9.0, 0.0, 1.0) * signf(speed)
 	yaw += rate * power() * speed_factor * (1.0 if grounded else 0.35) * dt
 	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1)
+	if slick_time > 0.0:
+		hold = 0.25
 	travel = lerp_angle(travel, yaw, 1.0 - exp(-hold * dt))
 
-	pos += Vector3(-sin(travel), 0, -cos(travel)) * speed * dt
+	pos += (Vector3(-sin(travel), 0, -cos(travel)) * speed + shove) * dt
+	shove *= exp(-5.0 * dt)
 	var before := hit.dist
 	hit = track.locate(pos, hit.index)
 	_collide_walls(track)
@@ -126,9 +159,13 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 		_start_stunt(8.8)
 
 
+func velocity() -> Vector3:
+	return Vector3(-sin(travel), 0, -cos(travel)) * speed
+
+
 ## Every coin makes the kart a little better at everything.
 func power() -> float:
-	return 1.0 + COIN_BONUS * coins
+	return (1.0 + COIN_BONUS * coins) * pace
 
 
 func add_coin() -> void:
@@ -136,9 +173,46 @@ func add_coin() -> void:
 	coins = mini(coins + 1, MAX_COINS)
 
 
-## Called for hazards now, and for other racers' items and bumps later.
-func take_hit() -> bool:
-	if shield_time > 0.0:
+## Uses up a raised item to stop one attack, if it covers that side.
+func blocked(from_behind := false) -> bool:
+	if guard == 0 or not Race.GUARDS[guard][1 if from_behind else 0]:
+		return false
+	guard_broke = guard
+	guard_breaks += 1
+	shield_time = maxf(shield_time, 0.6)
+	match guard:
+		Race.Item.BUBBLE: boost_time = maxf(boost_time, 0.9)
+		Race.Item.FUEL: boost_time = maxf(boost_time, 0.6)
+		Race.Item.HOOK:
+			add_coin()
+			add_coin()
+	spend_item()
+	return true
+
+
+func spend_item() -> void:
+	item_count -= 1
+	if item_count <= 0:
+		item = 0
+		guard = 0
+	guard_time = 0.0
+
+
+## A slippery patch: the kart keeps sliding the way it was going.
+func slip(from_behind := false) -> void:
+	if shield_time > 0.0 or slick_time > 0.0 or blocked(from_behind):
+		return
+	slick_time = 1.1
+	shield_time = 1.8
+	drift_dir = 0
+	drift_time = 0.0
+	boost_time = 0.0
+	speed *= 0.75
+
+
+## Hazards and attacks that spin a kart out.
+func take_hit(from_behind := false) -> bool:
+	if shield_time > 0.0 or blocked(from_behind):
 		return false
 	hits += 1
 	coins = maxi(coins - HIT_COINS, 0)
@@ -180,7 +254,8 @@ func _update_drift(input: KartInput, dt: float) -> void:
 	stunt_time = maxf(stunt_time - dt, 0.0)
 	_pad_window = maxf(_pad_window - dt, 0.0)
 	_press_window = 0.25 if pressed else maxf(_press_window - dt, 0.0)
-	if pressed and not grounded and not _hopping and not _stunt_pending:
+	# Small bumps don't count as air, or drifting over them would set off stunts by accident.
+	if _press_window > 0.0 and _air > 0.1 and not _hopping and not _stunt_pending:
 		_start_stunt(7.0)
 	elif pressed and grounded and _pad_window <= 0.0:
 		vertical = 3.2
@@ -228,6 +303,8 @@ func _collide_walls(track: Track) -> void:
 		return
 	var side := signf(hit.lateral)
 	pos -= hit.right * (hit.lateral - side * limit)
+	hit.height += hit.bank * (side * limit - hit.lateral)
+	hit.tilt += hit.bank * (side * limit - hit.lateral)
 	hit.lateral = side * limit
 	var dir := Vector3(-sin(travel), 0, -cos(travel)) * signf(speed)
 	var into := dir.dot(hit.right) * side
@@ -246,6 +323,11 @@ func _collide_walls(track: Track) -> void:
 
 
 func _update_height(dt: float) -> void:
+	# Moving across a banked road follows its tilt. Only rises and dips along the road can launch a kart.
+	if grounded or _hopping:
+		pos.y += hit.tilt - _tilt
+		_ground += hit.tilt - _tilt
+	_tilt = hit.tilt
 	vertical -= GRAVITY * dt
 	pos.y += vertical * dt
 	var gap := pos.y - hit.height

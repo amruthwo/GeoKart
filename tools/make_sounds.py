@@ -111,3 +111,24 @@ thump = np.sin(2 * np.pi * (55 * t + 60 * (1 - np.exp(-t * 18)) / 18)) * np.exp(
 f = np.fft.rfftfreq(n, 1 / RATE)
 crash = np.fft.irfft(np.fft.rfft(rng.normal(0, 1, n)) * resonances(f, [(420, 120, 1), (1300, 260, 0.6), (2900, 500, 0.3)]), n)
 save("hit", thump + 0.35 * crash / crash.std() * np.exp(-t * 14) * (0.6 + 0.4 * np.sign(np.sin(2 * np.pi * 23 * t))), 0.8)
+
+# Horn: the classic two-note car honk, held with a little growl.
+n = int(RATE * 0.75)
+t = np.arange(n) / RATE
+horn = sum(np.tanh(2.5 * np.sin(2 * np.pi * p * t + 0.25 * np.sin(2 * np.pi * 31 * t))) for p in (349.2, 440.0))
+save("honk", horn * np.minimum(t / 0.012, 1) * np.minimum((0.75 - t) / 0.12, 1), 0.6)
+
+# Pop: a cork with a burst of air.
+n = int(RATE * 0.3)
+t = np.arange(n) / RATE
+cork = np.sin(2 * np.pi * (240 * t + 900 * (1 - np.exp(-t * 30)) / 30)) * np.exp(-t * 26)
+save("pop", cork + 0.5 * rng.normal(0, 1, n) * np.exp(-t * 55), 0.7)
+
+# Item box: a quick rising sparkle.
+n = int(RATE * 0.6)
+t = np.arange(n) / RATE
+spark = np.zeros(n)
+for k, p in enumerate((784, 988, 1175, 1568)):
+    u = np.clip(t - 0.055 * k, 0, None)
+    spark += np.sin(2 * np.pi * p * u) * np.exp(-u * 11) * (u > 0)
+save("box", spark * np.minimum((0.6 - t) / 0.05, 1), 0.45)

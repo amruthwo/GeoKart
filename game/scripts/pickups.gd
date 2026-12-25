@@ -33,10 +33,16 @@ func _init(source: Track) -> void:
 
 
 func place(spot: Vector3) -> Vector3:
-	return track.point_at(spot.x) + track.right_at(spot.x) * spot.y + Vector3.UP * spot.z
+	return track.surface_at(spot.x, spot.y) + Vector3.UP * spot.z
 
 
 func step(kart: KartSim, dt: float) -> void:
+	tick(dt)
+	touch(kart)
+
+
+## Brings coins back. Run once per step, before checking each kart.
+func tick(dt: float) -> void:
 	changed.clear()
 	for i in coins.size():
 		if waits[i] > 0.0:
@@ -44,7 +50,11 @@ func step(kart: KartSim, dt: float) -> void:
 			if waits[i] <= 0.0:
 				waits[i] = 0.0
 				changed.append(i)
-		elif _touches(kart, coins[i], COIN_REACH):
+
+
+func touch(kart: KartSim) -> void:
+	for i in coins.size():
+		if waits[i] <= 0.0 and _touches(kart, coins[i], COIN_REACH):
 			kart.add_coin()
 			waits[i] = COIN_RESPAWN
 			changed.append(i)

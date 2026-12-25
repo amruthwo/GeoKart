@@ -1,34 +1,54 @@
 extends Node3D
-## Time trial: pick a track and drive laps.
+## Runs a race or time trial: builds the world, steps the race and shows it.
 
 const SAVE := "user://records.cfg"
 const SETTINGS := "user://settings.cfg"
-const START_BACK := 12.0
 
+enum Phase { TITLE, RACING, PAUSED, DONE }
 enum View { STANDARD, FAR, COCKPIT, BUMPER }
 const VIEW_NAMES: Array[String] = ["STANDARD", "FAR", "COCKPIT", "BUMPER"]
 const STYLE_NAMES: Array[String] = ["POLISHED", "INK", "POP"]
 const BASE_FOV := 62.0
 const TRACKS: Array[String] = ["las_vegas", "test_loop"]
 const TRACK_NAMES: Array[String] = ["LAS VEGAS", "TEST LOOP"]
+const LAPS: Array[int] = [2, 3]
+const MODE_NAMES: Array[String] = ["RACE", "TIME TRIAL"]
+const RESULTS_WAIT := 2.2   ## seconds to enjoy the finish before the results appear
 
 static var track_index := -1  ## survives reloading the scene; tools can set it first
 
 var track: Track
-var kart := KartSim.new()
+var race: Race
+var kart: KartSim      ## the player's
 var pickups: Pickups
+var phase := Phase.TITLE
+var solo := false      ## time trial
+var level := 1         ## CPU difficulty
+var car := 0
 var controls := Controls.new()
-var bot: AutoDriver   ## set by tools to drive without a player
+var bot: AutoDriver:   ## set by tools to drive without a player
+	set(value):
+		bot = value
+		_set_phase(Phase.RACING)
 var countdown := 3.0
 var best := 0.0
 
-var _view := KartView.new()
+var _views: Array[KartView] = []
+var _view: KartView
+var _race_view: RaceView
+var _drivers: Array[CpuDriver] = []
+var _menu := Menu.new()
+var _night := false
+var _done_time := 0.0
+var _note_time := 0.0
 var _pickup_view: PickupView
 var _map := MiniMap.new()
 var _bank := 0      ## coins saved for upgrades, from every run
 var _banked := 0    ## how many of this run's coins are already in the bank
 var _camera := Camera3D.new()
 var _camera_yaw := 0.0
+var _camera_up := Vector3.UP
+var _coin_icon := CoinIcon.new()
 var _hud: Dictionary[String, Label] = {}
 var _seen_lap := 0
 var _style_quad := MeshInstance3D.new()
@@ -42,20 +62,22 @@ func _ready() -> void:
 	if track_index < 0:
 		track_index = clampi(saved.get_value("video", "track", 0), 0, TRACKS.size() - 1)
 	track = Track.load_file("res://tracks/%s.json" % TRACKS[track_index])
-	var night := not track.city.is_empty()
-	if night:
+	solo = bool(saved.get_value("race", "solo", false))
+	level = clampi(saved.get_value("race", "level", 1), 0, 2)
+	car = clampi(saved.get_value("race", "car", 0), 0, Garage.CARS.size() - 1)
+	get_tree().quit_on_go_back = false
+	_night = not track.city.is_empty()
+	if _night:
 		_build_night()
 	else:
 		_build_light()
-	var world := CityView.new() if night else TrackView.new()
+	var world := CityView.new() if _night else TrackView.new()
 	add_child(world)
 	world.build(track)
 	pickups = Pickups.new(track)
 	_pickup_view = PickupView.new()
 	add_child(_pickup_view)
-	_pickup_view.build(pickups, night)
-	add_child(_view)
-	_view.set_night(night)
+	_pickup_view.build(pickups, _night)
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_camera.far = 900
 	_camera.near = 0.06
@@ -68,9 +90,16 @@ func _ready() -> void:
 		_map.whole = not _map.whole
 		_save_setting("whole_map", int(_map.whole)))
 	_map.whole = bool(saved.get_value("video", "whole_map", 0))
-	controls.track_name = TRACK_NAMES[track_index]
-	controls.track_pressed.connect(next_track)
-	controls.style_pressed.connect(func() -> void: set_style((style + 1) % STYLE_NAMES.size()))
+	controls.pause_pressed.connect(func() -> void: _set_phase(Phase.PAUSED))
+	controls.set_tilt(bool(saved.get_value("video", "tilt", 0)))
+	_menu.changed.connect(_change)
+	_menu.restart_pressed.connect(func() -> void:
+		restart()
+		_set_phase(Phase.RACING))
+	_menu.go_pressed.connect(func() -> void:
+		if phase != Phase.PAUSED:
+			restart()
+		_set_phase(Phase.RACING))
 	var settings := ConfigFile.new()
 	settings.load(SETTINGS)
 	set_view(settings.get_value("video", "camera", View.STANDARD))
@@ -80,12 +109,15 @@ func _ready() -> void:
 		best = config.get_value("best_lap", track.name, 0.0)
 		_bank = config.get_value("coins", "bank", 0)
 	restart()
+	_set_phase(Phase.TITLE)
 
 
 ## Adds newly collected coins to the bank. Called often, so quitting mid-lap never loses coins.
 func _save_coins() -> void:
+	if kart == null:
+		return
 	var fresh := kart.collected - _banked
-	if bot or fresh <= 0:
+	if bot or phase == Phase.TITLE or fresh <= 0:
 		return
 	_banked = kart.collected
 	_bank += fresh
@@ -98,42 +130,168 @@ func _save_coins() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_save_coins()
+	if phase == Phase.RACING and not bot and (what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_GO_BACK_REQUEST):
+		_set_phase(Phase.PAUSED)
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and is_inside_tree():
+		if phase == Phase.PAUSED:
+			_set_phase(Phase.RACING)
+		else:
+			get_tree().quit()
+
+
+func _set_phase(value: Phase) -> void:
+	phase = value
+	var racing := phase == Phase.RACING
+	controls.active = racing
+	_menu.visible = not racing
+	_menu.can_restart = phase == Phase.PAUSED
+	_menu.go_text = {Phase.TITLE: "RACE!", Phase.PAUSED: "RESUME", Phase.DONE: "AGAIN!"}.get(phase, "")
+	if phase != Phase.DONE:
+		_menu.results.clear()
+	for label: Label in _hud.values():
+		label.visible = racing
+	_map.visible = racing
+	_coin_icon.visible = racing
+	_fill_menu()
+
+
+func _fill_menu() -> void:
+	_menu.bank = _bank
+	_menu.rows = [
+		["track", "TRACK", TRACK_NAMES[track_index]],
+		["solo", "MODE", MODE_NAMES[int(solo)]],
+		["level", "RIVALS", "NONE" if solo else CpuDriver.LEVELS[level]["name"]],
+		["car", "CAR", Garage.CARS[car]["name"]],
+		["camera", "CAMERA", VIEW_NAMES[view]],
+		["style", "LOOK", STYLE_NAMES[style]],
+		["tilt", "STEERING", "TILT" if controls._touch_mode == Controls.Mode.TILT else "TOUCH"],
+	]
+
+
+func _change(key: String, by: int) -> void:
+	match key:
+		"track":
+			next_track(by)
+			return
+		"solo":
+			solo = not solo
+			_save_setting("solo", solo, "race")
+		"level":
+			if solo:
+				return
+			level = posmod(level + by, CpuDriver.LEVELS.size())
+			_save_setting("level", level, "race")
+		"car":
+			car = posmod(car + by, Garage.CARS.size())
+			_save_setting("car", car, "race")
+		"camera": set_view(posmod(view + by, VIEW_NAMES.size()) as View)
+		"style": set_style(posmod(style + by, STYLE_NAMES.size()))
+		"tilt":
+			var tilt := controls._touch_mode != Controls.Mode.TILT
+			controls.set_tilt(tilt)
+			_save_setting("tilt", int(tilt))
+	# Race settings need a fresh grid, so a paused race ends here.
+	if key in ["solo", "level", "car"]:
+		_save_coins()
+		phase = Phase.TITLE
+		restart()
+		_set_phase(Phase.TITLE)
+	_fill_menu()
 
 
 func restart() -> void:
 	_save_coins()
 	_banked = 0
-	kart = KartSim.new()
-	kart.place(track, track.length - START_BACK)
-	# The start is just behind the line, so lap 1 begins when the kart crosses it.
-	kart.progress = -START_BACK
-	pickups = Pickups.new(track)
+	var cars: Array[int] = [car]
+	if not solo:
+		for i in Garage.CARS.size():
+			if i != car:
+				cars.append(i)
+	race = Race.new(track, cars, 9999 if solo else LAPS[track_index], randi())
+	kart = race.karts[0]
+	pickups = race.pickups
+	_drivers.clear()
+	for i in cars.size():
+		_drivers.append(CpuDriver.new(race, level, randi()))
 	_pickup_view.pickups = pickups
 	_pickup_view.refresh()
-	countdown = 3.0
+	if _race_view:
+		_race_view.queue_free()
+	_race_view = RaceView.new()
+	add_child(_race_view)
+	_race_view.build(race)
+	_build_karts(cars)
+	controls.kart = kart
+	_map.rivals = race.karts
+	_map.rival_colors.clear()
+	for i in cars:
+		_map.rival_colors.append(Garage.CARS[i]["color"])
+	countdown = 0.0 if phase == Phase.TITLE else 3.0
+	_done_time = 0.0
+	_note_time = 0.0
 	_seen_lap = 0
-	_view.show_kart(kart, 1.0)
-	_view.reset_physics_interpolation()
 	_camera_yaw = kart.yaw
+
+
+## Reuses the models unless the lineup changed.
+func _build_karts(cars: Array[int]) -> void:
+	if _views.map(func(v: KartView) -> int: return v.car) != Array(cars):
+		for old in _views:
+			old.queue_free()
+		_views.clear()
+		for i in cars.size():
+			var node := KartView.new(cars[i], i == 0)
+			add_child(node)
+			node.set_night(_night)
+			_views.append(node)
+		_view = _views[0]
+		set_view(view)
+	for i in _views.size():
+		_views[i].show_kart(race.karts[i], 1.0)
+		_views[i].reset_physics_interpolation()
 
 
 func _physics_process(dt: float) -> void:
 	if countdown > 0.0:
-		countdown -= dt
+		if phase != Phase.PAUSED:
+			countdown -= dt
 		return
-	kart.step(bot.drive(kart, track) if bot else controls.read(), track, dt)
-	pickups.step(kart, dt)
-	_view.show_kart(kart, dt)
+	if phase == Phase.PAUSED:
+		return
+	var inputs: Array[KartInput] = []
+	for i in race.karts.size():
+		if i > 0 or phase != Phase.RACING or kart.finish_time > 0.0:
+			inputs.append(_drivers[i].drive(race.karts[i], track))
+		else:
+			kart.pace = 1.0
+			inputs.append(bot.drive(kart, track) if bot else controls.read())
+	race.step(inputs, dt)
+	for i in _views.size():
+		_views[i].show_kart(race.karts[i], dt)
+	_race_view.show_step(dt)
 	_pickup_view.show_step(kart, dt)
+	_note_time -= dt
+	if phase == Phase.TITLE:
+		return
+	if kart.finish_time > 0.0:
+		_done_time += dt
+		if phase == Phase.RACING and _done_time > RESULTS_WAIT:
+			_save_coins()
+			_set_phase(Phase.DONE)
+	if phase == Phase.DONE:
+		_fill_results()
 	if kart.lap > _seen_lap:
 		_seen_lap = kart.lap
 		_save_coins()
-		if not bot and (best == 0.0 or kart.last_lap < best):
+		if solo and not bot and (best == 0.0 or kart.last_lap < best):
 			best = kart.last_lap
 			var config := ConfigFile.new()
 			config.load(SAVE)
 			config.set_value("best_lap", track.name, best)
 			config.save(SAVE)
+			_note("NEW RECORD!")
+		elif not solo and kart.lap == race.laps - 1:
+			_note("FINAL LAP!")
 
 
 func _process(dt: float) -> void:
@@ -152,22 +310,25 @@ func _process(dt: float) -> void:
 		var at := _view.get_global_transform_interpolated().origin
 		var back := Vector3(sin(_camera_yaw), 0, cos(_camera_yaw))
 		_camera.position = at + back * reach + Vector3.UP * height
-		_camera.look_at(at - back * 5.0 + Vector3.UP)
+		# Lean a little with banked corners.
+		var up := (Vector3.UP - kart.hit.right * kart.hit.bank * 0.6).normalized()
+		_camera_up = _camera_up.lerp(up, 1.0 - exp(-4.0 * dt)).normalized()
+		_camera.look_at(at - back * 5.0 + Vector3.UP, _camera_up)
 	_update_hud()
 
 
-func next_track() -> void:
+func next_track(by := 1) -> void:
 	_save_coins()
-	track_index = (track_index + 1) % TRACKS.size()
+	track_index = posmod(track_index + by, TRACKS.size())
 	_save_setting("track", track_index)
 	get_tree().reload_current_scene()
 
 
 func set_view(value: View) -> void:
 	view = value
+	if _view == null:
+		return
 	_view.set_view(view == View.COCKPIT, view == View.COCKPIT or view == View.BUMPER)
-	controls.camera_name = VIEW_NAMES[view]
-	controls.queue_redraw()
 	_save_setting("camera", view)
 
 
@@ -179,17 +340,15 @@ func set_style(value: int) -> void:
 	m.set_shader_parameter("saturation", 1.5 if style == 2 else 1.25)
 	m.set_shader_parameter("line_width", 2.4 if style == 2 else 1.5)
 	m.set_shader_parameter("pop", 1.0 if style == 2 else 0.0)
-	controls.style_name = STYLE_NAMES[style]
-	controls.queue_redraw()
 	_save_setting("style", style)
 
 
-func _save_setting(key: String, value: int) -> void:
+func _save_setting(key: String, value: Variant, section := "video") -> void:
 	if bot:
 		return
 	var settings := ConfigFile.new()
 	settings.load(SETTINGS)
-	settings.set_value("video", key, value)
+	settings.set_value(section, key, value)
 	settings.save(SETTINGS)
 
 
@@ -276,23 +435,39 @@ func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	layer.add_child(controls)
-	_label(layer, "lap", 34, Control.PRESET_TOP_LEFT, Vector2(60, 16))
-	_label(layer, "times", 24, Control.PRESET_TOP_LEFT, Vector2(60, 62))
-	_label(layer, "coins", 40, Control.PRESET_TOP_LEFT, Vector2(112, 172))
-	var icon := CoinIcon.new()
-	icon.position = Vector2(82, 200)
-	layer.add_child(icon)
-	_label(layer, "bank", 24, Control.PRESET_TOP_LEFT, Vector2(60, 226))
+	layer.add_child(_menu)
+	_label(layer, "place", 92, Control.PRESET_TOP_LEFT, Vector2(56, 2))
+	_label(layer, "lap", 34, Control.PRESET_TOP_LEFT, Vector2(60, 106))
+	_label(layer, "coins", 40, Control.PRESET_TOP_LEFT, Vector2(112, 158))
+	_coin_icon.position = Vector2(82, 184)
+	layer.add_child(_coin_icon)
+	_label(layer, "bank", 24, Control.PRESET_TOP_LEFT, Vector2(60, 212))
 	layer.add_child(_map)
 	_map.setup(track)
 	_map.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_map.offset_left = -MiniMap.RADIUS * 2 - 44
-	_map.offset_right = -44
-	_map.offset_top = 94
-	_map.offset_bottom = 94 + MiniMap.RADIUS * 2
+	_map.offset_left = -MiniMap.RADIUS * 2 - 122
+	_map.offset_right = -122
+	_map.offset_top = 24
+	_map.offset_bottom = 24 + MiniMap.RADIUS * 2
 	controls.mini_map = _map
-	_label(layer, "speed", 54, Control.PRESET_CENTER_BOTTOM, Vector2(-100, -90))
-	_label(layer, "count", 150, Control.PRESET_CENTER, Vector2(-200, -200))
+	_label(layer, "count", 170, Control.PRESET_CENTER, Vector2(-400, -230))
+
+
+func _note(words: String) -> void:
+	_hud["count"].text = words
+	_note_time = 1.8
+
+
+static func ordinal(n: int) -> String:
+	return "%d%s" % [n, ["TH", "ST", "ND", "RD"][n] if n < 4 else "TH"]
+
+
+func _fill_results() -> void:
+	_menu.bank = _bank
+	_menu.results.clear()
+	for id in race.order:
+		var k := race.karts[id]
+		_menu.results.append([ordinal(k.rank), Garage.CARS[_views[id].car]["name"], clock(k.finish_time), id == 0])
 
 
 func _label(parent: Node, key: String, font_size: int, preset: Control.LayoutPreset, offset: Vector2) -> void:
@@ -311,14 +486,24 @@ func _label(parent: Node, key: String, font_size: int, preset: Control.LayoutPre
 
 
 func _update_hud() -> void:
-	_hud["lap"].text = "LAP %d" % (kart.lap + 1)
-	_hud["times"].text = "%s\nLast %s\nBest %s" % [clock(kart.lap_time), clock(kart.last_lap), clock(best)]
+	_hud["place"].text = clock(kart.lap_time) if solo else ordinal(kart.rank)
+	_hud["place"].modulate = Color(1.0, 0.85, 0.25) if solo or kart.rank == 1 else Color.WHITE
+	if solo:
+		_hud["lap"].text = "LAP %d    BEST %s" % [kart.lap + 1, clock(best)]
+	else:
+		_hud["lap"].text = "LAP %d/%d    %s" % [mini(kart.lap + 1, race.laps), race.laps, clock(race.time)]
 	_hud["coins"].text = "%d/%d" % [kart.coins, KartSim.MAX_COINS]
-	_hud["bank"].text = "Bank %d" % (_bank + kart.collected - _banked)
+	_hud["bank"].text = "BANK %d" % (_bank + kart.collected - _banked)
 	_map.follow(kart)
 	_hud["coins"].modulate = Color(1.0, 0.85, 0.3) if kart.coins == KartSim.MAX_COINS else Color.WHITE
-	_hud["speed"].text = "%d mph" % roundi(absf(kart.speed) * 2.237)
-	_hud["count"].text = str(ceili(countdown)) if countdown > 0 else ("GO!" if kart.lap == 0 and kart.lap_time < 0.8 else "")
+	if countdown > 0.0:
+		_hud["count"].text = str(ceili(countdown))
+	elif race.time < 0.8:
+		_hud["count"].text = "GO!"
+	elif kart.finish_time > 0.0:
+		_hud["count"].text = "WINNER!" if kart.rank == 1 else "%s PLACE" % ordinal(kart.rank)
+	elif _note_time <= 0.0:
+		_hud["count"].text = ""
 
 
 static func clock(seconds: float) -> String:

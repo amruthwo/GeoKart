@@ -133,7 +133,7 @@ func _build_lamps() -> void:
 	var x := track.half_width + track.verge + 0.6
 	for i in int(track.length / LAMP_SPACING):
 		var side := (i % 2) * 2.0 - 1.0
-		var at := _on_road((i + 0.5) * LAMP_SPACING)
+		var at := _on_ground((i + 0.5) * LAMP_SPACING)
 		var origin := at.origin + at.basis.x * side * x
 		# Point each arm over the road.
 		var arm := -at.basis.x * side
@@ -203,7 +203,7 @@ func _build_signs() -> void:
 		var side: float = sign_data["side"]
 		var wide: float = sign_data["wide"]
 		var color := NEON[int(sign_data["color"])]
-		var road := _on_road(sign_data["at"] * track.length)
+		var road := _on_ground(sign_data["at"] * track.length)
 		var node := Node3D.new()
 		# Angled toward oncoming racers.
 		node.basis = _facing(road.basis.z - road.basis.x * side * 0.45)
@@ -225,7 +225,7 @@ func _build_props() -> void:
 	var i := 0
 	for data: Dictionary in track.city["props"]:
 		var side: float = data["side"]
-		var road := _on_road(data["at"] * track.length)
+		var road := _on_ground(data["at"] * track.length)
 		var node := Node3D.new()
 		node.basis = _facing(road.basis.z - road.basis.x * side * 0.8)
 		node.position = road.origin + road.basis.x * side * (track.half_width + track.verge + 2.6) - Vector3.UP * 0.6
@@ -241,7 +241,7 @@ func _build_bridges() -> void:
 	var stone := SetPieces.paint(Color(0.85, 0.76, 0.62), 0.4)
 	var i := 0
 	for at: float in track.city["bridges"]:
-		var road := _on_road(at * track.length)
+		var road := _on_ground(at * track.length)
 		var node := Node3D.new()
 		node.basis = _facing(road.basis.z)
 		node.position = road.origin

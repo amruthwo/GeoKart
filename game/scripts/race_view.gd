@@ -1,0 +1,212 @@
+class_name RaceView
+extends Node3D
+## Shows item boxes, traps, tow cables and comic callouts.
+
+const WORDS := {
+	"hit": ["BONK!", Color(1.0, 0.3, 0.25)], "block": ["BLOCKED!", Color(0.35, 0.9, 1.0)],
+	"steal": ["YOINK!", Color(0.4, 1.0, 0.5)], "honk": ["HOOONK!", Color(1.0, 0.8, 0.15)], "pop": ["POP!", Color(0.6, 0.9, 1.0)],
+}
+const HEAR := 75.0
+
+var race: Race
+var _boxes := MultiMesh.new()
+var _box_shown := PackedByteArray()
+var _traps := {}
+var _cables: Array[MeshInstance3D] = []
+var _callouts: Array[Label3D] = []
+var _callout_ages := PackedFloat32Array()
+var _next := 0
+var _ring: MeshInstance3D
+var _ring_age := 9.0
+var _sounds := {}
+
+
+func build(source: Race) -> void:
+	race = source
+	var cube := BoxMesh.new()
+	cube.size = Vector3.ONE * 1.45
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/box.gdshader")
+	cube.material = m
+	_boxes.transform_format = MultiMesh.TRANSFORM_3D
+	_boxes.mesh = cube
+	_boxes.instance_count = race.boxes.size()
+	_box_shown.resize(race.boxes.size())
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = _boxes
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(node)
+	for i in race.boxes.size():
+		_show_box(i, true)
+	for i in race.karts.size():
+		var cable := SetPieces.box(self, Vector3(0.14, 0.14, 1.0), Vector3.ZERO, SetPieces.paint(Color(0.9, 0.95, 1.0), 0.6))
+		cable.visible = false
+		_cables.append(cable)
+	for i in 6:
+		var word := Label3D.new()
+		word.font = Ink.FONT
+		word.font_size = 160
+		word.pixel_size = 0.009
+		word.outline_size = 48
+		word.outline_modulate = Ink.DARK
+		word.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		word.no_depth_test = true
+		word.render_priority = 4
+		word.outline_render_priority = 3
+		word.visible = false
+		add_child(word)
+		_callouts.append(word)
+		_callout_ages.append(9.0)
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.9
+	torus.outer_radius = 1.0
+	torus.rings = 40
+	torus.ring_segments = 6
+	torus.material = SetPieces.paint(Color(1.0, 0.8, 0.2), 2.0)
+	_ring = SetPieces.add(self, torus, Vector3.ZERO)
+	_ring.visible = false
+	for sound: String in ["box", "honk", "pop", "hit"]:
+		var player := AudioStreamPlayer.new()
+		player.stream = load("res://sounds/%s.wav" % sound)
+		add_child(player)
+		_sounds[sound] = player
+
+
+func _show_box(i: int, on: bool) -> void:
+	_box_shown[i] = int(on)
+	var spot := race.boxes[i]
+	_boxes.set_instance_transform(i, Transform3D(Basis.IDENTITY, race.track.surface_at(spot.x, spot.y) + Vector3.UP * 1.15) if on else PickupView.HIDDEN)
+
+
+## Plays a sound quieter the farther it is from the player.
+func _play(sound: String, at: Vector3, db := -6.0, pitch := 1.0) -> void:
+	var gap := at.distance_to(race.karts[0].pos)
+	if gap > HEAR:
+		return
+	var player: AudioStreamPlayer = _sounds[sound]
+	player.volume_db = db - gap * 0.3
+	player.pitch_scale = pitch
+	player.play()
+
+
+func _say(key: String, at: Vector3) -> void:
+	if at.distance_to(race.karts[0].pos) > HEAR:
+		return
+	var word := _callouts[_next]
+	word.text = WORDS[key][0]
+	word.modulate = WORDS[key][1]
+	word.position = at + Vector3.UP * 2.0
+	word.reset_physics_interpolation()
+	word.visible = true
+	_callout_ages[_next] = 0.0
+	_next = (_next + 1) % _callouts.size()
+
+
+func show_step(dt: float) -> void:
+	for i in race.boxes.size():
+		var on := race.box_waits[i] <= 0.0
+		if on != bool(_box_shown[i]):
+			_show_box(i, on)
+	for e in race.events:
+		_react(e)
+	_show_traps(dt)
+	for i in race.karts.size():
+		var kart := race.karts[i]
+		var cable := _cables[i]
+		cable.visible = kart.hook_target >= 0
+		if cable.visible:
+			var a := kart.pos + Vector3.UP * 0.5
+			var b := race.karts[kart.hook_target].pos + Vector3.UP * 0.5
+			if a.distance_to(b) > 0.5:
+				cable.transform = Transform3D(Basis.looking_at(b - a).scaled_local(Vector3(1, 1, a.distance_to(b))), (a + b) / 2.0)
+	for i in _callouts.size():
+		_callout_ages[i] += dt
+		var t := _callout_ages[i] / 0.9
+		var word := _callouts[i]
+		word.visible = t < 1.0
+		if word.visible:
+			word.position.y += 1.6 * dt
+			word.scale = Vector3.ONE * (0.4 + 0.9 * minf(t * 7.0, 1.0) - 0.3 * smoothstep(0.14, 0.3, t))
+			word.modulate.a = 1.0 - smoothstep(0.7, 1.0, t)
+			word.outline_modulate.a = word.modulate.a
+	_ring_age += dt
+	_ring.visible = _ring_age < 0.45
+	if _ring.visible:
+		_ring.scale = Vector3(1, 0.6, 1) * (1.0 + _ring_age / 0.45 * Race.HONK_REACH)
+
+
+func _react(e: Array) -> void:
+	var at := race.karts[e[1]].pos
+	match e[0]:
+		"box":
+			if e[1] == 0:
+				_play("box", at)
+		"hit":
+			_say("hit", at)
+			if e[1] != 0:
+				_play("hit", at, -10.0)
+		"block":
+			_say("block", at)
+			_play("pop", at, -2.0)
+			if e[2] == Race.Item.HONK:
+				_honk(at)
+		"steal":
+			_say("steal", at)
+			_play("pop", at, -4.0, 1.3)
+		"bump":
+			if (e[1] == 0 or e[2] == 0) and e[3] > 3.0:
+				_play("hit", at, -16.0, 1.5)
+		"use":
+			match e[2]:
+				Race.Item.HONK:
+					_say("honk", at)
+					_honk(at)
+				Race.Item.BUBBLE:
+					_say("pop", at)
+					_play("pop", at, -2.0)
+				Race.Item.CONE, Race.Item.OIL, Race.Item.HOOK:
+					_play("pop", at, -10.0, 0.7)
+
+
+func _honk(at: Vector3) -> void:
+	_play("honk", at, -3.0)
+	if at.distance_to(race.karts[0].pos) < HEAR:
+		_ring.position = at + Vector3.UP * 0.7
+		_ring.reset_physics_interpolation()
+		_ring_age = 0.0
+
+
+func _show_traps(dt: float) -> void:
+	var seen := {}
+	for trap in race.traps:
+		seen[trap.id] = true
+		var flying := trap.speed > 0.0
+		var node: Node3D = _traps.get(trap.id)
+		# Oil flies as a can and lands as a puddle.
+		if node and trap.kind == Race.Item.OIL and not flying and node.get_meta("flying"):
+			node.queue_free()
+			node = null
+		if node == null:
+			node = ItemArt.slick() if trap.kind == Race.Item.OIL and not flying else ItemArt.model(trap.kind)
+			node.set_meta("flying", flying)
+			add_child(node)
+			_traps[trap.id] = node
+		var road := race.track.surface_at(trap.dist, trap.lateral)
+		if flying:
+			node.position = road + Vector3.UP * trap.height
+			node.rotation = Vector3(-trap.age * 12.0, 0, 0)
+		elif trap.kind == Race.Item.OIL:
+			var right := (race.track.right_at(trap.dist) + Vector3.UP * race.track.bank_at(trap.dist)).normalized()
+			var ahead := race.track.point_at(trap.dist + 1.5) - race.track.point_at(trap.dist - 1.5)
+			var up := right.cross(ahead).normalized()
+			node.transform = Transform3D(Basis(right, up, right.cross(up)), road + up * 0.07)
+		else:
+			node.position = road
+			node.rotation = Vector3.ZERO
+		if trap.age <= dt * 1.5:
+			node.reset_physics_interpolation()
+	for id: int in _traps.keys():
+		if not seen.has(id):
+			_traps[id].queue_free()
+			_traps.erase(id)

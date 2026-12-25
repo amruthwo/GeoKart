@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_hazards(track)
 	_test_stunt_variety(track)
 	_test_arrows()
+	_test_banking()
 	quit(1 if failures else 0)
 
 
@@ -323,3 +324,17 @@ func _test_arrows() -> void:
 				var panel_x := Vector3.UP.cross(-track.rights[i] * outside)
 				right = right and (panel_x * TrackView.arrow_way(outside)).dot(travel) > 0.0
 	check(right, "corner arrows point the way the road goes")
+
+
+func _test_banking() -> void:
+	for name: String in ["test_loop", "las_vegas"]:
+		var track := Track.load_file("res://tracks/%s.json" % name)
+		var steepest := 0.0
+		var right_way := true
+		for i in track.size():
+			var bank := track.banks[i]
+			steepest = maxf(steepest, absf(bank))
+			var turn := track.rights[posmod(i - 2, track.size())].signed_angle_to(track.rights[(i + 2) % track.size()], Vector3.UP)
+			if absf(turn) > 0.25:
+				right_way = right_way and bank * turn > 0.0
+		check(right_way and steepest > 0.05 and steepest <= Track.MAX_BANK, "%s: corners bank inward, gently (%.1f degrees)" % [name, rad_to_deg(atan(steepest))])
