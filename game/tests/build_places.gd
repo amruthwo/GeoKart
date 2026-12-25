@@ -6,6 +6,9 @@ extends SceneTree
 const TRIALS := {
 	"goldengate": ["Golden Gate", "day", [[37.8068, -122.4750], [37.8330, -122.4806]]],
 	"grandcanyon": ["Grand Canyon", "day", [[36.0225, -111.8530], [36.0375, -111.8290]]],
+	"aix": ["Aix", "day", [[43.5316, 5.4474], [43.5262, 5.4530]]],
+	"kyoto": ["Kyoto", "day", [[35.0037, 135.7690], [35.0037, 135.7788]]],
+	"long": ["Long Kyoto", "day", [[34.9600, 135.7600], [35.0440, 135.7600]]],
 }
 const PLACES := {
 	"istanbul": ["Istanbul", "day", [[41.0174, 28.9728], [41.0225, 28.9742], [41.0242, 28.9738], [41.0283, 28.9733], [41.0262, 28.9668], [41.0213, 28.9612], [41.0190, 28.9660]]],
@@ -38,6 +41,7 @@ func _run() -> void:
 		if not await _until(func() -> bool: return not maker._route.is_empty() and maker.store._asked.is_empty(), 40.0):
 			print("FAIL ", key, " no way through: ", maker._hint)
 			continue
+		var began := Time.get_ticks_msec()
 		maker.build()
 		if not await _until(func() -> bool: return not maker._made.is_empty() or maker._hint_until > Time.get_ticks_msec(), 40.0) or maker._made.is_empty():
 			print("FAIL ", key, " not built: ", maker._hint)
@@ -52,7 +56,7 @@ func _run() -> void:
 		var file := FileAccess.open(path, FileAccess.WRITE)
 		file.store_string(JSON.stringify(made))
 		file.close()
-		print("built %s: %d m, climb %d m, %d buildings, %d KB, landmarks %s" % [key, made["length"], made["climb"], made["city"]["buildings"].size(), FileAccess.get_file_as_bytes(path).size() / 1024,
-			made["city"]["props"].filter(func(p: Array) -> bool: return Region.LANDMARKS.any(func(m: Array) -> bool: return m[0] == p[0])).map(func(p: Array) -> String: return p[0])])
+		print("built %s: %d m, climb %d m, %d buildings, %d KB, landmarks %s, %.1f s" % [key, made["length"], made["climb"], made["city"]["buildings"].size(), FileAccess.get_file_as_bytes(path).size() / 1024,
+			made["city"]["props"].filter(func(p: Array) -> bool: return Region.LANDMARKS.any(func(m: Array) -> bool: return m[0] == p[0])).map(func(p: Array) -> String: return p[0]), (Time.get_ticks_msec() - began) / 1000.0])
 		maker.queue_free()
 	quit()

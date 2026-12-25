@@ -10,6 +10,8 @@ const PAINT: Array[Color] = [
 
 var _near := PackedVector2Array()
 var bays := true       ## bay windows on houses
+var cornices := true
+var bay := 0.0         ## when set, every wall is stretched to a whole number of windows this far apart
 var _winding := 1.0   ## which way round the current building's outline runs
 
 
@@ -80,7 +82,7 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 	var tone := PAINT[int(seed * 997) % PAINT.size()]
 	if b.has("t"):
 		tone = Color(b["t"][0], b["t"][1], b["t"][2])
-		if track.city.get("look", "") == "night":
+		if track.city.get("look", "") == "night" and bay == 0.0:
 			tone = tone.darkened(0.62).lerp(Color(0.2, 0.16, 0.4), 0.3)
 	elif b.has("c"):
 		# Real color from photos, nudged toward the local palette.
@@ -98,14 +100,20 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 				best = d
 				road = q
 	var along := 0.0
+	var cells := 0
 	for i in points.size():
 		var a := points[i]
 		var c := points[(i + 1) % points.size()]
 		var run := a.distance_to(c)
 		var dir := (c - a) / maxf(run, 0.001)
 		var out := Vector2(dir.y, -dir.x) * signf(area)
-		_wall(st, a, c, b["y"], 0.0, tall, along, along + run, tall, buried)
-		if fancy and run > 3.5 and (road - (a + c) / 2.0).normalized().dot(out) > 0.25:
+		if bay > 0.0:
+			var count := roundi(run / bay)
+			_wall(st, a, c, b["y"], 0.0, tall, cells * bay, cells * bay + (count * bay if count else minf(run, 0.5)), tall, buried)
+			cells += maxi(count, 1)
+		else:
+			_wall(st, a, c, b["y"], 0.0, tall, along, along + run, tall, buried)
+		if fancy and cornices and run > 3.5 and (road - (a + c) / 2.0).normalized().dot(out) > 0.25:
 			# Cornice.
 			var o := out * 0.45
 			var e := dir * 0.45

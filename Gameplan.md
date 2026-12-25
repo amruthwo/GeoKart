@@ -143,6 +143,8 @@ Everything happens on the phone, with no GeoKart server. Streets, water, parks a
 - **Stops:** tap up to 12 places, and the game finds a loop through them. It avoids using the same street twice.
 - **Draw:** drag a finger along the streets. Ending near the start makes a loop, otherwise it's A to B.
 
+Southern France and Japan have wall designs of their own (`game/scripts/provence.gdshader`, `japan.gdshader`). Other regions still share one, dressed in local colors.
+
 Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Tracks can be up to 9 km and raced by day, at sunset or at night. Still to come: sharing tracks with friends, and signs with more jokes.
 
 - **Bridges and tunnels:** the map says which roads are bridges, tunnels and ramps, and how they stack. The race climbs over, dives under, and passes below other streets. Long bridges over water get towers and cables.

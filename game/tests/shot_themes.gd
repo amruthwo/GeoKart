@@ -1,12 +1,13 @@
 extends SceneTree
 ## The same made-up road dressed in different regional styles: a town street, then open country.
+## Add @night to a style to see it after dark.
 ## godot --path game -s res://tests/shot_themes.gd -- <folder> <style> [style...]
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 
-static func road(style: String) -> Dictionary:
+static func road(style: String, look := "day") -> Dictionary:
 	var kit := Region.kit(style)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
@@ -58,7 +59,7 @@ static func road(style: String) -> Dictionary:
 	for z: float in [-60.0, -72.0, -330.0]:
 		var i := -z / 9.0
 		props.append(["crowd", sin(i * 0.11) * 26.0 - 12.4, sin(i * 0.09) * 2.0 - 0.35, z, PI / 2, 2.0])
-	return {"name": style, "open": true, "width": 15.0, "verge": 2.5, "points": points, "boost_pads": [], "city": {"theme": "custom", "look": "day", "region": style, "buildings": buildings, "signs": [], "landmarks": [], "trees": trees, "flowers": [], "streets": [], "props": props, "spans": [],
+	return {"name": style, "open": true, "width": 15.0, "verge": 2.5, "points": points, "boost_pads": [], "city": {"theme": "custom", "look": look, "region": style, "buildings": buildings, "signs": [], "landmarks": [], "trees": trees, "flowers": [], "streets": [], "props": props, "spans": [],
 		"horizon": range(72).map(func(k: int) -> float: return 0.05 + 0.04 * sin(k * 0.6)), "ground": {"x": -200.0, "z": -700.0, "cell": 10.0, "cols": cols, "h": h, "g": g}}}
 
 
@@ -68,7 +69,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute("user://tracks")
 	for style in args.slice(1):
 		var file := FileAccess.open(TrackShelf.path("theme"), FileAccess.WRITE)
-		file.store_string(JSON.stringify(road(style)))
+		file.store_string(JSON.stringify(road(style.get_slice("@", 0), style.get_slice("@", 1) if "@" in style else "day")))
 		file.close()
 		load("res://scripts/main.gd").custom_id = "theme"
 		change_scene_to_file("res://main.tscn")
@@ -86,11 +87,11 @@ func _run() -> void:
 		ink.reparent(eye, false)
 		m.set_process(false)
 		m.set_physics_process(false)
-		var shots := [[70.0, 5.0, 3.2, 46.0], [345.0, -5.0, 6.5, 45.0]]
-		for k in 2:
+		var shots := [[70.0, 5.0, 3.2, 46.0], [345.0, -5.0, 6.5, 45.0], [120.0, -7.0, 2.6, 0.0], [190.0, 7.0, 2.6, 0.0]]
+		for k in 4:
 			var at: Vector3 = m.track.surface_at(shots[k][0], shots[k][1]) + Vector3.UP * float(shots[k][2])
 			eye.global_position = at
-			eye.look_at(m.track.point_at(shots[k][0] + shots[k][3]) + Vector3.UP * 3.4)
+			eye.look_at(m.track.point_at(shots[k][0] + shots[k][3]) + Vector3.UP * 3.4 if k < 2 else m.track.surface_at(shots[k][0] + 9.0, -shots[k][1] * 3.4) + Vector3.UP * 4.5)
 			eye.make_current()
 			for i in 12:
 				await process_frame
