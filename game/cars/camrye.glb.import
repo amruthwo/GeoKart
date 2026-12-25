@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://b6t428upqbmye"
-path="res://.godot/imported/saloon.glb-9e5ff9365fdd630d900e44c0df242422.scn"
+uid="uid://cr7sv84c4h5cs"
+path="res://.godot/imported/camrye.glb-47e62f989585747e7e26f437c81554c0.scn"
 
 [deps]
 
-source_file="res://cars/saloon.glb"
-dest_files=["res://.godot/imported/saloon.glb-9e5ff9365fdd630d900e44c0df242422.scn"]
+source_file="res://cars/camrye.glb"
+dest_files=["res://.godot/imported/camrye.glb-47e62f989585747e7e26f437c81554c0.scn"]
 
 [params]
 

@@ -69,6 +69,7 @@ func build(source: Race) -> void:
 	for sound: String in ["box", "honk", "pop", "hit"]:
 		var player := AudioStreamPlayer.new()
 		player.stream = load("res://sounds/%s.wav" % sound)
+		player.bus = "Effects"
 		add_child(player)
 		_sounds[sound] = player
 
@@ -85,7 +86,7 @@ func _play(sound: String, at: Vector3, db := -6.0, pitch := 1.0) -> void:
 	if gap > HEAR:
 		return
 	var player: AudioStreamPlayer = _sounds[sound]
-	player.volume_db = db - gap * 0.3
+	player.volume_db = db - 5.0 - gap * 0.3
 	player.pitch_scale = pitch
 	player.play()
 

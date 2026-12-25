@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://3phrj5fy8lwb"
-path="res://.godot/imported/pickup.glb-924c46b998595e61d2e7825f23164e28.scn"
+uid="uid://dqvl0kn7ixs52"
+path="res://.godot/imported/thirsty.glb-3650b454c7adc45a86d9336739d364a3.scn"
 
 [deps]
 
-source_file="res://cars/pickup.glb"
-dest_files=["res://.godot/imported/pickup.glb-924c46b998595e61d2e7825f23164e28.scn"]
+source_file="res://cars/thirsty.glb"
+dest_files=["res://.godot/imported/thirsty.glb-3650b454c7adc45a86d9336739d364a3.scn"]
 
 [params]
 

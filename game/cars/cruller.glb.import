@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dxqrwbwkw2wgg"
-path="res://.godot/imported/suv.glb-d99509899bcefc9a7eecca1ce9eb65df.scn"
+uid="uid://br66hin8wyd4i"
+path="res://.godot/imported/cruller.glb-59c32bd3137043d2cf914cf938021b64.scn"
 
 [deps]
 
-source_file="res://cars/suv.glb"
-dest_files=["res://.godot/imported/suv.glb-d99509899bcefc9a7eecca1ce9eb65df.scn"]
+source_file="res://cars/cruller.glb"
+dest_files=["res://.godot/imported/cruller.glb-59c32bd3137043d2cf914cf938021b64.scn"]
 
 [params]
 

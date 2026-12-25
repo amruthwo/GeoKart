@@ -117,6 +117,17 @@ Seven rivals drive with the same controls and rules as players. Difficulty chang
 - **Warnings:** icons by the speedometer show who is close behind and what they hold. Red, with a sound, means something is on its way.
 - **Single player only:** better item odds, longer safety after a hit, and rivals show an item for 0.9 seconds before throwing it at the player. None of this applies between human players.
 
+## Cars
+
+Every car has its own body, built by `tools/make_cars.py`. Each exaggerates what people recognize about the real one: stance, face and tail lights. No real names or badges.
+
+## Music and sound
+
+- Two original lo-fi tunes, one for day and one for night, made by `tools/make_music.py`.
+- Each is recorded at five tempos, from 74 to 98 beats a minute. The music speeds up a notch with each third of the race, on reaching the top three, and in the lead. It changes on a bar line and never rises in pitch.
+- Pausing makes it sound like it's in the next room.
+- Engines and tires stay in the background. Music and sounds have separate volumes.
+
 ## Custom maps
 
 Everything happens on the phone, with no GeoKart server. Streets, water, parks and building heights come from [OpenFreeMap](https://openfreemap.org), elevation from Terrain Tiles and place search from Nominatim. Saved tracks work offline.

@@ -16,7 +16,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	_sound.stream = load("res://sounds/alert.wav")
-	_sound.volume_db = -7.0
+	_sound.volume_db = -14.0
+	_sound.bus = "Effects"
 	add_child(_sound)
 
 

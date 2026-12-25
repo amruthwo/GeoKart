@@ -46,6 +46,9 @@ var _maker_screen: MapMaker
 var _alerts := Alerts.new()
 var _night := false
 var _smooth := false   ## up to 120 frames a second instead of 60
+var _music: Music
+var _music_level := 2
+var _sound_level := 2
 var _tips_left := 0    ## how many more times to explain items
 var _tip_time := 0.0
 var _done_time := 0.0
@@ -77,6 +80,10 @@ func _ready() -> void:
 	solo = bool(saved.get_value("race", "solo", false))
 	level = clampi(saved.get_value("race", "difficulty", 0), 0, CpuDriver.LEVELS.size() - 1)
 	_smooth = bool(saved.get_value("video", "smooth", false))
+	_music_level = clampi(saved.get_value("video", "music", 2), 0, 3)
+	_sound_level = clampi(saved.get_value("video", "sound", 2), 0, 3)
+	Music.set_volume("Music", _music_level)
+	Music.set_volume("Effects", _sound_level)
 	_tips_left = saved.get_value("race", "tips_left", 5)
 	car = clampi(saved.get_value("race", "car", 0), 0, Garage.CARS.size() - 1)
 	get_tree().quit_on_go_back = false
@@ -87,6 +94,8 @@ func _ready() -> void:
 		_build_night()
 	else:
 		_build_light(theme == "san_francisco" or look == "day")
+	_music = Music.shared(get_tree())
+	_music.play("night" if _night else "day")
 	var world: TrackView
 	match theme:
 		"las_vegas": world = CityView.new()
@@ -213,6 +222,7 @@ func _set_phase(value: Phase) -> void:
 func _set_quality() -> void:
 	var tall := float(get_window().size.y)
 	get_viewport().scaling_3d_scale = clampf(1080.0 / maxf(tall, 1.0), 0.5, 1.0)
+	Music.muffle(phase == Phase.PAUSED)
 	Engine.max_fps = 30 if phase == Phase.PAUSED else (120 if _smooth else 60)
 
 
@@ -228,6 +238,8 @@ func _fill_menu() -> void:
 		"camera": VIEW_NAMES[view],
 		"style": STYLE_NAMES[style],
 		"tilt": "TILT" if controls._touch_mode == Controls.Mode.TILT else "TOUCH",
+		"music": Music.LEVELS[_music_level],
+		"sound": Music.LEVELS[_sound_level],
 		"smooth": "120 (WARMER)" if _smooth else "60 (COOLER)",
 	}
 	_menu.refresh()
@@ -251,6 +263,14 @@ func _change(key: String, by: int) -> void:
 			_save_setting("car", car, "race")
 		"camera": set_view(posmod(view + by, VIEW_NAMES.size()) as View)
 		"style": set_style(posmod(style + by, STYLE_NAMES.size()))
+		"music":
+			_music_level = posmod(_music_level + by, Music.LEVELS.size())
+			_save_setting("music", _music_level)
+			Music.set_volume("Music", _music_level)
+		"sound":
+			_sound_level = posmod(_sound_level + by, Music.LEVELS.size())
+			_save_setting("sound", _sound_level)
+			Music.set_volume("Effects", _sound_level)
 		"smooth":
 			_smooth = not _smooth
 			_save_setting("smooth", _smooth)
@@ -352,6 +372,7 @@ func _physics_process(dt: float) -> void:
 				_show_tip(e[2])
 			if e[0] == "draft" and e[1] == 0:
 				_note("SLIPSTREAM!", 0.8)
+	_music.want = _music_pace()
 	if phase == Phase.TITLE:
 		return
 	if kart.finish_time > 0.0:
@@ -373,6 +394,14 @@ func _physics_process(dt: float) -> void:
 			_note("NEW RECORD!")
 		elif not solo and race.laps > 1 and kart.lap == race.laps - 1:
 			_note("FINAL LAP!")
+
+
+func _music_pace() -> int:
+	if phase != Phase.RACING or kart.finish_time > 0.0:
+		return 0
+	# Solo runs never end, so they build over three laps.
+	var whole := race.laps if not solo else (1 if track.open else 3)
+	return Music.pace(kart.progress / (track.lap_length * whole), kart.rank, solo)
 
 
 func _process(dt: float) -> void:

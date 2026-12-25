@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dryunvispc7g"
-path="res://.godot/imported/ev.glb-4634c8090acf3a60275695792c090565.scn"
+uid="uid://k0a4kn264qrq"
+path="res://.godot/imported/ravioli.glb-f4d4c26acc1b8a4dacc9b6c5ff05919d.scn"
 
 [deps]
 
-source_file="res://cars/ev.glb"
-dest_files=["res://.godot/imported/ev.glb-4634c8090acf3a60275695792c090565.scn"]
+source_file="res://cars/ravioli.glb"
+dest_files=["res://.godot/imported/ravioli.glb-f4d4c26acc1b8a4dacc9b6c5ff05919d.scn"]
 
 [params]
 

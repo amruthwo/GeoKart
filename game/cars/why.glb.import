@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bgy5y7on72ae2"
-path="res://.godot/imported/sedan.glb-6db2cf9f3269664d9fcc3069c1f90465.scn"
+uid="uid://dfoh7cushnl8i"
+path="res://.godot/imported/why.glb-ac556ee30a80451cc17367d885f303d3.scn"
 
 [deps]
 
-source_file="res://cars/sedan.glb"
-dest_files=["res://.godot/imported/sedan.glb-6db2cf9f3269664d9fcc3069c1f90465.scn"]
+source_file="res://cars/why.glb"
+dest_files=["res://.godot/imported/why.glb-ac556ee30a80451cc17367d885f303d3.scn"]
 
 [params]
 

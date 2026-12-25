@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dk5d0n0usog5m"
-path="res://.godot/imported/crossover.glb-c6cf0b4aa0e78009ce8339b5b1a78e17.scn"
+uid="uid://cx6vsmptgui3i"
+path="res://.godot/imported/forager.glb-9bb5bf9bf8d7bd02ed7b3d8ce2fbaefe.scn"
 
 [deps]
 
-source_file="res://cars/crossover.glb"
-dest_files=["res://.godot/imported/crossover.glb-c6cf0b4aa0e78009ce8339b5b1a78e17.scn"]
+source_file="res://cars/forager.glb"
+dest_files=["res://.godot/imported/forager.glb-9bb5bf9bf8d7bd02ed7b3d8ce2fbaefe.scn"]
 
 [params]
 

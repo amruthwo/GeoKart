@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cj6rxdlcu0cse"
-path="res://.godot/imported/wagon.glb-24ea5c00d4cf762d1dd161dda06b824d.scn"
+uid="uid://d3ddho3ilbdk7"
+path="res://.godot/imported/searvee.glb-cd068ea92c937a0cbeed72839fff8b23.scn"
 
 [deps]
 
-source_file="res://cars/wagon.glb"
-dest_files=["res://.godot/imported/wagon.glb-24ea5c00d4cf762d1dd161dda06b824d.scn"]
+source_file="res://cars/searvee.glb"
+dest_files=["res://.godot/imported/searvee.glb-cd068ea92c937a0cbeed72839fff8b23.scn"]
 
 [params]
 

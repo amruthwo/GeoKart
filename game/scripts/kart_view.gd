@@ -4,6 +4,7 @@ extends Node3D
 
 const ENGINE_RPMS := {"v8": [800, 2200, 4600], "four": [800, 2200, 4600], "electric": [2200]}
 const GEAR_TOPS: Array[float] = [0.2, 0.38, 0.58, 0.8, 1.05]  ## fraction of top speed
+const SCALE: Array[int] = [0, 0, 2, 4, 4, 7, 7, 9, 9, 12, 12]   ## coins climb a friendly scale
 const EYE := Vector3(-0.36, 1.47, 0.1) * KartSim.SIZE
 const NOSE := Vector3(0, 0.75, -2.15) * KartSim.SIZE
 const PIVOT := Vector3(0, 0.8, 0) * KartSim.SIZE
@@ -80,7 +81,8 @@ func _ready() -> void:
 		_rival_engine.stream = _loop("%s_2200" % engine)
 		_rival_engine.unit_size = 5.0
 		_rival_engine.max_distance = 70.0
-		_rival_engine.volume_db = -8.0
+		_rival_engine.volume_db = -17.0
+		_rival_engine.bus = "Effects"
 		add_child(_rival_engine)
 		_rival_engine.play(randf())
 		return
@@ -145,7 +147,8 @@ func _setup_lights_and_paint() -> void:
 func _player(sound: String, looping: bool) -> AudioStreamPlayer:
 	var speaker := AudioStreamPlayer.new()
 	speaker.stream = _loop(sound) if looping else load("res://sounds/%s.wav" % sound)
-	speaker.volume_db = -80 if looping else -8
+	speaker.volume_db = -80 if looping else -13
+	speaker.bus = "Effects"
 	add_child(speaker)
 	if looping:
 		speaker.play()
@@ -265,7 +268,7 @@ func show_kart(kart: KartSim, dt: float) -> void:
 		flame.visible = kart.boost_time > 0.0 and not _first_person
 		# Big while the boost is fresh, shrinking as it runs out. The shader animates the fire.
 		flame.scale = Vector3.ONE * clampf(kart.boost_time * 2.0, 0.45, 1.1)
-	_tail.emission_energy_multiplier = 5.0 if kart.braking else 0.15
+	_tail.emission_energy_multiplier = 5.0 if kart.braking else 0.8
 	for glow in _brake_glow:
 		glow.visible = kart.braking and _body.visible
 	_update_sound(kart, dt)
@@ -317,7 +320,8 @@ func _update_sound(kart: KartSim, dt: float) -> void:
 	if not kart.grounded:
 		target += 500.0
 	_rpm = lerpf(_rpm, target, 1.0 - exp(-11.0 * dt))
-	var load_db := -9.0 if kart.braking else -3.0
+	# Settles into the background at a steady speed.
+	var load_db := -9.0 if kart.braking else (-3.0 if kart.boost_time > 0.0 else -6.0)
 	for i in _rpms.size():
 		# Blend neighboring recordings by how close they are to the current engine speed.
 		var here := log(_rpm)
@@ -328,9 +332,9 @@ func _update_sound(kart: KartSim, dt: float) -> void:
 		elif here > center and i < _rpms.size() - 1:
 			weight = clampf(inverse_lerp(log(_rpms[i + 1]), center, here), 0, 1)
 		_engine[i].pitch_scale = clampf(_rpm / _rpms[i], 0.25, 3.0)
-		_engine[i].volume_db = linear_to_db(maxf(sqrt(weight), 0.0001)) + load_db - 6.0
+		_engine[i].volume_db = linear_to_db(maxf(sqrt(weight), 0.0001)) + load_db - 11.0
 	var sliding := kart.drift_dir != 0 and kart.grounded
-	_skid.volume_db = move_toward(_skid.volume_db, -15.0 if sliding else -80.0, (500.0 if sliding else 160.0) * dt)
+	_skid.volume_db = move_toward(_skid.volume_db, -20.0 if sliding else -80.0, (500.0 if sliding else 160.0) * dt)
 	_skid.pitch_scale = 0.9 + 0.2 * clampf(pace, 0, 1.2)
 	var boosting := kart.boost_time > 0.0
 	if boosting and not _was_boosting:
@@ -338,7 +342,7 @@ func _update_sound(kart: KartSim, dt: float) -> void:
 	_was_boosting = boosting
 	if kart.collected > _collected:
 		# Each coin rings a little higher than the last.
-		_coin_sound.pitch_scale = 1.0 + 0.035 * kart.coins
+		_coin_sound.pitch_scale = pow(2.0, SCALE[kart.coins % SCALE.size()] / 12.0)
 		_coin_sound.play()
 	if kart.hits > _hits:
 		_hit_sound.play()
