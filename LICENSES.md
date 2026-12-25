@@ -1,0 +1,13 @@
+# Licenses
+
+| What | License |
+|---|---|
+| Source code, shaders and asset-generation scripts | [GPL-3.0-or-later](LICENSE) |
+| Art, models, textures, music and sound | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| Track data derived from OpenStreetMap (`game/tracks/`) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
+
+## Data credits
+
+- Roads and buildings: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
+- Elevation: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles). United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+- Game engine: [Godot Engine](https://godotengine.org/license), MIT.
