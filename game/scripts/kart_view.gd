@@ -12,7 +12,6 @@ var _model: Node3D
 var _front: Array[Node3D] = []
 var _wheels: Array[Node3D] = []
 var _spin := 0.0
-var _flicker := 0.0
 var _lean := 0.0
 var _slide := 0.0
 var _pitch := 0.0
@@ -26,6 +25,7 @@ var _tail: StandardMaterial3D
 var _brake_glow: Array[MeshInstance3D] = []
 var _engine: Array[AudioStreamPlayer] = []
 var _skid: AudioStreamPlayer
+var _headlight: SpotLight3D
 var _whoosh: AudioStreamPlayer
 var _gear := 0
 var _rpm := 800.0
@@ -51,6 +51,15 @@ func _ready() -> void:
 		_flames.append(_flame(Vector3(x * 0.6, 0.45, 1.95)))
 	add_child(_skid_word)
 	_setup_brake_lights()
+	_headlight = SpotLight3D.new()
+	_headlight.position = Vector3(0, 0.9, -1.9)
+	_headlight.rotation.x = -0.12
+	_headlight.spot_range = 45
+	_headlight.spot_angle = 34
+	_headlight.light_energy = 5
+	_headlight.light_color = Color(1.0, 0.93, 0.78)
+	_headlight.visible = false
+	_model.add_child(_headlight)
 	for rpm in ENGINE_RPMS:
 		_engine.append(_player("v8_%d" % rpm, true))
 	_skid = _player("skid", true)
@@ -104,9 +113,14 @@ func _player(sound: String, looping: bool) -> AudioStreamPlayer:
 	return player
 
 
+func set_night(night: bool) -> void:
+	_headlight.visible = night
+
+
 ## The cockpit swaps the body for an interior, and first-person views skip stunt spins.
 func set_view(cockpit: bool, first_person: bool) -> void:
 	_first_person = first_person
+	_skid_word.first_person = first_person
 	_body.visible = not cockpit
 	_cockpit.visible = cockpit
 	_steering_wheel.visible = cockpit
@@ -119,21 +133,24 @@ func eye(cockpit: bool) -> Transform3D:
 	return at.translated_local(EYE if cockpit else NOSE)
 
 
+## Two crossed sheets of animated fire trailing back from an exhaust.
 func _flame(at: Vector3) -> MeshInstance3D:
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 0.19
-	cone.height = 1.0
-	cone.radial_segments = 10
-	cone.cap_bottom = false
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for across: Vector3 in [Vector3(0.55, 0, 0), Vector3(0, 0.55, 0)]:
+		var tip := Vector3(0, 0.7, 1.2)
+		for c: Array in [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]:
+			st.set_uv(Vector2(c[0] * 0.5 + 0.5, c[1]))
+			st.add_vertex(across * float(c[0]) + tip * float(c[1]))
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scripts/flame.gdshader")
-	cone.material = m
+	m.set_shader_parameter("seed", at.x * 3.0)
+	st.set_material(m)
 	var flame := MeshInstance3D.new()
-	flame.mesh = cone
+	flame.mesh = st.commit()
 	flame.position = at
-	flame.rotation.x = PI / 2
 	flame.visible = false
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_model.add_child(flame)
 	return flame
 
@@ -158,16 +175,12 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	for wheel in _wheels:
 		wheel.rotation = Vector3(_spin, -kart.steer * 0.45 if wheel in _front else 0.0, 0)
 
-	_skid_word.visible = not _first_person
 	_skid_word.show_drift(kart, dt)
 	for i in _flames.size():
 		var flame := _flames[i]
 		flame.visible = kart.boost_time > 0.0 and not _first_person
-		# Long while the boost is fresh, shrinking as it runs out, with a quick flicker.
-		var stretch := clampf(kart.boost_time * 2.0, 0.4, 1.3) * (1.0 + 0.2 * sin(_flicker * 61.0 + i * 2.0))
-		flame.scale = Vector3(1.0, stretch, 1.0)
-		flame.position.z = 1.9 + 0.5 * stretch
-	_flicker += dt
+		# Big while the boost is fresh, shrinking as it runs out. The shader animates the fire.
+		flame.scale = Vector3.ONE * clampf(kart.boost_time * 2.0, 0.45, 1.1)
 	_tail.emission_energy_multiplier = 5.0 if kart.braking else 0.15
 	for glow in _brake_glow:
 		glow.visible = kart.braking and _body.visible

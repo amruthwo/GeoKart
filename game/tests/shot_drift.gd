@@ -6,6 +6,7 @@ const POSES: Array = [[0.3, 1], [1.2, 1], [2.6, -1], [4.2, 1], [4.2, -1]]
 
 
 func _initialize() -> void:
+	load("res://scripts/main.gd").track_index = 0
 	change_scene_to_file("res://main.tscn")
 	_run.call_deferred()
 

@@ -1,0 +1,305 @@
+class_name CityView
+extends TrackView
+## A night city built from real building footprints and heights.
+
+const LAMP_SPACING := 34.0
+const CHUNK := 160.0
+const NEON: Array[Color] = [Color(1.0, 0.2, 0.55), Color(0.2, 0.85, 1.0), Color(1.0, 0.75, 0.15), Color(0.75, 0.4, 1.0), Color(0.35, 1.0, 0.5)]
+const TONES: Array[Color] = [Color(0.62, 0.52, 0.4), Color(0.5, 0.42, 0.42), Color(0.34, 0.36, 0.5), Color(0.58, 0.4, 0.32), Color(0.42, 0.4, 0.46)]
+
+var _wheel: Node3D
+
+
+func build(source: Track) -> void:
+	super(source)
+	_build_buildings()
+	_build_lamps()
+	_build_palms()
+	_build_signs()
+	for mark: Dictionary in track.city["landmarks"]:
+		var node := Node3D.new()
+		node.position = Vector3(mark["x"], mark["y"], mark["z"])
+		add_child(node)
+		match mark["kind"]:
+			"orb": _build_orb(node, mark["r"])
+			"wheel": _build_wheel(node)
+			"tower": _build_tower(node)
+
+
+func _process(dt: float) -> void:
+	if _wheel:
+		_wheel.rotate_object_local(Vector3.BACK, dt * 0.12)
+
+
+func _road_material() -> ShaderMaterial:
+	var m := super()
+	m.set_shader_parameter("verge_dark", Vector3(0.2, 0.15, 0.13))
+	m.set_shader_parameter("verge_light", Vector3(0.36, 0.28, 0.22))
+	m.set_shader_parameter("lamp_spacing", LAMP_SPACING)
+	m.set_shader_parameter("lamp_offset", track.half_width + track.verge)
+	return m
+
+
+func _build_ground() -> void:
+	var g: Dictionary = track.city["ground"]
+	var h: Array = g["h"]
+	var cols := int(g["cols"])
+	var rows := h.size() / cols
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in h.size():
+		st.add_vertex(Vector3(g["x"] + (i % cols) * g["cell"], h[i], g["z"] + (i / cols) * g["cell"]))
+	for r in rows - 1:
+		for c in cols - 1:
+			var a := r * cols + c
+			for v: int in [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols]:
+				st.add_index(v)
+	st.generate_normals()
+	st.set_material(_flat_material(Color(0.13, 0.11, 0.16)))
+	var node := MeshInstance3D.new()
+	node.mesh = st.commit()
+	add_child(node)
+
+
+func _build_buildings() -> void:
+	var material := ShaderMaterial.new()
+	material.shader = load("res://scripts/facade.gdshader")
+	# Group neighbors into chunks so whole blocks behind the camera are skipped.
+	var chunks := {}
+	for b: Dictionary in track.city["buildings"]:
+		var key := Vector2i(floori(b["p"][0] / CHUNK), floori(b["p"][1] / CHUNK))
+		if not chunks.has(key):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			st.set_material(material)
+			chunks[key] = st
+		_add_building(chunks[key], b)
+	for st: SurfaceTool in chunks.values():
+		var node := MeshInstance3D.new()
+		node.mesh = st.commit()
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+
+
+func _add_building(st: SurfaceTool, b: Dictionary) -> void:
+	var points := PackedVector2Array()
+	for i in range(0, b["p"].size(), 2):
+		points.append(Vector2(b["p"][i], b["p"][i + 1]))
+	var area := 0.0
+	for i in points.size():
+		area += points[i].cross(points[(i + 1) % points.size()])
+	var seed: float = b["s"]
+	var tone := TONES[int(seed * 997) % TONES.size()]
+	var tall: float = b["h"] + 2.0
+	st.set_color(Color(tone.r, tone.g, tone.b, seed))
+	st.set_uv2(Vector2(tall, 0))
+	var along := 0.0
+	for i in points.size():
+		var a := points[i]
+		var c := points[(i + 1) % points.size()]
+		var run := a.distance_to(c)
+		var dir := (c - a) / maxf(run, 0.001)
+		var normal := Vector3(dir.y, 0, -dir.x) * signf(area)
+		for v: Array in [[a, 0, 0], [c, run, 0], [c, run, 1], [a, 0, 0], [c, run, 1], [a, 0, 1]]:
+			st.set_normal(normal)
+			st.set_uv(Vector2(along + v[1], v[2] * tall))
+			st.add_vertex(Vector3(v[0].x, b["y"] + v[2] * tall, v[0].y))
+		along += run
+	st.set_uv2(Vector2(tall, 1))
+	st.set_normal(Vector3.UP)
+	for i in Geometry2D.triangulate_polygon(points):
+		st.set_uv(Vector2.ZERO)
+		st.add_vertex(Vector3(points[i].x, b["y"] + tall, points[i].y))
+
+
+func _build_lamps() -> void:
+	var spots: Array[Transform3D] = []
+	var x := track.half_width + track.verge + 0.6
+	for i in int(track.length / LAMP_SPACING):
+		var side := (i % 2) * 2.0 - 1.0
+		var at := _on_road((i + 0.5) * LAMP_SPACING)
+		var origin := at.origin + at.basis.x * side * x
+		# Point each arm over the road.
+		var arm := -at.basis.x * side
+		spots.append(Transform3D(Basis(arm, Vector3.UP, arm.cross(Vector3.UP)), origin))
+	var pole := CylinderMesh.new()
+	pole.top_radius = 0.09
+	pole.bottom_radius = 0.16
+	pole.height = 8.0
+	pole.radial_segments = 6
+	pole.material = _flat_material(Color(0.2, 0.18, 0.28))
+	_multimesh(pole, spots, Vector3(0, 4, 0))
+	var arm_mesh := BoxMesh.new()
+	arm_mesh.size = Vector3(3.2, 0.12, 0.12)
+	arm_mesh.material = pole.material
+	_multimesh(arm_mesh, spots, Vector3(1.5, 7.9, 0))
+	var head := BoxMesh.new()
+	head.size = Vector3(1.1, 0.16, 0.4)
+	head.material = _flat_material(Color(1.0, 0.78, 0.45), 3.0)
+	_multimesh(head, spots, Vector3(3.0, 7.8, 0))
+
+
+func _build_palms() -> void:
+	var span: Array = track.city["palms"]
+	var spots: Array[Transform3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var x := track.half_width + track.verge + 2.2
+	var dist: float = span[0] * track.length
+	while dist < span[1] * track.length:
+		for side: float in [-1.0, 1.0]:
+			var at := _on_road(dist + rng.randf_range(-3, 3))
+			var size := rng.randf_range(0.8, 1.25)
+			spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size), at.origin + at.basis.x * side * x - Vector3.UP * 0.8))
+		dist += 15.0
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.17
+	trunk.bottom_radius = 0.27
+	trunk.height = 8.5
+	trunk.radial_segments = 7
+	trunk.material = _flat_material(Color(0.36, 0.24, 0.16), 0.12)
+	_multimesh(trunk, spots, Vector3(0, 4.25, 0))
+	_multimesh(_palm_crown(), spots, Vector3(0, 8.4, 0))
+
+
+func _palm_crown() -> Mesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ring: Array in [[8, 0.75, 2.9], [6, 1.5, 2.2]]:
+		for k: int in ring[0]:
+			var angle: float = TAU * (k + ring[1]) / ring[0]
+			var out := Vector3(cos(angle), 0, sin(angle))
+			var across := Vector3(-out.z, 0, out.x)
+			var last: Array[Vector3] = []
+			for s in 5:
+				var t := s / 4.0
+				var mid: Vector3 = out * ring[2] * t + Vector3.UP * (ring[1] * 1.1 * t - 2.6 * t * t)
+				var wide := 0.5 * sin(PI * (0.12 + 0.88 * t)) + 0.02
+				# Each frond folds down from its spine.
+				var row: Array[Vector3] = [mid - across * wide - Vector3.UP * wide * 0.5, mid, mid + across * wide - Vector3.UP * wide * 0.5]
+				if s > 0:
+					for v: Vector3 in [last[0], row[0], row[1], last[0], row[1], last[1], last[1], row[1], row[2], last[1], row[2], last[2]]:
+						st.add_vertex(v)
+				last = row
+	st.generate_normals()
+	var m := _flat_material(Color(0.14, 0.4, 0.17), 0.12)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	st.set_material(m)
+	return st.commit()
+
+
+func _build_signs() -> void:
+	var font: Font = load("res://fonts/Bangers-Regular.ttf")
+	for sign_data: Dictionary in track.city["signs"]:
+		var text: String = sign_data["text"]
+		var color := NEON[int(sign_data["color"])]
+		var side: float = sign_data["side"]
+		var road := _on_road(sign_data["at"] * track.length)
+		var node := Node3D.new()
+		# Angled toward oncoming racers.
+		var facing := (road.basis.z - road.basis.x * side * 0.45).normalized()
+		facing = Vector3(facing.x, 0, facing.z).normalized()
+		node.basis = Basis(Vector3.UP.cross(facing), Vector3.UP, facing)
+		var wide := maxf(text.length() * 0.95, 8.0)
+		node.position = road.origin + road.basis.x * side * (track.half_width + track.verge + 1.2 + wide * 0.45)
+		add_child(node)
+		_box(node, Vector3(wide + 0.8, 3.6, 0.5), Vector3(0, 8.2, 0), _flat_material(color, 1.4))
+		_box(node, Vector3(wide + 0.3, 3.1, 0.6), Vector3(0, 8.2, 0), _flat_material(Color(0.05, 0.03, 0.14)))
+		_box(node, Vector3(0.7, 7.4, 0.5), Vector3(0, 2.9, -0.1), _flat_material(Color(0.22, 0.16, 0.34)))
+		var label := Label3D.new()
+		label.text = text
+		label.font = font
+		label.font_size = 200
+		label.pixel_size = minf(0.0125, wide / (font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 200).x + 1.0) * 0.92)
+		label.outline_size = 0
+		label.modulate = color.lerp(Color.WHITE, 0.35)
+		label.position = Vector3(0, 8.2, 0.33)
+		node.add_child(label)
+
+
+func _box(parent: Node3D, size: Vector3, at: Vector3, material: Material) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = material
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.position = at
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+	return node
+
+
+func _build_orb(parent: Node3D, radius: float) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/orb.gdshader")
+	mesh.material = m
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.position.y = radius * 0.42
+	parent.add_child(node)
+
+
+func _build_wheel(parent: Node3D) -> void:
+	_wheel = Node3D.new()
+	_wheel.position.y = 50
+	_wheel.rotation.y = 0.5
+	parent.add_child(_wheel)
+	for r: float in [44.0, 41.5]:
+		var ring := TorusMesh.new()
+		ring.inner_radius = r - 0.5
+		ring.outer_radius = r + 0.5
+		ring.rings = 48
+		ring.ring_segments = 6
+		ring.material = _flat_material(Color(0.75, 0.25, 1.0), 1.6)
+		var node := MeshInstance3D.new()
+		node.mesh = ring
+		node.rotation.x = PI / 2
+		_wheel.add_child(node)
+	for k in 28:
+		var angle := TAU * k / 28
+		var out := Vector3(cos(angle), sin(angle), 0)
+		var pod := SphereMesh.new()
+		pod.radius = 1.9
+		pod.height = 3.8
+		pod.radial_segments = 10
+		pod.rings = 5
+		pod.material = _flat_material(NEON[k % NEON.size()], 1.5)
+		var node := MeshInstance3D.new()
+		node.mesh = pod
+		node.position = out * 46.2
+		_wheel.add_child(node)
+		if k % 2 == 0:
+			_box(_wheel, Vector3(41, 0.18, 0.18), out * 20.5, _flat_material(Color(0.55, 0.5, 0.75), 0.4)).rotation.z = angle
+	for side: float in [-1.0, 1.0]:
+		var leg := _box(parent, Vector3(1.4, 54, 1.4), Vector3(side * 9, 25, -3), _flat_material(Color(0.5, 0.45, 0.65), 0.25))
+		leg.rotation.z = side * 0.36
+
+
+func _build_tower(parent: Node3D) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/lattice.gdshader")
+	# Height and half-width of each level, flaring at the base like the original.
+	var levels: Array = [[0.0, 17.0], [9.0, 12.5], [19.0, 9.0], [32.0, 6.0], [52.0, 3.4], [75.0, 1.8], [96.0, 0.7]]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in levels.size() - 1:
+		var low: Array = levels[i]
+		var high: Array = levels[i + 1]
+		for k in 4:
+			var turn := Basis(Vector3.UP, k * PI / 2)
+			# The bottom level is four separate legs; above that the faces are solid lattice.
+			var spans: Array = [[-1.0, -0.45], [0.45, 1.0]] if i == 0 else [[-1.0, 1.0]]
+			for s: Array in spans:
+				for c: Array in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+					var level: Array = high if c[1] else low
+					st.set_uv(Vector2(s[c[0]] * 0.5 + 0.5, c[1]))
+					st.add_vertex(turn * Vector3(s[c[0]] * level[1], level[0], level[1]))
+	st.set_material(m)
+	var node := MeshInstance3D.new()
+	node.mesh = st.commit()
+	parent.add_child(node)
+	for deck: Array in [[19.0, 19.5], [52.0, 8.0]]:
+		_box(parent, Vector3(deck[1], 1.4, deck[1]), Vector3(0, deck[0], 0), _flat_material(Color(1.0, 0.7, 0.3), 0.8))

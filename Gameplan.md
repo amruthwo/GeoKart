@@ -35,12 +35,13 @@ The goal is stylized but detailed, not plain boxes. Google imagery can't be stor
 
 Open street-level photos of the Las Vegas Strip vary a lot: dashboard reflections, haze, traffic in front of buildings, and shots from different years. They work as reference, not as textures. A strong illustrated style hides those differences and gives every city one identity.
 
-The prototype has three looks to compare: **Polished**, **Ink** (outlines and flat shading) and **Pop** (bolder colors and halftone dots). The working choice is Ink until play-testing settles it.
+The prototype has three looks to compare: **Polished**, **Ink** (outlines and flat shading) and **Pop** (bolder colors and halftone dots). Ink is the favorite so far, to be confirmed on the Las Vegas night track.
 
 ## Handling
 
 - **Drift:** steering out of a drift holds a nearly straight slide, and steering in hooks around tight corners. Boost builds through three levels, faster in tighter drifts. A comic "SKRRRT" grows from the sliding wheel, gaining letters and color with the charge.
 - **Stunts:** press drift in the air, or on a boost strip, for a stunt and a short boost on landing.
+- **Limits:** drifts need about 38 mph to start, and going off the road slows karts below that.
 - **Steering curve:** precise near the center, stronger toward full lock.
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.
 - **Sound:** each vehicle type has its own engine character. Heavy trucks get a V8, smaller cars a four-cylinder, and electric cars a motor whine.

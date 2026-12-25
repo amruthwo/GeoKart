@@ -14,6 +14,7 @@ var centers := PackedVector3Array()
 var rights := PackedVector3Array()
 var dists := PackedFloat32Array()
 var pads := PackedFloat32Array()
+var city := {}  ## buildings, ground and landmarks for tracks made from real places
 
 
 class Hit:
@@ -36,6 +37,7 @@ static func load_file(path: String) -> Track:
 	for p in data["points"]:
 		points.append(Vector3(p[0], p[1], p[2]))
 	track._build(points)
+	track.city = data.get("city", {})
 	for f in data.get("boost_pads", []):
 		track.pads.append(float(f) * track.length)
 	return track

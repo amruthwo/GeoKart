@@ -5,6 +5,7 @@ extends Control
 signal reset_pressed
 signal camera_pressed
 signal style_pressed
+signal track_pressed
 
 enum Mode { TOUCH, TILT, PAD }
 
@@ -15,6 +16,7 @@ const TILT_DEAD := deg_to_rad(1.5)
 var mode := Mode.TOUCH
 var camera_name := ""
 var style_name := ""
+var track_name := ""
 var _touch_mode := Mode.TOUCH
 var _steer_finger := -1
 var _steer_origin := Vector2.ZERO
@@ -31,7 +33,7 @@ func _ready() -> void:
 ## Gentle near the center for small corrections, steep toward full lock.
 static func curve(x: float) -> float:
 	var a := clampf(absf(x), 0.0, 1.0)
-	return signf(x) * (0.35 * a + 0.65 * pow(a, 2.6))
+	return signf(x) * (0.45 * a + 0.55 * pow(a, 2.2))
 
 
 func read() -> KartInput:
@@ -103,6 +105,9 @@ func _press(finger: int, at: Vector2) -> void:
 	if _camera_rect().has_point(at):
 		camera_pressed.emit()
 		return
+	if _track_rect().has_point(at):
+		track_pressed.emit()
+		return
 	if _style_rect().has_point(at):
 		style_pressed.emit()
 		return
@@ -164,7 +169,12 @@ func _style_rect() -> Rect2:
 	return Rect2(size.x - 680, 20, 160, 60)
 
 
+func _track_rect() -> Rect2:
+	return Rect2(size.x - 885, 20, 190, 60)
+
+
 func _draw() -> void:
+	_pill(_track_rect(), track_name)
 	_pill(_camera_rect(), camera_name)
 	_pill(_style_rect(), style_name)
 	_pill(_mode_rect(), ["TOUCH", "TILT", "PAD"][mode])

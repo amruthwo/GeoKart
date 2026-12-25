@@ -2,6 +2,10 @@ shader_type spatial;
 // UV.x is meters from the centerline, UV.y is meters along the track.
 uniform float half_width = 7.5;
 uniform float track_length = 1000.0;
+uniform vec3 verge_dark = vec3(0.07, 0.17, 0.035);
+uniform vec3 verge_light = vec3(0.2, 0.32, 0.07);
+uniform float lamp_spacing = 0.0;  // 0 turns street lighting off
+uniform float lamp_offset = 10.0;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 
 void fragment() {
@@ -33,7 +37,15 @@ void fragment() {
 	col = mix(col, mix(vec3(0.8, 0.05, 0.06), vec3(0.88), step(0.5, fract(UV.y / 3.0))) * (0.8 + 0.25 * grain), kerb);
 
 	float grass = smoothstep(half_width, half_width + 0.25, ax + (grain - 0.5) * 0.5);
-	vec3 turf = mix(vec3(0.07, 0.17, 0.035), vec3(0.2, 0.32, 0.07), grain * 0.6 + blotch * 0.4) * (0.65 + 0.7 * fine);
+	vec3 turf = mix(verge_dark, verge_light, grain * 0.6 + blotch * 0.4) * (0.65 + 0.7 * fine);
 	ALBEDO = mix(col, turf, grass);
 	ROUGHNESS = mix(rough, 1.0, grass);
+	if (lamp_spacing > 0.0) {
+		// Lamps alternate sides. Painting their light is far cheaper than real lights.
+		float slot = floor(UV.y / lamp_spacing);
+		float side = mod(slot, 2.0) * 2.0 - 1.0;
+		vec2 from = vec2(x - side * (lamp_offset - 3.5), (fract(UV.y / lamp_spacing) - 0.5) * lamp_spacing);
+		float pool = exp(-dot(from, from) / 95.0);
+		EMISSION = ALBEDO * (vec3(1.0, 0.68, 0.36) * pool * 2.6 + vec3(0.22, 0.12, 0.34));
+	}
 }

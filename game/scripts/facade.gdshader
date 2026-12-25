@@ -1,0 +1,60 @@
+shader_type spatial;
+render_mode cull_disabled;
+// Generated building fronts at night. UV is meters along the wall and meters up.
+// UV2.x is the building height, UV2.y is 1 on roofs. COLOR is the wall tone, COLOR.a a random seed.
+
+float hash(vec2 p) {
+	p = fract(p * vec2(0.1031, 0.1030));
+	p += dot(p, p.yx + 33.33);
+	return fract((p.x + p.y) * p.x);
+}
+
+vec3 neon(float s) {
+	return 0.5 + 0.5 * cos(6.2832 * (s + vec3(0.0, 0.33, 0.67)));
+}
+
+void fragment() {
+	float seed = COLOR.a;
+	float tall = UV2.x;
+	vec3 wall = COLOR.rgb;
+	vec3 glow = vec3(0.0);
+	if (UV2.y > 0.5) {
+		ALBEDO = wall * 0.25;
+		EMISSION = wall * 0.05;
+	} else {
+		float style = floor(seed * 3.999);
+		vec2 cell = style == 1.0 ? vec2(4.6, 2.16) : (style == 2.0 ? vec2(1.9, 2.16) : vec2(2.6, 2.16));
+		vec2 at = UV / cell;
+		vec2 id = floor(at);
+		vec2 f = fract(at);
+		vec2 aa = fwidth(at) + 0.0001;
+		vec2 low = style == 1.0 ? vec2(0.03, 0.34) : (style == 2.0 ? vec2(0.26, 0.08) : vec2(0.2, 0.26));
+		vec2 inside = smoothstep(low - aa, low + aa, f) * (1.0 - smoothstep(1.0 - low * 0.8 - aa, 1.0 - low * 0.8 + aa, f));
+		float window = inside.x * inside.y;
+		float lit = step(0.5 + 0.25 * fract(seed * 17.0), hash(id + floor(seed * 911.0)));
+		float shade = hash(id * 1.7 + 31.0);
+		vec3 lamp = mix(vec3(1.0, 0.72, 0.36), vec3(0.62, 0.85, 1.0), step(0.8, shade)) * (0.55 + 0.6 * shade);
+		// Blend to an average once windows get smaller than pixels, so towers don't shimmer.
+		float far = smoothstep(0.35, 0.9, max(aa.x, aa.y));
+		glow += mix(window * lit, 0.13, far) * lamp;
+		vec3 glass = vec3(0.03, 0.04, 0.09);
+		ALBEDO = mix(wall, glass, window * (1.0 - far));
+		// Ledges between floors and between bays.
+		ALBEDO *= 1.0 - 0.35 * (1.0 - far) * step(0.93, f.y);
+
+		// Golden uplighting washing over the lower floors, as the big resorts do.
+		glow += wall * vec3(1.0, 0.7, 0.34) * (1.5 * exp(-UV.y / (6.0 + tall * 0.18)) + 0.16);
+		// Bright shopfronts at street level.
+		if (UV.y > 2.0 && UV.y < 5.2) {
+			float shop = floor(UV.x / 7.0);
+			float edge = step(0.06, fract(UV.x / 7.0)) * step(2.35, UV.y) * step(UV.y, 4.7);
+			glow = mix(glow, neon(hash(vec2(shop, seed * 53.0))) * 0.9 + 0.25, edge * step(0.35, hash(vec2(shop, seed * 91.0))));
+		}
+		// Neon crown, with chasing bulbs on some towers.
+		float crown = step(tall - 1.1, UV.y) * step(12.0, tall);
+		float chase = seed > 0.55 ? step(0.45, fract(UV.x * 0.28 - TIME * 1.4)) : 1.0;
+		glow = mix(glow, neon(seed * 7.0) * 1.7, crown * mix(0.35, 1.0, chase));
+	}
+	EMISSION = glow;
+	ROUGHNESS = 0.8;
+}

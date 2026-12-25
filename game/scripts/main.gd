@@ -1,5 +1,5 @@
 extends Node3D
-## Phase 1: drive laps of the test track.
+## Time trial: pick a track and drive laps.
 
 const SAVE := "user://records.cfg"
 const SETTINGS := "user://settings.cfg"
@@ -9,6 +9,10 @@ enum View { STANDARD, FAR, COCKPIT, BUMPER }
 const VIEW_NAMES: Array[String] = ["STANDARD", "FAR", "COCKPIT", "BUMPER"]
 const STYLE_NAMES: Array[String] = ["POLISHED", "INK", "POP"]
 const BASE_FOV := 62.0
+const TRACKS: Array[String] = ["las_vegas", "test_loop"]
+const TRACK_NAMES: Array[String] = ["LAS VEGAS", "TEST LOOP"]
+
+static var track_index := -1  ## survives reloading the scene; tools can set it first
 
 var track: Track
 var kart := KartSim.new()
@@ -21,7 +25,6 @@ var _view := KartView.new()
 var _camera := Camera3D.new()
 var _camera_yaw := 0.0
 var _hud: Dictionary[String, Label] = {}
-var _charge: ProgressBar
 var _seen_lap := 0
 var _style_quad := MeshInstance3D.new()
 var view := View.STANDARD
@@ -29,12 +32,21 @@ var style := 1
 
 
 func _ready() -> void:
-	track = Track.load_file("res://tracks/test_loop.json")
-	_build_light()
-	var world := TrackView.new()
+	var saved := ConfigFile.new()
+	saved.load(SETTINGS)
+	if track_index < 0:
+		track_index = clampi(saved.get_value("video", "track", 0), 0, TRACKS.size() - 1)
+	track = Track.load_file("res://tracks/%s.json" % TRACKS[track_index])
+	var night := not track.city.is_empty()
+	if night:
+		_build_night()
+	else:
+		_build_light()
+	var world := CityView.new() if night else TrackView.new()
 	add_child(world)
 	world.build(track)
 	add_child(_view)
+	_view.set_night(night)
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_camera.far = 900
 	_camera.near = 0.06
@@ -43,6 +55,8 @@ func _ready() -> void:
 	_build_hud()
 	controls.reset_pressed.connect(restart)
 	controls.camera_pressed.connect(func() -> void: set_view((view + 1) % VIEW_NAMES.size() as View))
+	controls.track_name = TRACK_NAMES[track_index]
+	controls.track_pressed.connect(next_track)
 	controls.style_pressed.connect(func() -> void: set_style((style + 1) % STYLE_NAMES.size()))
 	var settings := ConfigFile.new()
 	settings.load(SETTINGS)
@@ -100,6 +114,12 @@ func _process(dt: float) -> void:
 		_camera.position = at + back * reach + Vector3.UP * height
 		_camera.look_at(at - back * 5.0 + Vector3.UP)
 	_update_hud()
+
+
+func next_track() -> void:
+	track_index = (track_index + 1) % TRACKS.size()
+	_save_setting("track", track_index)
+	get_tree().reload_current_scene()
 
 
 func set_view(value: View) -> void:
@@ -178,6 +198,39 @@ func _build_light() -> void:
 	add_child(node)
 
 
+func _build_night() -> void:
+	var moon := DirectionalLight3D.new()
+	moon.rotation_degrees = Vector3(-55, 35, 0)
+	moon.light_color = Color(0.62, 0.68, 1.0)
+	moon.light_energy = 0.75
+	moon.shadow_enabled = true
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	moon.directional_shadow_max_distance = 50
+	add_child(moon)
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.015, 0.012, 0.07)
+	sky_material.sky_horizon_color = Color(0.42, 0.13, 0.38)
+	sky_material.ground_horizon_color = Color(0.3, 0.1, 0.3)
+	sky_material.ground_bottom_color = Color(0.03, 0.02, 0.08)
+	sky_material.sky_curve = 0.09
+	var sky := Sky.new()
+	sky.sky_material = sky_material
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.5, 0.42, 0.75)
+	env.ambient_light_energy = 0.75
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.2, 0.07, 0.24)
+	env.fog_density = 0.0012
+	env.fog_sky_affect = 0.0
+	var node := WorldEnvironment.new()
+	node.environment = env
+	add_child(node)
+
+
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -186,15 +239,6 @@ func _build_hud() -> void:
 	_label(layer, "times", 24, Control.PRESET_TOP_LEFT, Vector2(60, 62))
 	_label(layer, "speed", 54, Control.PRESET_CENTER_BOTTOM, Vector2(-100, -90))
 	_label(layer, "count", 150, Control.PRESET_CENTER, Vector2(-200, -200))
-	_charge = ProgressBar.new()
-	_charge.show_percentage = false
-	_charge.max_value = KartSim.TIER_TIMES[-1]
-	_charge.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_charge.offset_left = -110
-	_charge.offset_right = 110
-	_charge.offset_top = -112
-	_charge.offset_bottom = -98
-	layer.add_child(_charge)
 
 
 func _label(parent: Node, key: String, font_size: int, preset: Control.LayoutPreset, offset: Vector2) -> void:
@@ -217,9 +261,6 @@ func _update_hud() -> void:
 	_hud["times"].text = "%s\nLast %s\nBest %s" % [clock(kart.lap_time), clock(kart.last_lap), clock(best)]
 	_hud["speed"].text = "%d mph" % roundi(absf(kart.speed) * 2.237)
 	_hud["count"].text = str(ceili(countdown)) if countdown > 0 else ("GO!" if kart.lap == 0 and kart.lap_time < 0.8 else "")
-	_charge.visible = kart.drift_dir != 0
-	_charge.value = kart.drift_time
-	_charge.modulate = SkidWord.color_for(kart.drift_time)
 
 
 static func clock(seconds: float) -> String:

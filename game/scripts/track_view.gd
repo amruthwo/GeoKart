@@ -59,10 +59,15 @@ func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := t
 	add_child(node)
 
 
-func _build_road() -> void:
+func _road_material() -> ShaderMaterial:
 	var m := _shader("res://scripts/road.gdshader")
 	m.set_shader_parameter("half_width", track.half_width)
 	m.set_shader_parameter("track_length", track.length)
+	return m
+
+
+func _build_road() -> void:
+	var m := _road_material()
 	var edge := track.half_width + track.verge + 0.3
 	_sweep(PackedVector2Array([Vector2(-edge, 0), Vector2(-track.half_width, 0), Vector2(0, 0), Vector2(track.half_width, 0), Vector2(edge, 0)]), m)
 

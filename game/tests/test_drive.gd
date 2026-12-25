@@ -27,6 +27,9 @@ func _initialize() -> void:
 	_test_drift(track)
 	_test_stunts(track)
 	_test_skid_word()
+	_test_boost_control()
+	_test_grass(track)
+	_test_las_vegas()
 	quit(1 if failures else 0)
 
 
@@ -59,7 +62,7 @@ func _laps(track: Track, drifts: bool) -> Dictionary:
 	var air := 0
 	var top := 0.0
 	var tick := 0
-	while kart.lap < 2 and tick < 60 * 240:
+	while kart.lap < 2 and tick < 60 * 360:
 		var tier := kart.drift_tier()
 		kart.step(bot.drive(kart, track), track, 1.0 / 60)
 		if tier > 0 and kart.drift_dir == 0 and kart.boost_time > 0:
@@ -177,3 +180,53 @@ func _test_skid_word() -> void:
 		last = word.length()
 	check(grows and last == SkidWord.MAX_R + 2, "SKRRR grows from nothing to full length")
 	check(SkidWord.color_for(0.2).s < SkidWord.color_for(1.0).s, "the lettering gains color as it charges")
+
+
+func _test_boost_control() -> void:
+	var kart := KartSim.new()
+	var radius := kart.boost_speed / (kart.turn_rate * KartSim.BOOST_STEER)
+	check(radius < 28.0, "boosting karts turn within 28 m (%.1f m)" % radius)
+
+
+func _test_grass(track: Track) -> void:
+	var kart := KartSim.new()
+	kart.place(track, 20.0, track.half_width + 2.0)
+	kart.on_grass = true
+	kart.speed = kart.top_speed
+	var input := KartInput.new()
+	input.throttle = 1.0
+	for i in 40:
+		kart.step(input, track, 1.0 / 60)
+	check(kart.on_grass and kart.speed < KartSim.DRIFT_MIN_SPEED, "grass slows the kart below drifting speed (%.1f m/s)" % kart.speed)
+	input.drift = true
+	input.steer = 0.6
+	var drifted := false
+	for i in 10:
+		kart.step(input, track, 1.0 / 60)
+		drifted = drifted or kart.drift_dir != 0
+	check(not drifted, "no drifting on grass")
+	kart.place(track, 20.0)
+	kart.on_grass = false
+	kart.speed = KartSim.DRIFT_MIN_SPEED - 3.0
+	input.throttle = 0.4
+	for i in 10:
+		kart.step(input, track, 1.0 / 60)
+		drifted = drifted or kart.drift_dir != 0
+	check(not drifted, "no drifting below the minimum speed")
+
+
+func _test_las_vegas() -> void:
+	var vegas := Track.load_file("res://tracks/las_vegas.json")
+	print("-- Las Vegas %.0f m" % vegas.length)
+	_test_geometry(vegas)
+	var slow := _laps(vegas, false)
+	var fast := _laps(vegas, true)
+	check(slow["lap"] >= 2 and fast["lap"] >= 2, "bots finish Las Vegas")
+	var clear := true
+	for b: Dictionary in vegas.city["buildings"]:
+		for i in range(0, b["p"].size(), 2):
+			var p := Vector3(b["p"][i], 0, b["p"][i + 1])
+			var hit := vegas.locate(p)
+			var gap := Vector2(p.x, p.z).distance_to(Vector2(vegas.point_at(hit.dist).x, vegas.point_at(hit.dist).z))
+			clear = clear and gap > vegas.half_width + vegas.verge
+	check(clear, "no building stands on the road")

@@ -3,10 +3,13 @@ extends RefCounted
 ## Arcade driving model. Depends only on KartInput, the track and dt.
 
 const GRAVITY := 28.0
-const DRIFT_MIN_SPEED := 12.0
+const DRIFT_MIN_SPEED := 17.0  ## about 38 mph, faster than grass allows
+const GRASS_LIMIT := 0.46      ## share of top speed
+const GRASS_BOOST := 0.62      ## share of boost speed
+const BOOST_STEER := 1.25      ## extra steering while boosting, so boosts stay controllable
 const TIER_TIMES: Array[float] = [1.1, 2.4, 4.0]
 const TIER_BOOSTS: Array[float] = [0.6, 1.2, 2.0]
-# How hard a drift turns when steering out of it, neutral, and into it, relative to turn_rate.
+# How hard a drift turns when steering out of it, neutral, and into it, relative to drift_rate.
 const DRIFT_OUT := 0.06
 const DRIFT_NEUTRAL := 0.62
 const DRIFT_IN := 1.65
@@ -17,8 +20,9 @@ const BODY := 1.1
 # Tuning. Vehicle classes will override these.
 var top_speed := 31.0
 var accel := 17.0
-var turn_rate := 0.98
-var grip := 7.0
+var turn_rate := 1.25
+var drift_rate := 0.98
+var grip := 9.0
 var drift_grip := 2.6
 var boost_speed := 42.0
 
@@ -76,15 +80,15 @@ func drift_tier() -> int:
 
 func step(input: KartInput, track: Track, dt: float) -> void:
 	lap_time += dt
-	steer = move_toward(steer, clampf(input.steer, -1, 1), 7.0 * dt)
+	steer = move_toward(steer, clampf(input.steer, -1, 1), 9.0 * dt)
 	braking = input.brake > 0.0
 	_update_drift(input, dt)
 	_update_speed(input, dt)
 
-	var rate := -steer * turn_rate
+	var rate := -steer * turn_rate * (BOOST_STEER if boost_time > 0.0 else 1.0)
 	if drift_dir != 0:
 		# Steering out of the drift holds a nearly straight slide; steering in hooks around tight corners.
-		rate = -drift_dir * turn_rate * drift_turn()
+		rate = -drift_dir * drift_rate * drift_turn()
 	var speed_factor := clampf(absf(speed) / 9.0, 0.0, 1.0) * signf(speed)
 	yaw += rate * speed_factor * (1.0 if grounded else 0.35) * dt
 	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1)
@@ -142,10 +146,10 @@ func _update_drift(input: KartInput, dt: float) -> void:
 	if _stunt_pending:
 		return
 	if drift_dir == 0:
-		if input.drift and absf(steer) > 0.25 and speed > DRIFT_MIN_SPEED:
+		if input.drift and absf(steer) > 0.25 and speed > DRIFT_MIN_SPEED and not on_grass:
 			drift_dir = 1 if steer > 0 else -1
 			drift_time = 0.0
-	elif not input.drift or speed < DRIFT_MIN_SPEED * 0.7:
+	elif not input.drift or speed < DRIFT_MIN_SPEED * 0.92:
 		var tier := drift_tier()
 		if tier > 0 and not input.drift:
 			boost_time = maxf(boost_time, TIER_BOOSTS[tier - 1])
@@ -159,9 +163,9 @@ func _update_drift(input: KartInput, dt: float) -> void:
 func _update_speed(input: KartInput, dt: float) -> void:
 	boost_time = maxf(boost_time - dt, 0.0)
 	if boost_time > 0.0:
-		speed = move_toward(speed, boost_speed, 45.0 * dt)
+		speed = move_toward(speed, boost_speed * (GRASS_BOOST if on_grass else 1.0), 45.0 * dt)
 		return
-	var limit := top_speed * (0.55 if on_grass else 1.0)
+	var limit := top_speed * (GRASS_LIMIT if on_grass else 1.0)
 	if speed > limit:
 		speed = move_toward(speed, limit, (26.0 if on_grass else 14.0) * dt)
 	elif input.throttle > 0.0 and input.brake <= 0.0:

@@ -5,7 +5,8 @@ extends Node3D
 
 const MAX_R := 5
 const SPACING := 0.56
-const START := 1.45       ## meters from the kart's center to the nearest letter
+const SIZE := 0.75
+const START := 1.35       ## meters from the kart's center to the nearest letter
 const BURST_TIME := 0.55
 const FADE_TIME := 0.18
 const COLORS: Array[Color] = [Color(0.93, 0.95, 1.0), Color(0.1, 0.62, 1.0), Color(1.0, 0.5, 0.0), Color(1.0, 0.05, 0.62)]
@@ -17,6 +18,7 @@ var _charge := 0.0
 var _burst := 0.0
 var _fade := 0.0
 var _clock := 0.0
+var first_person := false
 
 
 func _ready() -> void:
@@ -82,6 +84,8 @@ func show_drift(kart: KartSim, dt: float) -> void:
 		_text = ""
 	# Face backward along the direction of travel, which is where the camera sits.
 	rotation.y = kart.travel - kart.yaw
+	# In the cockpit and bumper cameras the word rides beside the road ahead instead.
+	position = Vector3(0, 0.3, -6.5).rotated(Vector3.UP, rotation.y) if first_person else Vector3.ZERO
 	_layout()
 
 
@@ -92,9 +96,9 @@ func _layout() -> void:
 	var color := color_for(_charge)
 	if _burst > 0.0:
 		color = color.lerp(Color.WHITE, 0.6 * (1.0 - smoothstep(0.0, 0.3, out)))
-	var grow := lerpf(0.75, 1.0, power)
+	var grow := SIZE * lerpf(0.75, 1.0, power)
 	var count := _text.length()
-	var snap := 1.0 - pow(1.0 - minf(out * 4.0, 1.0), 3.0)
+	var snap := 0.0 if first_person else 1.0 - pow(1.0 - minf(out * 4.0, 1.0), 3.0)
 	for i in _letters.size():
 		var letter := _letters[i]
 		letter.visible = i < count
@@ -108,9 +112,9 @@ func _layout() -> void:
 		var trail := Vector3(_side * (START + steps * SPACING * grow), 0.75 + steps * 0.13 * grow, 1.0)
 		# On release the word swings to the middle, arched over the tailgate.
 		var middle := i - (count - 1) / 2.0
-		var arch := Vector3(middle * 0.5 * (1.0 + 0.25 * out), 1.25 - middle * middle * 0.025 + out * 0.2, 2.1)
+		var arch := Vector3(middle * 0.5 * SIZE * (1.0 + 0.25 * out), 1.25 - middle * middle * 0.025 + out * 0.2, 2.1)
 		letter.position = trail.lerp(arch, snap) + Vector3(sin(phase) * shake * 0.5, cos(phase * 1.3) * shake, 0)
 		letter.rotation.z = lerpf(_side * 0.2, -middle * 0.05, snap) + sin(phase * 0.7) * 0.06
-		letter.scale = Vector3.ONE * lerpf(grow * (1.0 + 0.03 * steps), 0.9 + 0.35 * sin(snap * PI), snap)
+		letter.scale = Vector3.ONE * lerpf(grow * (1.0 + 0.03 * steps), SIZE * (0.9 + 0.35 * sin(snap * PI)), snap)
 		letter.modulate = Color(color, alpha)
 		letter.outline_modulate.a = alpha
