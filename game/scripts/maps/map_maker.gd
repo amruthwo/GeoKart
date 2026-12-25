@@ -37,6 +37,7 @@ var _ticket := 0               ## so late answers to old questions are ignored
 var _card: Control
 var _made := {}
 var _made_id := ""
+var _redo := {}                ## an older track being rebuilt: {"id", "name", "look"}
 
 
 func _ready() -> void:
@@ -116,7 +117,7 @@ func _draw_top(top: Control) -> void:
 	elif _busy == "route":
 		words = "FINDING THE WAY..."
 	elif _busy == "build":
-		words = "BUILDING YOUR TRACK %d%%" % int(_maker.progress * 100.0)
+		words = "%s %d%%" % ["BUILDING YOUR TRACK" if _redo.is_empty() else "UPDATING YOUR TRACK", int(_maker.progress * 100.0)]
 	elif not _route.is_empty() and Time.get_ticks_msec() >= _hint_until:
 		var meters: float = _route["length"] * TrackMaker.SCALE
 		words = "%s, ABOUT %.1f KM" % ["LOOP" if _route["loop"] else "A TO B", meters / 1000.0]
@@ -124,8 +125,8 @@ func _draw_top(top: Control) -> void:
 	if _card == null:
 		Ink.plate(top, Rect2(34, size.y - 104, wide, 46), Color(0.17, 0.11, 0.36), 8)
 		Ink.text(top, words, Vector2(34 + wide / 2, size.y - 81), 28)
-	top.draw_rect(Rect2(0, size.y - 38, 520, 38), Color(1, 1, 1, 0.8))
-	top.draw_string(ThemeDB.fallback_font, Vector2(36, size.y - 18), "© OpenStreetMap contributors · OpenFreeMap © OpenMapTiles", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ink.DARK)
+	top.draw_rect(Rect2(0, size.y - 38, 960, 38), Color(1, 1, 1, 0.8))
+	top.draw_string(ThemeDB.fallback_font, Vector2(36, size.y - 18), "© OpenStreetMap contributors · OpenFreeMap © OpenMapTiles · Sentinel-2 cloudless by EOX (Copernicus data 2016 & 2017)", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ink.DARK)
 
 
 func _say(words: String) -> void:
@@ -145,6 +146,20 @@ func _find(words: String) -> void:
 		_hint_until = 0
 		_place = found[3]
 		canvas.fly(found[0], found[1], found[2]))
+
+
+## Builds a saved track again from its recipe, to bring it up to date.
+func rebuild(id: String) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TrackShelf.path(id)))
+	var recipe: Dictionary = data["recipe"]
+	set_way(int(recipe["way"]) as Way)
+	_redo = {"id": id, "name": data["name"], "look": data["city"].get("look", "day")}
+	_stops.assign(recipe["stops"])
+	_line = recipe["line"]
+	_forget()
+	var first: Array = (_stops if way != Way.DRAW else _line)[0]
+	canvas.go.call_deferred(first[0], first[1], 13.0)
+	_plan()
 
 
 # --- Choosing the way
@@ -294,6 +309,8 @@ func _find_way(keys: Array[Vector2i]) -> void:
 		shown.append([(_net.origin.x + p.x / _net.tile_size) / n, (_net.origin.y + p.y / _net.tile_size) / n])
 	canvas.route = shown
 	canvas.refresh()
+	if not _redo.is_empty():
+		build()
 
 
 func _to_net(p: Array) -> Vector2:
@@ -312,9 +329,12 @@ func build() -> void:
 	for key in _net_keys:
 		tiles[key] = store.tiles[Vector3i(key.x, key.y, RoadNet.ZOOM)]["tile"]
 		heights[key] = store.heights[key]
-	var title := _name()
+	var title: String = _redo.get("name", "") if not _redo.is_empty() else _name()
+	var look: String = _redo.get("look", "day")
+	var photos := store.photos.duplicate()
+	var horizon := store.horizon.duplicate()
 	_task = WorkerThreadPool.add_task(func() -> void:
-		var made := _maker.make(title, _route, _net, tiles, heights, "day")
+		var made := _maker.make(title, _route, _net, tiles, heights, look, photos, horizon)
 		_built.call_deferred(made))
 
 
@@ -343,7 +363,12 @@ func _built(made: Dictionary) -> void:
 	if made.has("error"):
 		_say(made["error"])
 		return
+	made["recipe"] = {"way": way, "stops": _stops.duplicate(true), "line": _line.duplicate(true)}
 	_made = made
+	if not _redo.is_empty():
+		var id := TrackShelf.save(made, _redo["id"])
+		race_pressed.emit(id)
+		return
 	_made_id = TrackShelf.save(made)
 	if _made_id == "":
 		_say("COULDN'T SAVE THE TRACK")

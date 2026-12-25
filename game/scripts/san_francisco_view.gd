@@ -9,6 +9,7 @@ const PAINT: Array[Color] = [
 ]
 
 var _near := PackedVector2Array()
+var bays := true       ## bay windows on houses
 var _winding := 1.0   ## which way round the current building's outline runs
 
 
@@ -43,7 +44,7 @@ func _build_extras() -> void:
 		var low := INF
 		for h: float in track.city["ground"]["h"]:
 			low = minf(low, h)
-		water.material = _flat_material(Color(0.3, 0.27, 0.25))
+		water.material = _flat_material(Color(0.3, 0.27, 0.25) if not track.city.has("region") else Color(0.38, 0.4, 0.27))
 		SetPieces.add(self, water, Vector3(track.centers[0].x, low - 4.0, track.centers[0].z))
 	_build_trees()
 	_build_flowers()
@@ -113,7 +114,7 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 			_shelf(st, a - e, c + e, o, b["y"] + tall + 0.15, tall, buried)
 			# Bay windows.
 			var low := buried + 3.0
-			if tall - 1.0 - low > 2.4:
+			if bays and tall - 1.0 - low > 2.4:
 				var count := int(run / 5.4)
 				for k in count:
 					var mid := a.lerp(c, (k + 0.5) / count)

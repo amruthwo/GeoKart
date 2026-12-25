@@ -125,7 +125,14 @@ Everything happens on the phone, with no GeoKart server. Streets, water, parks a
 - **Stops:** tap up to 12 places, and the game finds a loop through them. It avoids using the same street twice.
 - **Draw:** drag a finger along the streets. Ending near the start makes a loop, otherwise it's A to B.
 
-Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Tracks can be up to 9 km and raced by day, at sunset or at night. Still to come: sharing tracks with friends, landmarks, and signs with more jokes.
+Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Tracks can be up to 9 km and raced by day, at sunset or at night. Still to come: sharing tracks with friends, famous landmarks, and signs with more jokes.
+
+- **Bridges and tunnels:** the map says which roads are bridges, tunnels and ramps, and how they stack. The race climbs over, dives under, and passes below other streets. Long bridges over water get towers and cables.
+- **No cliffs:** some elevation tiles are blank. They're filled in from coarser ones, and the road has a maximum steepness whatever the data says.
+- **Regional looks:** 17 kits, chosen by location, set the roofs, balconies, building heights, trees and roadside things. Turkey gets hipped tile roofs, balconies, simit carts, and hot-air balloons.
+- **Layers of scenery:** crowds, lamps and bunting by the road, then houses, then side streets with parked cars, then hills shaped by the real horizon. Generated houses fill gaps where the map has none.
+- **Satellite view:** only colors the ground. At 10 m per pixel it can't show buildings or signs.
+- **Older tracks** saved with their route are rebuilt when the track maker improves.
 
 ## Coin shop (draft)
 

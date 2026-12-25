@@ -263,6 +263,42 @@ for kind, lat, lon, radius in PLACE.get("landmarks", []):
     landmarks.append({"kind": kind, "x": x, "z": z, "y": y, "r": radius, "yaw": round(math.atan2(near.x - p.x, near.y - p.y), 3)})
     heroes.append(p.buffer(radius + 1))
 
+parks = [Polygon([to_local(p["lat"], p["lon"]) for p in e["geometry"]]).buffer(0) for e in roads if e.get("tags", {}).get("leisure") == "park" and len(e["geometry"]) > 3]
+green = unary_union(parks) if parks else Polygon()
+# --- Ground
+CELL = 10.0
+lo, hi = path.min(0) - 230, path.max(0) + 230
+for m in landmarks:
+    # Reach out to landmarks on dry land, but let the ones at sea stand in the water.
+    if m["y"] > SEA + 1:
+        lo, hi = np.minimum(lo, (m["x"] - 90, m["z"] - 90)), np.maximum(hi, (m["x"] + 90, m["z"] + 90))
+cols, nrows = (int(v) for v in (hi - lo) / CELL + 1)
+gx, gz = np.meshgrid(lo[0] + np.arange(cols) * CELL, lo[1] + np.arange(nrows) * CELL)
+h = height(gx.ravel(), gz.ravel()) - 0.5
+near = STRtree([Point(p) for p in path])
+grass = []
+for i, (x, z) in enumerate(zip(gx.ravel(), gz.ravel())):
+    q = Point(x, z)
+    grass.append(int(green.contains(q)))
+    if ring.distance(q) < SHOULDER + CELL * 1.6:
+        # Stay under every bit of road close by, not only the nearest.
+        around = near.query(q.buffer(SHOULDER + CELL * 1.2))
+        h[i] = min(h[i], ys[around].min() - 0.9 if len(around) else h[i])
+
+
+def land(x, z):
+    """Height of the ground as drawn, which can differ from the real one near the road."""
+    fx, fz = (x - lo[0]) / CELL, (z - lo[1]) / CELL
+    i, k = int(fx), int(fz)
+    if i < 0 or k < 0 or i >= cols - 1 or k >= nrows - 1:
+        return float(height(x, z)[0])
+    a, u, v = k * cols + i, fx - i, fz - k
+    if u + v <= 1:
+        return float(h[a] + (h[a + 1] - h[a]) * u + (h[a + cols] - h[a]) * v)
+    d = h[a + cols + 1]
+    return float(d + (h[a + cols] - d) * (1 - u) + (h[a + 1] - d) * (1 - v))
+
+
 signs, sign_pads = [], []
 
 
@@ -296,21 +332,19 @@ if "slalom" in PLACE:
                 flowers.append(round2(x, z, height(x, z)[0]))
                 flowers[-1][2] = round(float(np.interp(i, np.arange(len(ys)) * L / len(ys), ys)), 1)
 
-parks = [Polygon([to_local(p["lat"], p["lon"]) for p in e["geometry"]]).buffer(0) for e in roads if e.get("tags", {}).get("leisure") == "park" and len(e["geometry"]) > 3]
-green = unary_union(parks) if parks else Polygon()
 rng = np.random.default_rng(5)
 trees = []
 for i in np.arange(0, L, 13.0):
     for side in (1, -1):
         if not span[0] - 5 < i < span[1] + 5 and rng.random() < 0.55 and is_free(i, side, 1.6, 0.8):
             x, z = beside(i, side, 1.6)
-            trees.append(round2(x, z, height(x, z)[0]))
+            trees.append(round2(x, z, land(x, z)))
 for park in parks:
     a, b, c, d = park.bounds
     for _ in range(int(park.area / 160)):
         q = Point(rng.uniform(a, c), rng.uniform(b, d))
         if park.contains(q) and SHOULDER + 3 < ring.distance(q) < 160:
-            trees.append(round2(q.x, q.y, height(q.x, q.y)[0]))
+            trees.append(round2(q.x, q.y, land(q.x, q.y)))
 
 # --- Buildings, with room cut out for everything above
 tones = json.loads((CACHE / "tones.json").read_text()) if (CACHE / "tones.json").exists() else {}
@@ -347,7 +381,7 @@ for key, t, poly in raw:
     if poly.geom_type != "Polygon" or poly.is_empty:
         continue
     corners = np.array(poly.exterior.coords)[:-1]
-    ground_y = height(*corners.T)
+    ground_y = np.array([land(*c) for c in [*corners, poly.centroid.coords[0]]])
     low, mid = float(ground_y.min()) - 1.0, float(ground_y.mean())
     b = {"p": round2(*corners.ravel()), "h": round(tall * SCALE + mid - low, 1), "y": round(low, 1), "b": round(mid - low, 1), "s": round(seed, 3)}
     if away < 40 and tall < 24:
@@ -356,26 +390,6 @@ for key, t, poly in raw:
         b["c"] = stylize(tones[key]["rgb"])
         sampled += 1
     buildings.append(b)
-
-# --- Ground
-CELL = 10.0
-lo, hi = path.min(0) - 230, path.max(0) + 230
-for m in landmarks:
-    # Reach out to landmarks on dry land, but let the ones at sea stand in the water.
-    if m["y"] > SEA + 1:
-        lo, hi = np.minimum(lo, (m["x"] - 90, m["z"] - 90)), np.maximum(hi, (m["x"] + 90, m["z"] + 90))
-cols, nrows = (int(v) for v in (hi - lo) / CELL + 1)
-gx, gz = np.meshgrid(lo[0] + np.arange(cols) * CELL, lo[1] + np.arange(nrows) * CELL)
-h = height(gx.ravel(), gz.ravel()) - 0.5
-near = STRtree([Point(p) for p in path])
-grass = []
-for i, (x, z) in enumerate(zip(gx.ravel(), gz.ravel())):
-    q = Point(x, z)
-    grass.append(int(green.contains(q)))
-    if ring.distance(q) < SHOULDER + CELL * 1.6:
-        # Stay under every bit of road close by, not only the nearest.
-        around = near.query(q.buffer(SHOULDER + CELL * 1.2))
-        h[i] = min(h[i], ys[around].min() - 0.9 if len(around) else h[i])
 
 OUT.write_text(json.dumps({
     "name": PLACE["name"], "width": WIDTH, "verge": VERGE, "points": points,

@@ -20,7 +20,11 @@ void fragment() {
 	vec3 wall = COLOR.rgb;
 	vec3 trim = mix(vec3(0.95, 0.93, 0.88), wall * 0.45, step(0.8, fract(seed * 23.0)));
 	vec3 col;
-	if (UV2.y > 0.5) {
+	if (UV2.y > 1.5) {
+		// Roof tiles, and other plain painted parts.
+		float row = fract(UV.y * 1.8);
+		col = wall * (1.0 - 0.22 * step(0.82, row) * (1.0 - smoothstep(0.1, 0.4, fwidth(UV.y * 1.8))) * step(0.01, UV.x + UV.y));
+	} else if (UV2.y > 0.5) {
 		col = mix(vec3(0.42, 0.4, 0.4), wall, 0.25);
 	} else {
 		float y = UV.y + UV2.y;

@@ -62,6 +62,13 @@ func _initialize() -> void:
 				var hit := track.locate(Vector3(b["p"][i], 0, b["p"][i + 1])) if track.has_method("locate") else null
 				if hit and absf(hit.lateral) < track.half_width + track.verge and hit.dist > 1.0 and hit.dist < track.length - 1.0:
 					blocked += 1
+		var floating := 0
+		for b: Dictionary in made["city"]["buildings"]:
+			for i in range(0, b["p"].size(), 2):
+				floating += int(b["y"] > maker._land(Vector2(b["p"][i], b["p"][i + 1])) + 0.1)
+		for t: Array in made["city"]["trees"]:
+			floating += int(absf(t[2] - maker._land(Vector2(t[0], t[1]))) > 0.3)
+		check(floating == 0, "%s: nothing floats above the ground (%d do)" % [what, floating])
 		check(blocked == 0, "%s: no building stands on the road (%d corners)" % [what, blocked])
 		var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 1, 3)
 		var drivers: Array[CpuDriver] = []
@@ -73,5 +80,21 @@ func _initialize() -> void:
 				inputs.append(drivers[i].drive(race.karts[i], track))
 			race.step(inputs, 1.0 / 60.0)
 		check(race.karts.all(func(k: KartSim) -> bool: return k.finish_time > 0.0), "%s: all eight karts finish" % what)
+	# A blank elevation tile once dropped the road 670 m.
+	var holed := image.duplicate() as Image
+	holed.fill_rect(Rect2i(0, 0, 256, 128), Color.BLACK)
+	check(GeoStore.has_holes(holed) and not GeoStore.has_holes(image), "blank elevation is noticed")
+	var bare := TrackMaker.new().make("Holes", around, net, {key: tile}, {key: holed}, "day")
+	var bumpy := Track.from_data(JSON.parse_string(JSON.stringify(bare)))
+	var worst := 0.0
+	for i in bumpy.size() - 1:
+		worst = maxf(worst, absf(bumpy.centers[i + 1].y - bumpy.centers[i].y) / bumpy.centers[i].distance_to(bumpy.centers[i + 1]))
+	check(worst < 0.5, "even with half the elevation missing there are no cliffs (%d%%)" % int(worst * 100))
+	var flat := Image.create(256, 256, false, Image.FORMAT_RGB8)
+	flat.fill(Color8(131, 132, 0))   # 900 m
+	GeoStore.mend(holed, flat, key, 4)
+	var fixed := holed.get_pixel(40, 40)
+	check(not GeoStore.has_holes(holed) and absf(fixed.r8 * 256.0 + fixed.g8 - 32768.0 - 900.0) < 2.0, "holes are filled from the coarser map")
+	check(Region.at(39.93, 32.85) == "anatolia" and Region.at(41.02, 28.97) == "anatolia" and Region.at(35.68, 139.7) == "eastasia" and Region.at(41.22, -111.97) == "mountainwest" and Region.at(51.5, -0.12) == "britain", "places get the right regional look")
 	check(GeoTile.loud("Beşiktaş", 0.58, 0.375) == "BEŞİKTAŞ", "Turkish capitals keep their dots")
 	quit(1 if failures else 0)

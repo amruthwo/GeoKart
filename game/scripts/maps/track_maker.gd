@@ -16,13 +16,10 @@ const LIFT := 8.5           ## how far a flyover clears the road below
 const REACH := 230.0
 const SHORTEST := 450.0
 const LONGEST := 9000.0
-const PALETTES := {
-	"pastel": [Color(0.96, 0.78, 0.55), Color(0.66, 0.85, 0.87), Color(0.97, 0.7, 0.68), Color(0.76, 0.86, 0.66), Color(0.82, 0.73, 0.92), Color(0.98, 0.9, 0.66), Color(0.93, 0.92, 0.88)],
-	"terracotta": [Color(0.95, 0.72, 0.5), Color(0.96, 0.84, 0.62), Color(0.88, 0.56, 0.42), Color(0.94, 0.9, 0.8), Color(0.86, 0.68, 0.58), Color(0.98, 0.78, 0.6), Color(0.72, 0.78, 0.76)],
-	"brick": [Color(0.72, 0.36, 0.28), Color(0.82, 0.5, 0.36), Color(0.62, 0.34, 0.32), Color(0.86, 0.78, 0.66), Color(0.55, 0.45, 0.42), Color(0.75, 0.68, 0.6)],
-	"sand": [Color(0.93, 0.82, 0.62), Color(0.88, 0.74, 0.54), Color(0.96, 0.9, 0.76), Color(0.82, 0.66, 0.5), Color(0.9, 0.84, 0.74)],
-	"bright": [Color(0.98, 0.76, 0.2), Color(0.2, 0.7, 0.8), Color(0.95, 0.42, 0.4), Color(0.45, 0.75, 0.4), Color(0.94, 0.9, 0.82), Color(0.9, 0.5, 0.72)],
-}
+const VERSION := 2          ## tracks made by older versions are rebuilt when opened
+const DECK := 6.5           ## height of each bridge level
+const RAMP := 0.11          ## how steeply roads climb to bridges and dip into tunnels
+const NEARBY := 170.0       ## how far out streets are drawn
 
 var progress := 0.0
 var _tiles := {}            ## Vector2i: GeoTile
@@ -36,13 +33,21 @@ var _crossings: Array[Vector2i] = []
 var _buckets := {}
 var _base := 0.0
 var _rng := RandomNumberGenerator.new()
+var _photos := {}
+var _horizon := {}
+var _kit := {}
+var _busy := {}             ## 6 m squares that something already stands on
+var _ground := {}
+var _spans: Array[Array] = []   ## [first, last, kind] along the path
 
 
 ## Returns the track, or {"error": text}.
-func make(title: String, route: Dictionary, net: RoadNet, tiles: Dictionary, heights: Dictionary, look: String) -> Dictionary:
+func make(title: String, route: Dictionary, net: RoadNet, tiles: Dictionary, heights: Dictionary, look: String, photos := {}, horizon := {}) -> Dictionary:
 	_net = net
 	_tiles = tiles
 	_heights = heights
+	_photos = photos
+	_horizon = horizon
 	_loop = route["loop"]
 	_rng.seed = hash(title) + int(route["length"])
 	_lay(route["line"], route["kinds"])
@@ -216,6 +221,8 @@ func _texel(x: int, y: int) -> float:
 	if image == null:
 		return maxf(_base, 0.0)
 	var c := image.get_pixel(posmod(x, 256), posmod(y, 256))
+	if c.r8 < 80:
+		return maxf(_base, 0.0) if _base < INF else 0.0   # a hole in the data
 	return maxf((c.r8 * 256.0 + c.g8 + c.b8 / 256.0) - 32768.0, -2.0)
 
 
@@ -237,44 +244,112 @@ func _raise() -> void:
 	var land := PackedFloat32Array()
 	for p in _path:
 		land.append(_elevation(p))
-		_base = minf(_base, land[-1])
+	# Judge the lowest point after leaving out strays, so one bad reading can't move the whole track.
+	var sorted := land.duplicate()
+	sorted.sort()
+	_base = sorted[n / 50]
 	for i in n:
 		land[i] = (land[i] - _base) * SCALE
-	# Bridges and tunnels run straight from end to end, whatever the ground does.
-	var i := 0
-	while i < n:
-		if _kinds[i] == RoadNet.GROUND:
-			i += 1
-			continue
-		var j := i
-		while j < n and _kinds[j] != RoadNet.GROUND:
-			j += 1
-		var a := land[_at(i - 4)]
-		var b := land[_at(j + 4)]
-		for k in range(i, j):
-			land[k] = lerpf(a, b, float(k - i + 4) / (j - i + 8))
-		i = j
-	_tall = _blur(land, 14)
-	# Cap the steepest hills by working outward from both directions.
-	for turn in 3:
-		for k in (n if _loop else n - 1):
-			var m := _at(k + 1)
-			var over := absf(_tall[m] - _tall[k]) - STEEPEST * STEP
-			if over > 0.0:
-				var way := signf(_tall[m] - _tall[k])
-				_tall[k] += way * over / 2.0
-				_tall[m] -= way * over / 2.0
-	_tall = _blur(_tall, 2)
-	# Flyovers where the route crosses itself: the higher road goes over.
+	land = _blur(land, 14)
+	_tall = land.duplicate()
+	_find_spans()
+	for span in _spans:
+		_lay_span(land, span[0], span[1], span[2])
+	_tall = _limit(_blur(_tall, 3))
+	# Flyovers where the route crosses itself: the bridge goes over, or else the higher road.
 	for c in _crossings:
 		var over := c.x if _tall[c.x] > _tall[c.y] else c.y
+		if RoadNet.is_bridge(_kinds[c.x]) != RoadNet.is_bridge(_kinds[c.y]):
+			over = c.x if RoadNet.is_bridge(_kinds[c.x]) else c.y
 		var under := c.y if over == c.x else c.x
 		var lift := LIFT - (_tall[over] - _tall[under])
 		if lift > 0.0:
 			for k in range(-26, 27):
 				if _loop or (over + k >= 0 and over + k < n):
 					_tall[_at(over + k)] += lift * (0.5 + 0.5 * cos(PI * clampf((absf(k) - 5.0) / 21.0, 0.0, 1.0)))
+			_spans.append([over - 9, over + 9, 1])
+	_tall = _limit(_tall)
 	_bucket()
+
+
+## The closest road with no slope steeper than allowed. However bad the elevation data is, there are no cliffs.
+func _limit(tall: PackedFloat32Array) -> PackedFloat32Array:
+	var n := tall.size()
+	var most := STEEPEST * STEP
+	var high := tall.duplicate()
+	var low := tall.duplicate()
+	var turns := 2 if _loop else 1
+	for k in range(1, n * turns):
+		var i := k % n
+		var b := (k - 1) % n
+		if not _loop and i == 0:
+			continue
+		high[i] = maxf(high[i], high[b] - most)
+		low[i] = minf(low[i], low[b] + most)
+	for k in range(n * turns - 2, -1, -1):
+		var i := k % n
+		var b := (k + 1) % n
+		if not _loop and i == n - 1:
+			continue
+		high[i] = maxf(high[i], high[b] - most)
+		low[i] = minf(low[i], low[b] + most)
+	for i in n:
+		tall[i] = (high[i] + low[i]) / 2.0
+	return tall
+
+
+func _find_spans() -> void:
+	_spans.clear()
+	var n := _path.size()
+	var first := 0
+	if _loop:
+		while first < n and _kinds[first] != RoadNet.GROUND:
+			first += 1
+		if first == n:
+			return
+	var i := first
+	while i < first + n:
+		var k := _kinds[i % n]
+		if k == RoadNet.GROUND:
+			i += 1
+			continue
+		var j := i
+		while j < first + n and _kinds[j % n] != RoadNet.GROUND and RoadNet.is_bridge(_kinds[j % n]) == RoadNet.is_bridge(k):
+			k = maxi(k, _kinds[j % n])
+			j += 1
+		if (j - i) * STEP >= 8.0:
+			_spans.append([i, j - 1, k])
+		i = j
+
+
+## Puts a bridge over whatever is below it, or a tunnel under what's above, with ramps at both ends.
+func _lay_span(land: PackedFloat32Array, first: int, last: int, kind: int) -> void:
+	var a := land[_at(first - 2)]
+	var b := land[_at(last + 2)]
+	var count := last - first + 1
+	var up := RoadNet.is_bridge(kind)
+	var low := INF
+	for i in range(first - 3, last + 4):
+		low = minf(low, land[_at(i)])
+	var hump := clampf(count * STEP * 0.02, 0.0, 7.0) if count * STEP > 150.0 else 0.0
+	for i in range(first, last + 1):
+		var t := float(i - first + 1) / (count + 1)
+		var line := lerpf(a, b, t)
+		if up:
+			_tall[_at(i)] = maxf(line, low + DECK * kind) + hump * sin(PI * t)
+		else:
+			_tall[_at(i)] = minf(line, land[_at(i)] - DECK - 1.0)
+	for way: int in [-1, 1]:
+		var from := first if way < 0 else last
+		var y := _tall[_at(from)]
+		for k in range(1, 70):
+			var i := from + k * way
+			if not _loop and (i < 0 or i >= _path.size()):
+				break
+			y += (-RAMP if up else RAMP) * STEP
+			if (up and y <= _tall[_at(i)]) or (not up and y >= _tall[_at(i)]):
+				break
+			_tall[_at(i)] = y
 
 
 # --- Everything around it
@@ -332,6 +407,7 @@ func _dress(title: String, look: String) -> Dictionary:
 	# Paint parks and water onto the patches: 0 ground, 1 grass, 2 water, 3 nothing there.
 	var cover := PackedByteArray()
 	cover.resize(cols * rows)
+	_kit = Region.KITS[Region.at(_latitude(), _longitude())]
 	for layer: String in ["landcover", "park", "water"]:
 		for key: Vector2i in _tiles:
 			for f: Array in _tiles[key].layers.get(layer, []):
@@ -340,6 +416,8 @@ func _dress(title: String, look: String) -> Dictionary:
 	progress = 0.6
 	var ground := []
 	var cover_out := []
+	var tints := PackedByteArray()
+	tints.resize(cols * rows * 3)
 	var sea_near := false
 	var hit_water := 0
 	for id in cols * rows:
@@ -362,20 +440,38 @@ func _dress(title: String, look: String) -> Dictionary:
 			for x in range(-1, 2):
 				for y in range(-1, 2):
 					for i: int in _buckets.get(c + Vector2i(x, y), []):
-						if _path[i].distance_squared_to(at) < reach * reach:
+						if not RoadNet.is_tunnel(_kinds[i]) and _path[i].distance_squared_to(at) < reach * reach:
 							h = minf(h, _tall[i] - 0.9)
-			if away[id] < SHOULDER and cover[id] == 2 and _kinds[nearest[id]] == RoadNet.GROUND:
-				cover[id] = 0
+			if _kinds[nearest[id]] == RoadNet.GROUND and away[id] < SHOULDER + cell * 0.8:
+				# A bank of earth instead of thin air where the land falls away.
+				h = maxf(h, minf(_tall[nearest[id]] - 1.6, _lowest(at, reach) - 0.9))
+				if cover[id] == 2:
+					cover[id] = 0
 		ground.append(snappedf(h, 0.1))
 		cover_out.append(cover[id])
+		var tint := _photo(at, cover[id])
+		tints[id * 3] = tint.r8
+		tints[id * 3 + 1] = tint.g8
+		tints[id * 3 + 2] = tint.b8
 	progress = 0.7
 
 	var signs := _street_signs(long)
 	var clear: Array = []
 	for s: Dictionary in signs:
 		clear.append([_beside(s["at"] * long, s["side"], 1.2 + s["wide"] * 0.45), s["wide"] / 2.0 + 1.5])
+	_ground = {"low": low, "cell": cell, "cols": cols, "h": ground, "cover": cover, "away": away}
+	var streets := _streets()
+	progress = 0.76
+	var props := _landmarks()
+	for p: Array in props:
+		clear.append([Vector2(p[1], p[3]), p[5]])
 	var buildings := _buildings(low, cell, cols, away, nearest, clear)
-	progress = 0.92
+	progress = 0.88
+	for s: Array in clear:
+		_claim(s[0], s[1])
+	_fill_in(buildings, streets, long)
+	progress = 0.94
+	props.append_array(_roadside(long))
 	var trees := _trees(low, cell, cols, away, cover, clear, long)
 
 	var points := []
@@ -383,14 +479,15 @@ func _dress(title: String, look: String) -> Dictionary:
 		points.append([snappedf(_path[i].x, 0.01), snappedf(_tall[i], 0.01), snappedf(_path[i].y, 0.01)])
 	var city := {
 		"theme": "custom", "look": look, "buildings": buildings, "signs": signs, "landmarks": [], "trees": trees, "flowers": [],
+		"region": Region.at(_latitude(), _longitude()), "streets": streets, "props": props, "horizon": _skyline(), "spans": _span_list(),
 		"flyovers": _crossings.size(),
-		"ground": {"x": snappedf(low.x, 0.1), "z": snappedf(low.y, 0.1), "cell": snappedf(cell, 0.0001), "cols": cols, "h": ground, "g": cover_out},
+		"ground": {"x": snappedf(low.x, 0.1), "z": snappedf(low.y, 0.1), "cell": snappedf(cell, 0.0001), "cols": cols, "h": ground, "g": cover_out, "tint": Marshalls.raw_to_base64(tints)},
 	}
 	if sea_near:
 		city["sea"] = snappedf((0.4 - _base) * SCALE - 0.6, 0.1)
 	progress = 1.0
 	return {
-		"name": title, "open": not _loop, "width": WIDTH, "verge": VERGE, "points": points, "boost_pads": _pads(),
+		"version": VERSION, "name": title, "open": not _loop, "width": WIDTH, "verge": VERGE, "points": points, "boost_pads": _pads(),
 		"length": int(long if _loop else long - RUN_UP - RUN_OUT), "climb": int(Array(_tall).max() - Array(_tall).min()),
 		"source": "Map data (c) OpenStreetMap contributors, ODbL 1.0, by OpenFreeMap and OpenMapTiles. Elevation: Terrain Tiles.",
 		"city": city,
@@ -486,7 +583,7 @@ func _street_signs(long: float) -> Array:
 
 func _buildings(low: Vector2, cell: float, cols: int, away: PackedFloat32Array, nearest: PackedInt32Array, clear: Array) -> Array:
 	var out := []
-	var paint: Array = PALETTES[_palette()]
+	var paint: Array = _kit["paint"]
 	var keep := SHOULDER + 3.0
 	var rows := away.size() / cols
 	var half := cell * 0.75
@@ -531,10 +628,10 @@ func _buildings(low: Vector2, cell: float, cols: int, away: PackedFloat32Array, 
 				var least := INF
 				var sum := 0.0
 				for p in shape:
-					var h := _height(p)
+					var h := _land(p)
 					least = minf(least, h)
 					sum += h
-				least -= 1.0
+				least = minf(least, _land(center)) - 1.0
 				var mid := sum / shape.size()
 				var flat := []
 				for p in shape:
@@ -618,40 +715,32 @@ func _cut(shape: PackedVector2Array, near: int, reach: float, keep: float) -> Pa
 	return best
 
 
-## A color family that suits the part of the world.
-func _palette() -> String:
-	var y := (_net.origin.y + _path[0].y / SCALE / _net.tile_size) / (1 << RoadNet.ZOOM)
-	var lat := rad_to_deg(RoadNet.latitude(y))
-	var lon := (_net.origin.x + _path[0].x / SCALE / _net.tile_size) / (1 << RoadNet.ZOOM) * 360.0 - 180.0
-	if lon > -18.0 and lon < 60.0:
-		if lat > 10.0 and lat < 35.5:
-			return "sand"
-		if lat >= 35.5 and lat < 46.0:
-			return "terracotta"
-		return "brick" if lat >= 46.0 else "bright"
-	if lat > 39.0 and lon < -65.0 and lon > -95.0:
-		return "brick"
-	return "bright" if absf(lat) < 25.0 else "pastel"
+func _latitude() -> float:
+	return rad_to_deg(RoadNet.latitude((_net.origin.y + _path[0].y / SCALE / _net.tile_size) / (1 << RoadNet.ZOOM)))
+
+
+func _longitude() -> float:
+	return (_net.origin.x + _path[0].x / SCALE / _net.tile_size) / (1 << RoadNet.ZOOM) * 360.0 - 180.0
 
 
 func _trees(low: Vector2, cell: float, cols: int, away: PackedFloat32Array, cover: PackedByteArray, clear: Array, long: float) -> Array:
 	var out := []
 	var dist := 0.0
-	while dist < long and out.size() < 420:
+	while dist < long and out.size() < 520:
 		for side: float in [-1.0, 1.0]:
 			var i := _at(int(dist / STEP))
-			if _rng.randf() < 0.45 and _kinds[i] == RoadNet.GROUND:
+			if _rng.randf() < 0.45 and _kinds[i] == RoadNet.GROUND and not _taken(_beside(dist, side, 1.6), 0.0):
 				var at := _beside(dist, side, 1.6)
-				var h := _height(at)
+				var h := _land(at)
 				# None poking up through banks or hanging off flyovers.
 				if _gap(at) > SHOULDER + 1.0 and absf(h - _tall[i]) < 3.0 and not clear.any(func(s: Array) -> bool: return (s[0] as Vector2).distance_to(at) < float(s[1])):
-					out.append([snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(minf(h, _tall[i]), 0.1)])
+					out.append([snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(h, 0.1), _kit["trees"][_rng.randi() % _kit["trees"].size()]])
 		dist += 14.0
 	for id in cover.size():
-		if cover[id] == 1 and away[id] > SHOULDER + 4.0 and away[id] < 130.0 and out.size() < 900 and _rng.randf() < 0.3:
+		if cover[id] == 1 and away[id] > SHOULDER + 4.0 and away[id] < 130.0 and out.size() < 1100 and _rng.randf() < 0.3:
 			var at := low + Vector2(id % cols + _rng.randf_range(-0.4, 0.4), id / cols + _rng.randf_range(-0.4, 0.4)) * cell
-			if _gap(at) > SHOULDER + 3.0:
-				out.append([snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(_height(at), 0.1)])
+			if _gap(at) > SHOULDER + 3.0 and not _taken(at, 1.0):
+				out.append([snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(_land(at), 0.1), _kit["trees"][_rng.randi() % _kit["trees"].size()]])
 	return out
 
 
@@ -676,4 +765,378 @@ func _pads() -> Array:
 		if out.size() == want:
 			break
 	out.sort()
+	return out
+
+
+# --- Filling the world in
+func _lowest(at: Vector2, reach: float) -> float:
+	var best := INF
+	var c := Vector2i((at / 24.0).floor())
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			for i: int in _buckets.get(c + Vector2i(x, y), []):
+				if _path[i].distance_squared_to(at) < reach * reach:
+					best = minf(best, _tall[i])
+	return best
+
+
+## The color of the ground from above, brightened to suit the game.
+func _photo(at: Vector2, cover: int) -> Color:
+	var plain: Color = [Color(0.46, 0.43, 0.36), Color(0.3, 0.46, 0.2), Color(0.2, 0.47, 0.62)][cover]
+	var g := at / SCALE / _net.tile_size
+	var image: Image = _photos.get(_net.origin + Vector2i(g.floor()))
+	if image == null or cover == 2:
+		return plain
+	var f := (g - g.floor()) * 256.0
+	var c := image.get_pixel(clampi(int(f.x), 0, 255), clampi(int(f.y), 0, 255))
+	c = Color.from_hsv(c.h, minf(c.s * 1.35, 0.7), clampf(c.v * 1.1 + 0.06, 0.2, 0.58))
+	return c.lerp(plain, 0.55 if cover == 1 else 0.25)
+
+
+## Height of the ground as drawn, which can differ from the real one near the road.
+func _land(at: Vector2) -> float:
+	var g: Vector2 = (at - _ground["low"]) / float(_ground["cell"])
+	var cols: int = _ground["cols"]
+	var h: Array = _ground["h"]
+	var c := Vector2i(g.floor())
+	if c.x < 0 or c.y < 0 or c.x >= cols - 1 or (c.y + 1) * cols + c.x + 1 >= h.size():
+		return _height(at)
+	var f := g - Vector2(c)
+	var id := c.y * cols + c.x
+	# The same two triangles the ground is drawn with.
+	if f.x + f.y <= 1.0:
+		return h[id] + (h[id + 1] - h[id]) * f.x + (h[id + cols] - h[id]) * f.y
+	return h[id + cols + 1] + (h[id + cols] - h[id + cols + 1]) * (1.0 - f.x) + (h[id + 1] - h[id + cols + 1]) * (1.0 - f.y)
+
+
+func _cell_of(at: Vector2) -> int:
+	var g := Vector2i(((at - _ground["low"]) / float(_ground["cell"])).round())
+	var cols: int = _ground["cols"]
+	if g.x < 0 or g.y < 0 or g.x >= cols or g.y * cols + g.x >= (_ground["h"] as Array).size():
+		return -1
+	return g.y * cols + g.x
+
+
+func _claim(at: Vector2, radius: float) -> void:
+	var k := ceili(radius / 6.0)
+	var c := Vector2i((at / 6.0).floor())
+	for x in range(-k, k + 1):
+		for y in range(-k, k + 1):
+			if Vector2(x, y).length() * 6.0 <= radius + 3.0:
+				_busy[c + Vector2i(x, y)] = true
+
+
+func _taken(at: Vector2, radius: float) -> bool:
+	var k := ceili(radius / 6.0)
+	var c := Vector2i((at / 6.0).floor())
+	for x in range(-k, k + 1):
+		for y in range(-k, k + 1):
+			if _busy.has(c + Vector2i(x, y)) and Vector2(x, y).length() * 6.0 <= radius + 3.0:
+				return true
+	return false
+
+
+## Every other street nearby: flat ones lie on the ground, and bridges cross over with ramps and pillars.
+## Each is [width, 1 when raised, x, y, z, x, y, z...].
+func _streets() -> Array:
+	var spots := PackedVector2Array()
+	for p in _net.spots:
+		spots.append(p * SCALE)
+	var near := PackedByteArray()
+	near.resize(spots.size())
+	var away: PackedFloat32Array = _ground["away"]
+	for i in spots.size():
+		var id := _cell_of(spots[i])
+		near[i] = int(id >= 0 and away[id] < NEARBY + 40.0)
+	# How far above the ground each junction is. Bridges push their ends up, and the streets leading there climb.
+	var land := {}
+	var up := {}
+	for i in spots.size():
+		if near[i]:
+			land[i] = _land(spots[i])
+			up[i] = 0.0
+	var decks: Array[int] = []
+	for e in _net.kinds.size():
+		var a := _net.edges[e * 2]
+		var b := _net.edges[e * 2 + 1]
+		if RoadNet.is_bridge(_net.kinds[e]) and near[a] and near[b]:
+			decks.append(e)
+			var low := minf(land[a], land[b])
+			for k in 4:
+				low = minf(low, _land(spots[a].lerp(spots[b], (k + 0.5) / 4.0)))
+			for i: int in [a, b]:
+				up[i] = maxf(up[i], clampf(low + DECK * _net.kinds[e] - land[i], 0.0, 30.0))
+	for turn in 2:
+		var queue: Array = up.keys().filter(func(i: int) -> bool: return up[i] > 0.0)
+		var k := 0
+		while k < queue.size() and k < 60000:
+			var i: int = queue[k]
+			k += 1
+			for m in _net.neighbors(i):
+				if up.has(m):
+					var want: float = up[i] - RAMP * spots[i].distance_to(spots[m])
+					if want > up[m] + 0.05:
+						up[m] = want
+						queue.append(m)
+		if turn == 1:
+			break
+		# Lift any bridge that would pass too low over the track.
+		for e in decks:
+			var a := _net.edges[e * 2]
+			var b := _net.edges[e * 2 + 1]
+			var steps := maxi(int(spots[a].distance_to(spots[b]) / 6.0), 1)
+			var short := 0.0
+			for s in steps + 1:
+				var t := float(s) / steps
+				var at := spots[a].lerp(spots[b], t)
+				var under := _nearest_road(at, SHOULDER)
+				if under >= 0 and _crosses(spots[b] - spots[a], under):
+					var clear := lerpf(land[a] + up[a], land[b] + up[b], t) - _tall[under]
+					if clear > -2.0:
+						short = maxf(short, 7.0 - clear)
+			up[a] += short
+			up[b] += short
+	var out := []
+	for e in _net.kinds.size():
+		var a := _net.edges[e * 2]
+		var b := _net.edges[e * 2 + 1]
+		if not (near[a] and near[b]) or RoadNet.is_tunnel(_net.kinds[e]):
+			continue
+		var bridge := RoadNet.is_bridge(_net.kinds[e])
+		var wide := _net.wides[e] / 10.0 * SCALE
+		var long := spots[a].distance_to(spots[b])
+		if long < 0.5:
+			continue
+		var over := minf(wide * 0.3, 2.0) / long
+		var steps := maxi(ceili(long / 6.0), 1)
+		var strip := []
+		var raised: bool = bridge or up[a] > 0.4 or up[b] > 0.4
+		for s in steps + 1:
+			var t := lerpf(-over, 1.0 + over, float(s) / steps)
+			var at := spots[a].lerp(spots[b], t)
+			var y: float = lerpf(land[a] + up[a], land[b] + up[b], t) if bridge else _land(at) + lerpf(up[a], up[b], t)
+			var id := _cell_of(at)
+			var road := _nearest_road(at, SHOULDER + 1.2)
+			# Streets alongside the track give way to it. Those crossing pass over or under.
+			var fits: bool = id >= 0 and away[id] < NEARBY and (road < 0 or (absf(y - _tall[road]) > 5.0 and _crosses(spots[b] - spots[a], road)) or RoadNet.is_tunnel(_kinds[road]))
+			if fits:
+				strip.append_array([snappedf(at.x, 0.1), snappedf(y + 0.16, 0.01), snappedf(at.y, 0.1)])
+				if not bridge:
+					_claim(at, wide * 0.5)
+			if (not fits or s == steps) and strip.size() >= 6:
+				out.append([snappedf(wide, 0.1), 2 if bridge else int(raised)] + strip)
+			if not fits:
+				strip = []
+	return out
+
+
+func _crosses(way: Vector2, i: int) -> bool:
+	var turn := absf(way.angle_to(_path[_at(i + 1)] - _path[_at(i - 1)]))
+	return turn > 0.45 and turn < PI - 0.45
+
+
+## The closest bit of track within reach, or -1.
+func _nearest_road(at: Vector2, reach: float) -> int:
+	var best := reach * reach
+	var found := -1
+	var c := Vector2i((at / 24.0).floor())
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			for i: int in _buckets.get(c + Vector2i(x, y), []):
+				var d := _path[i].distance_squared_to(at)
+				if d < best:
+					best = d
+					found = i
+	return found
+
+
+func _span_list() -> Array:
+	var out := []
+	var n := float(_path.size())
+	for s in _spans:
+		var wet := 0
+		for i in range(s[0], s[1] + 1):
+			var id := _cell_of(_path[_at(i)])
+			wet += int(id >= 0 and _ground["cover"][id] == 2)
+		out.append([snappedf(s[0] / n, 0.00001), snappedf(s[1] / n, 0.00001), s[2], int(wet * STEP > 60.0)])
+	return out
+
+
+## Real places near the road: [kind, x, y, z, turn, size].
+func _landmarks() -> Array:
+	var out := []
+	var count := {}
+	var most := {"faith": 10, "fuel": 5, "bus": 22, "cafe": 22, "stadium": 2}
+	var sizes := {"faith": 11.0, "fuel": 9.0, "bus": 2.5, "cafe": 3.0, "stadium": 26.0}
+	for key: Vector2i in _tiles:
+		var corner := Vector2(key - _net.origin) * _net.tile_size * SCALE
+		for f: Array in _tiles[key].layers.get("poi", []):
+			var kind: String = {"place_of_worship": "faith", "fuel": "fuel", "bus": "bus", "cafe": "cafe", "restaurant": "cafe", "stadium": "stadium"}.get(f[1].get("class", ""), "")
+			if kind == "" or count.get(kind, 0) >= most[kind]:
+				continue
+			var at: Vector2 = corner + f[2][0][0] * _net.tile_size * SCALE / GeoTile.EXTENT
+			var id := _cell_of(at)
+			var size: float = sizes[kind]
+			if id < 0 or _ground["away"][id] > (60.0 if size < 5.0 else 130.0):
+				continue
+			var road := _nearest_road(at, 200.0) if _ground["away"][id] < 24.0 else -1
+			if road >= 0:
+				# Too close: step back from the curb.
+				var way := (at - _path[road]).normalized()
+				at = _path[road] + way * maxf(at.distance_to(_path[road]), SHOULDER + size + 1.5)
+			elif size < 5.0:
+				continue
+			if _gap(at) < SHOULDER + size or _taken(at, size):
+				continue
+			_claim(at, size)
+			count[kind] = count.get(kind, 0) + 1
+			var name := kind
+			if kind == "faith":
+				name = {"muslim": "muslim", "christian": "christian", "buddhist": "buddhist", "shinto": "shinto", "hindu": "hindu", "jewish": "jewish"}.get(f[1].get("subclass", ""), _kit["faith"])
+			out.append([name, snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(_toward_road(at), 0.01), size])
+	return out
+
+
+func _toward_road(at: Vector2) -> float:
+	var best := INF
+	var spot := at + Vector2.DOWN
+	for i in range(0, _path.size(), 4):
+		var d := _path[i].distance_squared_to(at)
+		if d < best:
+			best = d
+			spot = _path[i]
+	return atan2(spot.x - at.x, spot.y - at.y)
+
+
+## Adds plausible houses along streets where the map has none.
+func _fill_in(buildings: Array, streets: Array, long: float) -> void:
+	var heights := []
+	for b: Dictionary in buildings:
+		var p: Array = b["p"]
+		for i in range(0, p.size(), 2):
+			var a := Vector2(p[i], p[i + 1])
+			var c := Vector2(p[(i + 2) % p.size()], p[(i + 3) % p.size()])
+			for k in maxi(int(a.distance_to(c) / 5.0), 1):
+				_claim(a.lerp(c, k / maxf(int(a.distance_to(c) / 5.0), 1.0)), 1.0)
+		heights.append(b["h"] - b["b"])
+	heights.sort()
+	var usual: float = heights[heights.size() / 2] / SCALE if heights.size() > 40 else 0.0
+	var room := 1900 - buildings.size()
+	# Along the race first, where it shows the most, then the side streets.
+	var dist := 10.0
+	while dist < long - 10.0 and room > 0:
+		var i := _at(int(dist / STEP))
+		if _kinds[i] == RoadNet.GROUND and _settled(_path[i]):
+			var forward := (_path[_at(i + 1)] - _path[_at(i - 1)]).normalized()
+			for side: float in [-1.0, 1.0]:
+				room -= int(_add_house(buildings, _path[i], forward, side, SHOULDER + 4.5, usual))
+		dist += 8.0
+	for s: Array in streets:
+		if s[1] != 0 or s[0] > 6.6 or room <= 0:
+			continue
+		for k in range(2, s.size() - 5, 6):
+			var a := Vector2(s[k], s[k + 2])
+			var b := Vector2(s[k + 3], s[k + 5])
+			var id := _cell_of(a)
+			if id < 0 or _ground["away"][id] > 120.0:
+				continue
+			for side: float in [-1.0, 1.0]:
+				room -= int(_add_house(buildings, a, (b - a).normalized(), side, s[0] / 2.0 + 2.5, usual))
+
+
+## Whether people live around here, judging by small streets nearby.
+func _settled(at: Vector2) -> bool:
+	return _taken(at + Vector2(38, 0), 18.0) or _taken(at - Vector2(38, 0), 18.0) or _taken(at + Vector2(0, 38), 18.0) or _taken(at - Vector2(0, 38), 18.0)
+
+
+func _add_house(buildings: Array, at: Vector2, forward: Vector2, side: float, out: float, usual: float) -> bool:
+	var floors: Array = _kit["floors"]
+	var levels := _rng.randi_range(floors[0], floors[1])
+	var tall := levels * 3.2 + 0.6 if usual == 0.0 else usual * _rng.randf_range(0.75, 1.3)
+	var wide := _rng.randf_range(10.0, 15.0) + minf(tall * 0.12, 4.0)
+	var deep := _rng.randf_range(9.0, 12.0)
+	var away := Vector2(-forward.y, forward.x) * side
+	var middle := at + away * (out + deep / 2.0)
+	var id := _cell_of(middle)
+	if id < 0 or _ground["cover"][id] != 0 or _gap(middle) < SHOULDER + deep * 0.6 or _taken(middle, wide * 0.42):
+		return false
+	var low := INF
+	var sum := 0.0
+	var flat := []
+	for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var p := middle + forward * c.x * wide / 2.0 + away * c.y * deep / 2.0
+		if _gap(p) < SHOULDER + 2.0:
+			return false
+		var h := _land(p)
+		low = minf(low, h)
+		sum += h / 4.0
+		flat.append(snappedf(p.x, 0.1))
+		flat.append(snappedf(p.y, 0.1))
+	if sum - low > 6.0:
+		return false   # too steep to build on
+	_claim(middle, wide * 0.45)
+	low -= 1.0
+	var tone: Color = _kit["paint"][_rng.randi() % _kit["paint"].size()]
+	var b := {"p": flat, "h": snappedf(tall * SCALE + sum - low, 0.1), "y": snappedf(low, 0.1), "b": snappedf(sum - low, 0.1), "s": snappedf(_rng.randf(), 0.001), "t": [tone.r, tone.g, tone.b]}
+	if _gap(middle) < 23.0:
+		b["n"] = 1
+	buildings.append(b)
+	return true
+
+
+## People, lamps, parked cars and regional things: [kind, x, y, z, turn, size].
+func _roadside(long: float) -> Array:
+	var out := []
+	var dist := 4.0
+	var k := 0
+	while dist < long - 4.0:
+		var i := _at(int(dist / STEP))
+		var side := 1.0 if k % 2 else -1.0
+		var ground := _kinds[i] == RoadNet.GROUND
+		var forward := (_path[_at(i + 1)] - _path[_at(i - 1)]).normalized()
+		var inward := func(s: float) -> float: return atan2(forward.y * s, -forward.x * s)
+		if k % 3 == 0 and not RoadNet.is_tunnel(_kinds[i]):
+			var at := _beside(dist, side, 0.5)
+			if _gap(at) > SHOULDER:
+				out.append(["lamp", snappedf(at.x, 0.1), snappedf(_tall[i], 0.1), snappedf(at.y, 0.1), snappedf(inward.call(side), 0.01), 0.5])
+		if ground and (k % 15 < 3 or dist < 60.0 or dist > long - 40.0):
+			for s: float in [-1.0, 1.0]:
+				var at := _beside(dist, s, 2.4)
+				if _gap(at) > SHOULDER + 1.4 and absf(_land(at) - _tall[i]) < 2.5 and not _taken(at, 1.0):
+					_claim(at, 1.5)
+					out.append(["crowd", snappedf(at.x, 0.1), snappedf(_tall[i] - 0.35, 0.1), snappedf(at.y, 0.1), snappedf(inward.call(s), 0.01), 2.0])
+		elif ground and k % 5 == 4:
+			var at := _beside(dist, -side, 3.2)
+			if _gap(at) > SHOULDER + 2.4 and absf(_land(at) - _tall[i]) < 2.0 and not _taken(at, 2.0):
+				_claim(at, 2.5)
+				out.append([_kit["thing"] if k % 10 == 4 else _kit["extra"], snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(inward.call(-side), 0.01), 2.0])
+		if ground and k % 22 == 9 and not _crossings.any(func(c: Vector2i) -> bool: return absi(c.x - i) < 14 or absi(c.y - i) < 14):
+			var at := _path[i]
+			out.append(["bunting", snappedf(at.x, 0.1), snappedf(_tall[i], 0.1), snappedf(at.y, 0.1), snappedf(atan2(forward.x, forward.y), 0.01), SHOULDER * 2.0 + 1.2])
+		dist += 12.0
+		k += 1
+	return out
+
+
+## The outline of the real hills far away: how high each direction rises, as height over distance.
+func _skyline() -> Array:
+	var out := []
+	var middle := Vector2.ZERO
+	for p in _path:
+		middle += p
+	middle /= _path.size() * SCALE
+	var share := float(1 << (RoadNet.ZOOM - 10))
+	for k in 72:
+		var way := Vector2.from_angle(TAU * k / 72.0)
+		var best := 0.0
+		for far: float in [1500.0, 2200.0, 3200.0, 4500.0, 6200.0, 8500.0]:
+			var g := (Vector2(_net.origin) + (middle + way * far) / _net.tile_size) / share
+			var image: Image = _horizon.get(Vector2i(g.floor()))
+			if image == null:
+				continue
+			var f := (g - g.floor()) * 256.0
+			var c := image.get_pixel(clampi(int(f.x), 0, 255), clampi(int(f.y), 0, 255))
+			if c.r8 >= 80:
+				best = maxf(best, (c.r8 * 256.0 + c.g8 - 32768.0 - _base) / far)
+		out.append(snappedf(best, 0.001))
 	return out

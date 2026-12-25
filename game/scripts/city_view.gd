@@ -65,8 +65,12 @@ func _build_ground() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var grass: Array = g.get("g", [])
+	var tint := Marshalls.base64_to_raw(g.get("tint", ""))
+	var dark := 0.35 if track.city.get("look", "") == "night" else 1.0
 	for i in h.size():
-		if not grass.is_empty():
+		if not tint.is_empty():
+			st.set_color(Color8(tint[i * 3], tint[i * 3 + 1], tint[i * 3 + 2]) * dark)
+		elif not grass.is_empty():
 			st.set_color([Color(0.3, 0.27, 0.25), Color(0.17, 0.3, 0.1), Color(0.07, 0.24, 0.36), Color.BLACK][int(grass[i])])
 		st.add_vertex(Vector3(g["x"] + (i % cols) * g["cell"], h[i], g["z"] + (i / cols) * g["cell"]))
 	for r in rows - 1:
@@ -79,6 +83,7 @@ func _build_ground() -> void:
 	st.generate_normals()
 	var m := _flat_material(Color(0.13, 0.11, 0.16) if grass.is_empty() else Color.WHITE)
 	m.vertex_color_use_as_albedo = not grass.is_empty()
+	m.vertex_color_is_srgb = not tint.is_empty()
 	st.set_material(m)
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()

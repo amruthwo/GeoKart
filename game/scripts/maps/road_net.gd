@@ -6,18 +6,36 @@ extends RefCounted
 const EARTH := 40075016.686
 const ZOOM := 14
 const GROUND := 0
-const BRIDGE := 1
-const TUNNEL := 2
+const TUNNEL := 10           ## bridges are 1 to 4 by level, tunnels 11 to 14
+
+const WIDE := {"motorway": 12.0, "trunk": 11.0, "primary": 10.0, "secondary": 9.0, "tertiary": 8.0, "minor": 6.5, "raceway": 11.0, "busway": 6.0}
 
 var origin := Vector2i.ZERO      ## tile that positions are measured from
 var tile_size := 1.0             ## meters across one tile here
 var spots := PackedVector2Array()
 var edges := PackedInt32Array()  ## pairs of spots
-var kinds := PackedByteArray()   ## per pair: on the ground, a bridge or a tunnel
+var kinds := PackedByteArray()   ## per pair: 0 on the ground, or a bridge or tunnel with its level
+var wides := PackedByteArray()   ## per pair: width in tenths of a meter
 var _star := AStar2D.new()
 var _kind_of := {}
 var _group := PackedInt32Array()
 var _group_size := {}
+
+
+static func is_bridge(kind: int) -> bool:
+	return kind > 0 and kind < TUNNEL
+
+
+static func is_tunnel(kind: int) -> bool:
+	return kind > TUNNEL
+
+
+static func _kind(tags: Dictionary) -> int:
+	var level := int(tags.get("layer", 0))
+	match tags.get("brunnel", ""):
+		"bridge": return clampi(level, 1, 4)
+		"tunnel": return TUNNEL + clampi(-level, 1, 4)
+	return GROUND
 
 
 ## One tile's streets, split wherever they meet: {"spots", "edges", "kinds"}. Slow, so cache the result.
@@ -25,9 +43,11 @@ static func prepare(tile: GeoTile) -> Dictionary:
 	var from := PackedVector2Array()
 	var to := PackedVector2Array()
 	var kind := PackedByteArray()
+	var wide := PackedByteArray()
 	var tips := {}
 	for f: Array in tile.layers.get("transportation", []):
-		var k: int = {"bridge": BRIDGE, "tunnel": TUNNEL}.get(f[1].get("brunnel", ""), GROUND)
+		var k := _kind(f[1])
+		var w := int(float(WIDE.get(f[1].get("class", ""), 6.5)) * 10.0)
 		for line: PackedVector2Array in f[2]:
 			tips[line[0]] = true
 			tips[line[-1]] = true
@@ -37,6 +57,7 @@ static func prepare(tile: GeoTile) -> Dictionary:
 					from.append(cut[0])
 					to.append(cut[1])
 					kind.append(k)
+					wide.append(w)
 	# Streets that cross or touch often share no point in the tile, so find those places.
 	const CELL := 96.0
 	var grid := {}
@@ -76,7 +97,7 @@ static func prepare(tile: GeoTile) -> Dictionary:
 						_add_cut(cuts, i, at)
 						_add_cut(cuts, j, at)
 	var ids := {}
-	var out := {"spots": PackedVector2Array(), "edges": PackedInt32Array(), "kinds": PackedByteArray()}
+	var out := {"spots": PackedVector2Array(), "edges": PackedInt32Array(), "kinds": PackedByteArray(), "wides": PackedByteArray()}
 	for i in from.size():
 		var chain: Array = [from[i]]
 		if cuts.has(i):
@@ -93,6 +114,7 @@ static func prepare(tile: GeoTile) -> Dictionary:
 					out["spots"].append(p)
 				out["edges"].append(ids[p])
 			out["kinds"].append(kind[i])
+			out["wides"].append(wide[i])
 	return out
 
 
@@ -155,10 +177,12 @@ static func join(tiles: Dictionary) -> RoadNet:
 		for e: int in part["edges"]:
 			net.edges.append(first + e)
 		net.kinds.append_array(part["kinds"])
+		net.wides.append_array(part["wides"])
 	for pair in bridges:
 		net.edges.append(pair.x)
 		net.edges.append(pair.y)
 		net.kinds.append(GROUND)
+		net.wides.append(65)
 	net._star.reserve_space(net.spots.size() + 64)
 	for i in net.spots.size():
 		net._star.add_point(i, net.spots[i])
@@ -197,6 +221,10 @@ func _find_groups() -> void:
 					queue.append(n)
 			k += 1
 		_group_size[i] = queue.size()
+
+
+func neighbors(i: int) -> PackedInt64Array:
+	return _star.get_point_connections(i)
 
 
 ## The closest place on a street, as [position, edge], or [] when none is within reach. Prefers a group if given.

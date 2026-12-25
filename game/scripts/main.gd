@@ -90,7 +90,8 @@ func _ready() -> void:
 	var world: TrackView
 	match theme:
 		"las_vegas": world = CityView.new()
-		"san_francisco", "custom": world = SanFranciscoView.new()
+		"custom": world = CustomView.new()
+		"san_francisco": world = SanFranciscoView.new()
 		_: world = TrackView.new()
 	add_child(world)
 	world.build(track)
@@ -114,7 +115,7 @@ func _ready() -> void:
 	controls.set_tilt(bool(saved.get_value("video", "tilt", 0)))
 	_menu.changed.connect(_change)
 	_menu.track_picked.connect(pick_track)
-	_menu.make_pressed.connect(_open_maker)
+	_menu.make_pressed.connect(func() -> void: _open_maker())
 	_menu.quit_pressed.connect(func() -> void:
 		_save_coins()
 		phase = Phase.TITLE
@@ -411,6 +412,9 @@ func next_track(by := 1) -> void:
 
 ## Switches to one of the player's own tracks, or back to the built-in ones with "".
 func pick_track(id: String, go := false) -> void:
+	if not go and id != "" and TrackShelf.stale(id):
+		_open_maker(id)
+		return
 	if id == custom_id and not go:
 		_menu.open(Menu.Page.SETUP)
 		return
@@ -421,12 +425,14 @@ func pick_track(id: String, go := false) -> void:
 	get_tree().reload_current_scene()
 
 
-func _open_maker() -> void:
+func _open_maker(redo := "") -> void:
 	_maker_screen = MapMaker.new()
 	_menu.visible = false
 	get_viewport().disable_3d = true
 	set_physics_process(false)
 	_alerts.get_parent().add_child(_maker_screen)
+	if redo != "":
+		_maker_screen.rebuild(redo)
 	_maker_screen.race_pressed.connect(func(id: String) -> void:
 		get_viewport().disable_3d = false
 		pick_track(id, true))

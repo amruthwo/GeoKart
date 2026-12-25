@@ -32,8 +32,15 @@ static func save(track: Dictionary, id := "") -> String:
 	var index := _index()
 	for key: String in ["name", "length", "open", "climb"]:
 		index.set_value(id, key, track[key])
+	index.set_value(id, "version", track.get("version", 1) if track.has("recipe") else 0)
 	index.save(FOLDER + "index.cfg")
 	return id
+
+
+## Made by an older version, with what's needed to build it again.
+static func stale(id: String) -> bool:
+	var version := int(_index().get_value(id, "version", 0))
+	return version > 0 and version < TrackMaker.VERSION
 
 
 static func remove(id: String) -> void:

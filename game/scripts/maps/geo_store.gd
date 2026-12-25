@@ -6,7 +6,11 @@ signal loaded(key: Vector3i)
 signal trouble(words: String)
 
 const SOURCE := "https://tiles.openfreemap.org/planet"
-const HEIGHTS := "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/%d/%d.png"
+const HEIGHTS := "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png"
+## The 2016 edition is CC BY 4.0. Later ones are not free for every use.
+const PHOTOS := "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/14/%d/%d.jpg"
+const COARSE := 12           ## elevation used to mend holes in the detailed tiles
+const FAR := 10              ## elevation for the hills on the horizon
 const FINDER := "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q="
 const AGENT := "User-Agent: geo-track-builder/0.1"
 const FOLDER := "user://maps/"
@@ -16,6 +20,10 @@ const KEEP_FILES := 400
 
 var tiles := {}              ## Vector3i(x, y, zoom): {"tile", "mesh", "net"}
 var heights := {}            ## Vector2i: Image
+var photos := {}             ## Vector2i: Image from above, or null when there is none
+var horizon := {}            ## Vector2i at zoom 10: Image of elevation, or null
+var _coarse := {}            ## Vector2i at zoom 12: Image of elevation
+var _holes := {}             ## coarse tile: detailed tiles waiting for it
 var _template := ""
 var _asked := {}             ## what is being fetched or read right now
 var _queue: Array[Array] = []  ## [url, path, handler]
@@ -120,20 +128,36 @@ func _ask_needs() -> void:
 		return
 	for key in _needs:
 		_ask(Vector3i(key.x, key.y, DEEPEST))
-		var mark := "h%d_%d" % [key.x, key.y]
-		if heights.has(key) or _asked.has(mark):
-			continue
-		_asked[mark] = true
-		var path := FOLDER + mark + ".png"
-		if FileAccess.file_exists(path):
-			_run(_read_height.bind(key, path, PackedByteArray()))
-		else:
-			_queue.append([HEIGHTS % [key.x, key.y], path, func(ok: bool, body: PackedByteArray) -> void:
-				if ok:
-					_run(_read_height.bind(key, path, body))
-				else:
-					_asked.erase(mark)])
+		if not heights.has(key):
+			_fetch("h%d_%d.png" % [key.x, key.y], HEIGHTS % [DEEPEST, key.x, key.y], _read_height.bind(key))
+		if not photos.has(key):
+			_fetch("s%d_%d.jpg" % [key.x, key.y], PHOTOS % [key.y, key.x], _read_extra.bind(photos, key, true), func() -> void: photos[key] = null)
+		var far := key / (1 << (DEEPEST - FAR))
+		if not horizon.has(far):
+			_fetch("f%d_%d.png" % [far.x, far.y], HEIGHTS % [FAR, far.x, far.y], _read_extra.bind(horizon, far, false), func() -> void: horizon[far] = null)
 	_pump()
+
+
+## Reads a file on a worker thread, downloading it first if needed. Things with a fallback aren't retried.
+func _fetch(file: String, url: String, reader: Callable, fallback := Callable()) -> void:
+	if _asked.has(file):
+		return
+	_asked[file] = true
+	var path := FOLDER + file
+	if FileAccess.file_exists(path):
+		_run(reader.bind(path, PackedByteArray()))
+		return
+	_queue.append([url, path, func(ok: bool, body: PackedByteArray) -> void:
+		if ok:
+			_run(reader.bind(path, body))
+			return
+		_asked.erase(file)
+		if fallback.is_valid():
+			fallback.call()
+			_check_needs()
+		else:
+			trouble.emit("THE MAP IS SLOW TO ANSWER. TRYING AGAIN")
+			_retry_later()])
 
 
 func ready_share() -> float:
@@ -141,8 +165,8 @@ func ready_share() -> float:
 		return 1.0
 	var have := 0
 	for key in _needs:
-		have += int(tiles.has(Vector3i(key.x, key.y, DEEPEST))) + int(heights.has(key))
-	return have / (_needs.size() * 2.0)
+		have += int(tiles.has(Vector3i(key.x, key.y, DEEPEST))) + int(heights.has(key)) + int(photos.has(key)) + int(horizon.has(key / (1 << (DEEPEST - FAR))))
+	return have / (_needs.size() * 4.0)
 
 
 func _check_needs() -> void:
@@ -216,19 +240,91 @@ func _done_map(key: Vector3i, entry: Dictionary) -> void:
 	_check_needs()
 
 
-func _read_height(key: Vector2i, path: String, body: PackedByteArray) -> void:
+func _load(path: String, body: PackedByteArray, photo := false) -> Image:
 	var image := Image.new()
-	if image.load_png_from_buffer(_bytes(path, body)) == OK:
-		image.convert(Image.FORMAT_RGB8)
-	else:
+	var data := _bytes(path, body)
+	if (image.load_jpg_from_buffer(data) if photo else image.load_png_from_buffer(data)) != OK:
 		DirAccess.remove_absolute(path)
+		return null
+	image.convert(Image.FORMAT_RGB8)
+	return image
+
+
+func _read_extra(path: String, body: PackedByteArray, into: Dictionary, key: Vector2i, photo: bool) -> void:
+	var image := _load(path, body, photo)
+	(func() -> void:
+		_asked.erase(path.get_file())
+		into[key] = image
+		_check_needs()).call_deferred()
+
+
+func _read_height(path: String, body: PackedByteArray, key: Vector2i) -> void:
+	var image := _load(path, body)
+	if image == null:
 		image = Image.create(256, 256, false, Image.FORMAT_RGB8)
-		image.fill(Color8(128, 0, 0))
+	_got_height.call_deferred(key, image, has_holes(image))
+
+
+## Some detailed tiles are blank in places, which would read as 32 km below the sea.
+static func has_holes(image: Image) -> bool:
+	for y in range(0, 256, 5):
+		for x in range(0, 256, 5):
+			if image.get_pixel(x, y).r8 < 80:
+				return true
+	return false
+
+
+func _got_height(key: Vector2i, image: Image, holes: bool) -> void:
+	if not holes:
+		_done_height(key, image)
+		return
+	var from := key / (1 << (DEEPEST - COARSE))
+	if _coarse.has(from):
+		_run(_mend.bind(key, image, _coarse[from]))
+		return
+	if not _holes.has(from):
+		_holes[from] = []
+	_holes[from].append([key, image])
+	_fetch("c%d_%d.png" % [from.x, from.y], HEIGHTS % [COARSE, from.x, from.y], _read_coarse.bind(from))
+	_pump()
+
+
+func _read_coarse(path: String, body: PackedByteArray, from: Vector2i) -> void:
+	var image := _load(path, body)
+	(func() -> void:
+		_asked.erase(path.get_file())
+		_coarse[from] = image
+		for job: Array in _holes.get(from, []):
+			_run(_mend.bind(job[0], job[1], image))
+		_holes.erase(from)).call_deferred()
+
+
+func _mend(key: Vector2i, image: Image, from: Image) -> void:
+	mend(image, from, key, 1 << (DEEPEST - COARSE))
 	_done_height.call_deferred(key, image)
 
 
+## Fills blank spots from a coarser tile that covers "share" times the width.
+static func mend(image: Image, from: Image, key: Vector2i, share: int) -> void:
+	if from == null:
+		return
+	var corner := Vector2(posmod(key.x, share), posmod(key.y, share)) * 256.0
+	for y in 256:
+		for x in 256:
+			if image.get_pixel(x, y).r8 >= 80:
+				continue
+			var at := (corner + Vector2(x + 0.5, y + 0.5)) / share - Vector2(0.5, 0.5)
+			var c := at.floor()
+			var f := at - c
+			var sum := 0.0
+			for k: Array in [[0, 0, (1.0 - f.x) * (1.0 - f.y)], [1, 0, f.x * (1.0 - f.y)], [0, 1, (1.0 - f.x) * f.y], [1, 1, f.x * f.y]]:
+				var p := from.get_pixel(clampi(int(c.x) + k[0], 0, 255), clampi(int(c.y) + k[1], 0, 255))
+				sum += (p.r8 * 256.0 + p.g8 + p.b8 / 256.0) * float(k[2])
+			image.set_pixel(x, y, Color8(int(sum / 256.0), int(sum) % 256, int(fmod(sum, 1.0) * 256.0)))
+
+
 func _done_height(key: Vector2i, image: Image) -> void:
-	_asked.erase("h%d_%d" % [key.x, key.y])
+	_asked.erase("h%d_%d.png" % [key.x, key.y])
 	heights[key] = image
 	_check_needs()
 

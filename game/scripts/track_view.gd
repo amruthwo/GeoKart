@@ -94,9 +94,14 @@ func _build_road() -> void:
 	var m := _road_material()
 	var edge := track.half_width + track.verge + 0.3
 	_sweep(PackedVector2Array([Vector2(-edge, 0), Vector2(-track.half_width, 0), Vector2(0, 0), Vector2(track.half_width, 0), Vector2(edge, 0)]), m)
-	if track.city.get("flyovers", 0):
+	if _decked():
 		# The underside, for driving beneath.
 		_sweep(PackedVector2Array([Vector2(edge, -1.6), Vector2(-edge, -1.6)]), _flat_material(Color(0.4, 0.4, 0.46)), false)
+
+
+## Whether the road crosses bridges, where nothing should hang far below it.
+func _decked() -> bool:
+	return track.city.get("flyovers", 0) > 0 or not (track.city.get("spans", []) as Array).is_empty()
 
 
 func _build_walls() -> void:
@@ -112,7 +117,7 @@ func _build_walls() -> void:
 	for side: float in [-1.0, 1.0]:
 		var inner := x * side
 		var outer := (x + 0.3) * side
-		var points := [Vector2(inner, -0.1), Vector2(inner, WALL_HEIGHT), Vector2(outer, WALL_HEIGHT), Vector2(outer, -1.6 if track.city.get("flyovers", 0) else -5.0)]
+		var points := [Vector2(inner, -0.1), Vector2(inner, WALL_HEIGHT), Vector2(outer, WALL_HEIGHT), Vector2(outer, -1.8 if _decked() else -5.0)]
 		var band := [Vector2(inner - 0.02 * side, 0.5), Vector2(inner - 0.02 * side, 0.68)]
 		if side > 0:
 			_sweep(PackedVector2Array(points), wall, false)
