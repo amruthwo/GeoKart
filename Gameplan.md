@@ -211,6 +211,13 @@ Multiplayer and web support shape the code from phase 1: driving runs on a fixed
 - Check GitHub Releases automatically at most once a day when online, plus a **Check for updates** button.
 - Downloading is one tap. Android then asks the player to confirm the install.
 
+## Matching the scenery to the place
+
+- Real buildings always come from the map. Houses are only made up on built-up land where the map is clearly missing them.
+- Woods, parks, fields and shorelines come from the map's land use. Where it says nothing, dark green in the satellite photo counts as woods, or as fields in farm country.
+- Buildings with no height on loosely built streets are houses of one or two floors, without shops.
+- Crowds, bunting, benches and most street lights stay in town.
+
 ## Joining a race
 
 - **Android:** nearby games appear in a list.

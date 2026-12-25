@@ -64,6 +64,9 @@ func _build_landmark(node: Node3D, mark: Dictionary) -> void:
 
 
 ## Houses get real cornices and bay windows on the sides facing the road.
+var _home := 0.0   ## 1000 while drawing a home, which tells the regional walls to leave out the shops
+
+
 func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 	var points := PackedVector2Array()
 	for i in range(0, b["p"].size(), 2):
@@ -138,7 +141,7 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 func _wall(st: SurfaceTool, a: Vector2, c: Vector2, base: float, low: float, high: float, u0: float, u1: float, tall: float, buried: float) -> void:
 	var dir := (c - a).normalized()
 	st.set_normal(Vector3(dir.y, 0, -dir.x) * _winding)
-	st.set_uv2(Vector2(tall, -buried))
+	st.set_uv2(Vector2(tall + _home, -buried))
 	for v: Array in [[a, u0, low], [c, u1, low], [c, u1, high], [a, u0, low], [c, u1, high], [a, u0, high]]:
 		st.set_uv(Vector2(v[1], v[2]))
 		st.add_vertex(Vector3(v[0].x, base + v[2], v[0].y))
@@ -147,7 +150,7 @@ func _wall(st: SurfaceTool, a: Vector2, c: Vector2, base: float, low: float, hig
 ## The flat top or underside of something sticking out of a wall.
 func _shelf(st: SurfaceTool, a: Vector2, c: Vector2, out: Vector2, y: float, tall: float, buried: float) -> void:
 	st.set_normal(Vector3.DOWN)
-	st.set_uv2(Vector2(tall, -buried))
+	st.set_uv2(Vector2(tall + _home, -buried))
 	st.set_uv(Vector2(0, tall - 0.3))
 	for p: Vector2 in [a, c, c + out, a, c + out, a + out]:
 		st.add_vertex(Vector3(p.x, y, p.y))

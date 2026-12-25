@@ -15,6 +15,7 @@ var _kit := {}
 var _busy := {}
 var _ground := {}
 var _rng := RandomNumberGenerator.new()
+var _zones := PackedByteArray()          ## land use, on tracks new enough to have it
 var _towns := {}                         ## 40 m squares with buildings in them
 
 
@@ -24,6 +25,7 @@ static func make(track: Track, kit: Dictionary) -> Details:
 	d._kit = kit
 	d._ground = track.city["ground"]
 	d._rng.seed = hash(track.name)
+	d._zones = Marshalls.base64_to_raw(d._ground.get("u", ""))
 	d._block()
 	d._line_road()
 	d._run_wires()
@@ -119,6 +121,15 @@ func cover(at: Vector2) -> int:
 	return int(g[r * cols + c])
 
 
+## What the land is used for here. Unknown on tracks made before that was looked up.
+func _zone(at: Vector2) -> int:
+	if _zones.is_empty():
+		return TrackMaker.Zone.UNKNOWN
+	var c := roundi((at.x - _ground["x"]) / _ground["cell"])
+	var id := roundi((at.y - _ground["z"]) / _ground["cell"]) * int(_ground["cols"]) + c
+	return _zones[id] if c >= 0 and c < int(_ground["cols"]) and id >= 0 and id < _zones.size() else TrackMaker.Zone.UNKNOWN
+
+
 func _beside(dist: float, side: float, out: float) -> Vector2:
 	var at := _track.point_at(dist) + _track.right_at(dist) * side * (_track.half_width + _track.verge + out)
 	return Vector2(at.x, at.z)
@@ -184,7 +195,9 @@ func _line_road() -> void:
 			if n % 4 == 1:
 				var back := _beside(dist, side, _rng.randf_range(3.6, 5.5))
 				if absf(height(back) - road) < 3.0 and not _busy.has(_key(back)) and cover(back) < 2 and _clear_of_road(back, 2.6):
-					if _rng.randf() < 0.42:
+					# Benches and stalls belong in town. Out here, only the wild parks have their own things.
+					var quiet := not _zones.is_empty() and not _kit.has("wild") and _lonely(back)
+					if not quiet and _rng.randf() < 0.42:
 						_put(_pick(things), back, turn + _rng.randf_range(-0.3, 0.3), 0.08)
 						_fill(back, 2.0)
 					elif cover(back) == 1 or _lonely(back):
@@ -264,6 +277,9 @@ func _farm() -> void:
 				var here := _track.point_at(dist)
 				if spots.get(same, []).any(func(t: Transform3D) -> bool: return t.origin.distance_to(here) < RARE[same]):
 					same = _pick(fields.filter(func(kind: String) -> bool: return not RARE.has(kind)))
+			# No crops in the woods, or in the middle of a city park.
+			if _zone(_beside(dist, side, 8.0)) in [TrackMaker.Zone.WOODS, TrackMaker.Zone.OPEN] and not _kit.has("wild"):
+				continue
 			var out := 9.5 if same in big else 5.0
 			var at := _beside(dist, side, out + _rng.randf_range(0.0, 1.5) + (absf(lane) - 1.0) * 17.0)
 			if not _clear_of_road(at, out - 1.0) or cover(at) > 1 or not (_lonely(at) or (cover(at) == 1 and lane * side < 2.0)):

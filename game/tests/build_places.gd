@@ -4,6 +4,12 @@ extends SceneTree
 ## The ones marked as trials are only saved with the player's own tracks, for looking at.
 
 const TRIALS := {
+	"mirrorlake": ["Mirror Lake", "day", [[44.2860, -73.9850], [44.2985, -73.9800]]],
+	"charles": ["Charles River", "day", [[42.3620, -71.1165], [42.3735, -71.1330]]],
+	"chapelhill": ["Chapel Hill", "day", [[35.9250, -79.0370], [35.9420, -79.0230]]],
+	"rockcreek": ["Rock Creek", "day", [[38.9370, -77.0520], [38.9580, -77.0440]]],
+	"iowa": ["Iowa", "day", [[42.0300, -93.5400], [42.0420, -93.5200]]],
+	"levittown": ["Levittown", "day", [[40.7230, -73.5200], [40.7290, -73.5050]]],
 	"goldengate": ["Golden Gate", "day", [[37.8068, -122.4750], [37.8330, -122.4806]]],
 	"grandcanyon": ["Grand Canyon", "day", [[36.0225, -111.8530], [36.0375, -111.8290]]],
 	"aix": ["Aix", "day", [[43.5316, 5.4474], [43.5262, 5.4530]]],
@@ -58,6 +64,9 @@ func _run() -> void:
 		var file := FileAccess.open(path, FileAccess.WRITE)
 		file.store_string(JSON.stringify(made))
 		file.close()
+		var m: TrackMaker = maker._maker
+		var real: int = made["city"]["buildings"].filter(func(b: Dictionary) -> bool: return not b.has("x")).size()
+		print("  %d real buildings, %d made up, %d street squares, %d trees, map %s" % [real, made["city"]["buildings"].size() - real, m._lanes.size(), made["city"]["trees"].size(), "complete" if m._complete else "patchy"])
 		print("built %s: %d m, climb %d m, %d buildings, %d KB, landmarks %s, %.1f s" % [key, made["length"], made["climb"], made["city"]["buildings"].size(), FileAccess.get_file_as_bytes(path).size() / 1024,
 			made["city"]["props"].filter(func(p: Array) -> bool: return Region.LANDMARKS.any(func(m: Array) -> bool: return m[0] == p[0])).map(func(p: Array) -> String: return p[0]), (Time.get_ticks_msec() - began) / 1000.0])
 		maker.queue_free()

@@ -3,7 +3,7 @@ render_mode cull_disabled;
 // Building fronts for most of the world, put together from parts. Walls lists which parts each region uses, and
 // writes those in at DEFINES as constants, so a region only pays for its own.
 // UV is meters along the wall and meters up from the lowest corner. Each wall is a whole number of bays.
-// UV2.x is the wall height. UV2.y is 4 on roof tiles, 3 on lit signs, 2 on plain parts, 1 on flat roofs,
+// UV2.x is the wall height, plus 1000 for homes, which have no shops. UV2.y is 4 on roof tiles, 3 on lit signs, 2 on plain parts, 1 on flat roofs,
 // otherwise minus the part buried by the slope. COLOR is the wall tone, COLOR.a a random seed.
 //DEFINES
 
@@ -253,7 +253,7 @@ void fragment() {
 		col = mix(vec3(0.58, 0.55, 0.52), wall, 0.3);
 	} else {
 		float y = UV.y + UV2.y;
-		float tall = UV2.x + UV2.y;
+		float tall = mod(UV2.x, 1000.0) + UV2.y;
 		vec2 p = vec2(UV.x, y);
 		vec2 aa = fwidth(p) * 0.7 + 0.0005;
 		float far = smoothstep(0.25, 0.8, max(aa.x, aa.y));
@@ -319,6 +319,9 @@ void fragment() {
 			glow += lamp * 0.06 * far;
 		} else {
 			float pick = hash(vec2(id.x, floor(seed * 677.0)));
+			if (UV2.x > 500.0 && pick > DOORS * 0.8) {
+				pick = 1.0;   // Homes have windows where shops would be.
+			}
 			if (pick < DOORS) {
 				float wide = 0.62;
 				col = mix(col, TRIM * 0.97, opening(m, wide + 0.16, 0.0, 2.36, DOOR_ARCH, aa));

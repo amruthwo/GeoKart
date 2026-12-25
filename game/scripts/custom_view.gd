@@ -74,6 +74,7 @@ func _on_track(at: Vector2, reach: float, low := -INF, high := INF) -> bool:
 
 # --- Buildings
 func _add_building(st: SurfaceTool, b: Dictionary) -> void:
+	_home = 1000.0 if _facade == "parts" and b.has("q") else 0.0
 	super._add_building(st, b)
 	var points := PackedVector2Array()
 	for i in range(0, b["p"].size(), 2):
@@ -433,6 +434,11 @@ func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 	var gable: bool = tall < 19.0 and _luck(seed, 3) < w["gables"]
 	var escape: bool = tall > 8.0 and _luck(seed, 4) < w["escapes"]
 	var upright: bool = tall > 6.0 and _luck(seed, 5) < w["upright"]
+	# Homes have front doors and porches instead of shops.
+	var home := b.has("q")
+	if home:
+		porch = porch or (w["porches"] > 0.0 and _luck(seed, 2) < 0.5)
+		upright = false
 	var beams: bool = _luck(seed, 6) < w["beams"]
 	var front: bool = tall < 10.0 and _luck(seed, 7) < w["ends"]
 	for wall in _fronts(points, way, b):
@@ -493,7 +499,9 @@ func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 		for k in count:
 			var mid := (k + 0.5) * each
 			var spot := k * 13 + int(run * 10.0)
-			if not porch and _luck(seed, spot + 20) < w["awnings"]:
+			if home:
+				pass
+			elif not porch and _luck(seed, spot + 20) < w["awnings"]:
 				var canvas: Color = ([paint, Color(0.93, 0.88, 0.76), bright[seed % 5]][(seed + k) % 3] as Color) * dark
 				var stripes := 5 if (seed + k) % 2 else 1
 				for j in stripes:

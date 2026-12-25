@@ -12,6 +12,7 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	_test_land()
 	var odd := []
 	for style: String in Walls.KITS.keys() + Walls.PLACES.keys():
 		if not Region.KITS.has(style) and not Region.PLACES.has(style):
@@ -121,3 +122,37 @@ func _initialize() -> void:
 	check(broken.is_empty(), "every style has all its models %s" % [broken])
 	check(GeoTile.loud("Beşiktaş", 0.58, 0.375) == "BEŞİKTAŞ", "Turkish capitals keep their dots")
 	quit(1 if failures else 0)
+
+
+## Made-up houses belong only where people live and the map is missing their homes.
+func _test_land() -> void:
+	var m := TrackMaker.new()
+	var cols := 40
+	var cover := PackedByteArray()
+	cover.resize(cols * cols)
+	m._zones.resize(cols * cols)
+	m._leafy.resize(cols * cols)
+	m._ground = {"low": Vector2.ZERO, "cell": 10.0, "cols": cols, "h": cover, "cover": cover}
+	var at := Vector2(200, 200)
+	var id := m._cell_of(at)
+	var asks := func() -> bool: return m._wants_house(at, id, Vector2.RIGHT)
+	check(not asks.call(), "no made-up houses on a lone country road")
+	for x in 5:
+		for y in 3:
+			m._lanes[Vector2i(3 + x, 4 + y)] = true
+	check(asks.call(), "a street grid with no mapped buildings gets houses")
+	m._leafy[id] = 1
+	check(not asks.call(), "but not where the photo shows treetops")
+	m._leafy[id] = 0
+	var kept := true
+	for zone: int in [TrackMaker.Zone.WOODS, TrackMaker.Zone.OPEN, TrackMaker.Zone.FIELD]:
+		m._zones[id] = zone
+		kept = kept and not asks.call()
+	check(kept, "nor in woods, parks and fields")
+	m._zones[id] = TrackMaker.Zone.BUILT
+	m._real[Vector2i(5, 5)] = 9
+	check(not asks.call(), "a gap in a well-mapped town stays a gap")
+	m._real.clear()
+	cover[m._cell_of(at + Vector2(28, 0))] = 2
+	m._ground["cover"] = cover
+	check(not asks.call(), "nothing blocks the view of the water")

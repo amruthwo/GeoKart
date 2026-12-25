@@ -18,10 +18,19 @@ const SIGHT := 420.0        ## how close famous buildings must be to show up
 const SHORTEST := 450.0
 const LONGEST := 9000.0         ## one lap
 const LONGEST_OPEN := 20000.0   ## A to B
-const VERSION := 2          ## tracks made by older versions are rebuilt when opened
+const VERSION := 3          ## tracks made by older versions are rebuilt when opened
 const DECK := 6.5           ## height of each bridge level
 const RAMP := 0.11          ## how steeply roads climb to bridges and dip into tunnels
 const NEARBY := 170.0       ## how far out streets are drawn
+
+## What the land is used for, from the map's own zones, then from the photo where the map says nothing.
+enum Zone { UNKNOWN, BUILT, OPEN, WOODS, FIELD }   # nothing grows on a FIELD but crops and grass
+const BUILT_USES: Array[String] = ["residential", "commercial", "retail", "industrial", "garages", "school", "university", "college", "hospital", "kindergarten", "library", "military", "bus_station"]
+const OPEN_USES: Array[String] = ["cemetery", "pitch", "playground", "track", "zoo", "theme_park", "recreation_ground", "grass", "quarry", "dam"]
+const FIELD_USES: Array[String] = ["farmland", "wetland", "pitch", "track", "sand", "rock", "ice"]
+const BLOCK := 40.0         ## meters across the squares that buildings and streets are counted in
+const WELL_MAPPED := 8      ## this many real buildings around means a gap is a real gap
+const MOST_TREES := 3200
 
 var progress := 0.0
 var _tiles := {}            ## Vector2i: GeoTile
@@ -41,6 +50,14 @@ var _kit := {}
 var _sights: Array[Array] = []   ## [model, spot, size, nearest point of the path]
 var _busy := {}             ## 6 m squares that something already stands on
 var _ground := {}
+var _zones := PackedByteArray()
+var _leafy := PackedByteArray()  ## 1 where the photo shows treetops
+var _shops := PackedByteArray()  ## 1 in shopping streets and business districts
+var _covered := {}               ## BLOCK squares: square meters under a roof
+var _real := {}                  ## BLOCK squares: how many buildings the map has there
+var _homes := {}                 ## BLOCK squares with any building, real or made up
+var _lanes := {}                 ## BLOCK squares with a street in them
+var _complete := false           ## the map has nearly every building around here
 var _spans: Array[Array] = []   ## [first, last, kind] along the path
 
 
@@ -424,11 +441,40 @@ func _dress(title: String, look: String) -> Dictionary:
 	var cover := PackedByteArray()
 	cover.resize(cols * rows)
 	_kit = Region.kit(Region.at(_latitude(), _longitude()))
-	for layer: String in ["landcover", "park", "water"]:
+	_zones.resize(cols * rows)
+	_leafy.resize(cols * rows)
+	_shops.resize(cols * rows)
+	# Later ones win. Whole towns can lie inside a national park, so zones come after parks.
+	for layer: String in ["park", "built", "open", "landcover", "water"]:
 		for key: Vector2i in _tiles:
-			for f: Array in _tiles[key].layers.get(layer, []):
-				if f[0] == 3 and (layer != "landcover" or f[1].get("class", "") in ["grass", "wood", "farmland", "wetland"]):
-					_fill(cover, cols, rows, low, cell, f[2], key, 2 if layer == "water" else 1)
+			for f: Array in _tiles[key].layers.get("landuse" if layer in ["built", "open"] else layer, []):
+				if f[0] != 3:
+					continue
+				var use: String = f[1].get("class", "")
+				var zone := Zone.OPEN
+				var paint := 1
+				match layer:
+					"built":
+						if use not in BUILT_USES:
+							continue
+						zone = Zone.BUILT
+						paint = 0
+						if use in ["commercial", "retail"]:
+							_fill(_shops, cols, rows, low, cell, f[2], key, 1)
+					"open":
+						if use not in OPEN_USES:
+							continue
+						if use in FIELD_USES:
+							zone = Zone.FIELD
+					"landcover":
+						if use not in ["grass", "wood", "farmland", "wetland", "sand", "rock", "ice"]:
+							continue
+						zone = Zone.WOODS if use == "wood" else Zone.FIELD if use in FIELD_USES else Zone.OPEN
+						paint = 0 if use in ["sand", "rock", "ice"] else 1
+					"water": paint = 2
+				_fill(cover, cols, rows, low, cell, f[2], key, paint)
+				_fill(_zones, cols, rows, low, cell, f[2], key, zone)
+	_read_photos(cover, away, cols, low, cell)
 	progress = 0.6
 	var ground := []
 	var cover_out := []
@@ -476,18 +522,33 @@ func _dress(title: String, look: String) -> Dictionary:
 	for s: Dictionary in signs:
 		clear.append([_beside(s["at"] * long, s["side"], 1.2 + s["wide"] * 0.45), s["wide"] / 2.0 + 1.5])
 	_ground = {"low": low, "cell": cell, "cols": cols, "h": ground, "cover": cover, "away": away}
-	var streets := _streets()
+	var streets := _drivable(_streets())
+	for s: Array in streets:
+		if s[1] == 0 and s[0] < 9.0:
+			for j in range(2, s.size() - 5, 3):
+				var a := Vector2(s[j], s[j + 2])
+				var b := Vector2(s[j + 3], s[j + 5])
+				for t in int(a.distance_to(b) / 20.0) + 1:
+					_lanes[_block(a.lerp(b, t / (a.distance_to(b) / 20.0 + 1.0)))] = true
 	progress = 0.76
 	var props := _famous()
 	props.append_array(_landmarks())
 	for p: Array in props:
 		clear.append([Vector2(p[1], p[3]), p[5]])
 	var buildings := _buildings(low, cell, cols, away, nearest, clear)
+	for b: Dictionary in buildings:
+		var square := _block(_middle(b))
+		_real[square] = _real.get(square, 0) + 1
+		_covered[square] = _covered.get(square, 0) + int(absf(_area(_outline(b))))
+	_settle_homes(buildings)
+	_complete = buildings.size() > 60 and buildings.size() > _lanes.size() * 0.8
 	progress = 0.88
 	for s: Array in clear:
 		_claim(s[0], s[1])
 	if not _kit.has("wild"):
 		_fill_in(buildings, streets, long)
+	for b: Dictionary in buildings:
+		_homes[_block(_middle(b))] = true
 	progress = 0.94
 	props.append_array(_roadside(long))
 	var trees := _trees(low, cell, cols, away, cover, clear, long)
@@ -499,7 +560,7 @@ func _dress(title: String, look: String) -> Dictionary:
 		"theme": "custom", "look": look, "buildings": buildings, "signs": signs, "landmarks": [], "trees": trees, "flowers": [],
 		"region": Region.at(_latitude(), _longitude()), "place": [snappedf(_latitude(), 0.001), snappedf(_longitude(), 0.001)], "streets": streets, "props": props, "horizon": _skyline(), "spans": _span_list(),
 		"flyovers": _crossings.size(),
-		"ground": {"x": snappedf(low.x, 0.1), "z": snappedf(low.y, 0.1), "cell": snappedf(cell, 0.0001), "cols": cols, "h": ground, "g": cover_out, "tint": Marshalls.raw_to_base64(tints)},
+		"ground": {"x": snappedf(low.x, 0.1), "z": snappedf(low.y, 0.1), "cell": snappedf(cell, 0.0001), "cols": cols, "h": ground, "g": cover_out, "u": Marshalls.raw_to_base64(_zones), "tint": Marshalls.raw_to_base64(tints)},
 	}
 	if sea_near:
 		city["sea"] = snappedf((0.4 - _base) * SCALE - 0.6, 0.1)
@@ -663,6 +724,8 @@ func _buildings(low: Vector2, cell: float, cols: int, away: PackedFloat32Array, 
 					tone = tone.lerp(Color(0.82, 0.8, 0.78), 0.6)
 				var b := {"p": flat, "h": snappedf(tall * SCALE + mid - least, 0.1), "y": snappedf(least, 0.1), "b": snappedf(mid - least, 0.1), "s": snappedf(seed, 0.001),
 					"t": [snappedf(tone.r, 0.01), snappedf(tone.g, 0.01), snappedf(tone.b, 0.01)]}
+				if absf(known - 5.0) <= 0.01:
+					b["guess"] = true
 				if away[id] < 34.0 + size and tall < 24.0:
 					b["n"] = 1
 				out.append(b)
@@ -747,15 +810,43 @@ func _trees(low: Vector2, cell: float, cols: int, away: PackedFloat32Array, cove
 	while dist < long and out.size() < 520:
 		for side: float in [-1.0, 1.0]:
 			var i := _at(int(dist / STEP))
-			if _rng.randf() < 0.45 and _kinds[i] == RoadNet.GROUND and not _taken(_beside(dist, side, 1.6), 0.0):
+			if _rng.randf() < (0.15 if _by_water(_beside(dist, side, 1.6), _beside(dist, side, 2.6) - _beside(dist, side, 1.6)) else 0.45) and _kinds[i] == RoadNet.GROUND and not _taken(_beside(dist, side, 1.6), 0.0):
 				var at := _beside(dist, side, 1.6)
 				var h := _land(at)
 				# None poking up through banks or hanging off flyovers.
 				if _gap(at) > SHOULDER + 1.0 and absf(h - _tall[i]) < 3.0 and not clear.any(func(s: Array) -> bool: return (s[0] as Vector2).distance_to(at) < float(s[1])):
 					out.append([snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(h, 0.1), _kit["trees"][_rng.randi() % _kit["trees"].size()]])
 		dist += 14.0
+	# Woods start right behind the barrier, several trees deep. Leafy streets get a thinner version.
+	var stride := maxf(7.0, long * 6.0 / (MOST_TREES * 0.6))
+	dist = 3.0
+	while dist < long:
+		for side: float in [-1.0, 1.0]:
+			for row: float in [3.5, 10.0, 18.0]:
+				var at := _beside(dist + _rng.randf_range(-2.5, 2.5), side, row + _rng.randf_range(-1.5, 3.5))
+				var id := _cell_of(at)
+				if id < 0 or cover[id] == 2 or away[id] > REACH:
+					continue
+				if _zones[id] != Zone.WOODS and not (_leafy[id] == 1 and _rng.randf() < 0.35):
+					continue
+				if _kinds[_at(int(dist / STEP))] != RoadNet.GROUND or _gap(at) < SHOULDER + 2.0 or _taken(at, 0.0):
+					continue
+				if row < 5.0 and absf(_land(at) - _tall[_at(int(dist / STEP))]) > 6.0 or clear.any(func(s: Array) -> bool: return (s[0] as Vector2).distance_to(at) < float(s[1])):
+					continue
+				out.append([snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(_land(at), 0.1), _kit["trees"][_rng.randi() % _kit["trees"].size()]])
+		dist += stride
+	# Then the land further out, thinned evenly when there's more of it than the phone should draw.
+	var chances := PackedFloat32Array()
+	chances.resize(cover.size())
+	var hoped := 0.0
 	for id in cover.size():
-		if cover[id] == 1 and away[id] > SHOULDER + 4.0 and away[id] < 130.0 and out.size() < 1100 and _rng.randf() < 0.3:
+		var woods := _zones[id] == Zone.WOODS
+		if cover[id] != 2 and _zones[id] != Zone.FIELD and (woods or cover[id] == 1) and away[id] > SHOULDER + (28.0 if woods else 4.0) and away[id] < 130.0:
+			chances[id] = 0.75 if woods and away[id] < 80.0 else 0.3
+			hoped += chances[id]
+	var share := minf(1.0, maxf(MOST_TREES - out.size(), 0.0) / maxf(hoped, 1.0))
+	for id in cover.size():
+		if chances[id] > 0.0 and _rng.randf() < chances[id] * share:
 			var at := low + Vector2(id % cols + _rng.randf_range(-0.4, 0.4), id / cols + _rng.randf_range(-0.4, 0.4)) * cell
 			if _gap(at) > SHOULDER + 3.0 and not _taken(at, 1.0):
 				out.append([snappedf(at.x, 0.1), snappedf(at.y, 0.1), snappedf(_land(at), 0.1), _kit["trees"][_rng.randi() % _kit["trees"].size()]])
@@ -1102,16 +1193,151 @@ func _settled(at: Vector2) -> bool:
 	return _taken(at + Vector2(38, 0), 18.0) or _taken(at - Vector2(38, 0), 18.0) or _taken(at + Vector2(0, 38), 18.0) or _taken(at - Vector2(0, 38), 18.0)
 
 
+static func _block(at: Vector2) -> Vector2i:
+	return Vector2i((at / BLOCK).floor())
+
+
+static func _outline(b: Dictionary) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(0, b["p"].size(), 2):
+		out.append(Vector2(b["p"][i], b["p"][i + 1]))
+	return out
+
+
+## Most maps don't say how tall a house is. Where homes are usually low and there's space between them, small
+## buildings are houses of one or two floors, without the shops that line a city street.
+func _settle_homes(buildings: Array) -> void:
+	for b: Dictionary in buildings:
+		var guess: bool = b.get("guess", false)
+		b.erase("guess")
+		var spot := _middle(b)
+		if not _homely(spot) or absf(_area(_outline(b))) > 240.0:
+			continue
+		if guess:
+			var tall := (3.6 if fmod(float(b["s"]) * 37.0, 1.0) < 0.45 else 6.2) * SCALE
+			b["h"] = snappedf(tall + float(b["b"]), 0.1)
+		if float(b["h"]) - float(b["b"]) < 8.0:
+			b["q"] = 1
+
+
+## Whether this looks like a street of homes rather than the middle of a town.
+func _homely(at: Vector2) -> bool:
+	var id := _cell_of(at)
+	return int(_kit["floors"][0]) <= 2 and id >= 0 and _shops[id] == 0 and _around(_covered, at, 1) < BLOCK * BLOCK * 9.0 * 0.26
+
+
+static func _middle(b: Dictionary) -> Vector2:
+	var p: Array = b["p"]
+	var sum := Vector2.ZERO
+	for i in range(0, p.size(), 2):
+		sum += Vector2(p[i], p[i + 1])
+	return sum / (p.size() / 2.0)
+
+
+## Adds up a count kept in BLOCK squares, over the squares around a spot.
+static func _around(count: Dictionary, at: Vector2, reach: int) -> int:
+	var c := _block(at)
+	var sum := 0
+	for x in range(-reach, reach + 1):
+		for y in range(-reach, reach + 1):
+			sum += int(count.get(c + Vector2i(x, y), 0))
+	return sum
+
+
+## Whether to make up a house here. Only where people clearly live but the map is missing their homes: a gap
+## in a well-mapped town is a real gap, and woods, fields and the water's edge stay as they are.
+func _wants_house(at: Vector2, id: int, away: Vector2) -> bool:
+	var zone := _zones[id]
+	var known := _around(_real, at, 2)
+	# Even a well-mapped town can have a neighborhood nobody has drawn yet: many streets and not one building.
+	if zone in [Zone.WOODS, Zone.OPEN, Zone.FIELD] or _leafy[id] == 1 or known >= WELL_MAPPED or (_complete and known > 0):
+		return false
+	if _by_water(at, away):
+		return false
+	if zone == Zone.BUILT and not _complete:
+		return true
+	# No zone either. A town has streets in many directions; a country road has one or two.
+	return _around(_lanes, at, 2) >= 9
+
+
+## Cuts side streets where they would climb a wall, such as the bank beside the race.
+func _drivable(streets: Array) -> Array:
+	var out := []
+	for s: Array in streets:
+		if s[1] != 0:
+			out.append(s)
+			continue
+		var part := [s[0], s[1], s[2], s[3], s[4]]
+		for i in range(5, s.size() - 2, 3):
+			var run := Vector2(s[i] - s[i - 3], s[i + 2] - s[i - 1]).length()
+			if absf(s[i + 1] - s[i - 2]) > maxf(run * 0.42, 0.5):
+				if part.size() >= 8:
+					out.append(part)
+				part = [s[0], s[1]]
+			part.append_array([s[i], s[i + 1], s[i + 2]])
+		if part.size() >= 8:
+			out.append(part)
+	return out
+
+
+## Whether water lies just past a spot, looking away from the road.
+func _by_water(at: Vector2, away: Vector2) -> bool:
+	for out: float in [0.0, 14.0, 28.0, 42.0]:
+		var id := _cell_of(at + away.normalized() * out)
+		if id >= 0 and _ground["cover"][id] == 2:
+			return true
+	return false
+
+
+## Whether any building stands close enough to make this part of a town.
+func _in_town(at: Vector2) -> bool:
+	return _around(_homes, at, 1) > 0
+
+
+## Finds treetops in the photo: dark and clearly green, where roofs and bare ground are neither. Summer crops
+## look the same, so in farm country unmapped green counts as fields.
+func _read_photos(cover: PackedByteArray, away: PackedFloat32Array, cols: int, low: Vector2, cell: float) -> void:
+	var farms := 0
+	var land := 0
+	for key: Vector2i in _tiles:
+		for f: Array in _tiles[key].layers.get("landcover", []):
+			if f[0] == 3 and f[1].get("class", "") == "farmland":
+				for ring: PackedVector2Array in f[2]:
+					farms += int(absf(_area(ring)) / 1000.0)
+		land += int(GeoTile.EXTENT * GeoTile.EXTENT / 1000.0)
+	var country := farms > land * 0.15
+	for id in cover.size():
+		if cover[id] == 2 or away[id] > REACH or _zones[id] == Zone.FIELD:
+			continue
+		var g := (low + Vector2(id % cols, id / cols) * cell) / SCALE / _net.tile_size
+		var image: Image = _photos.get(_net.origin + Vector2i(g.floor()))
+		if image == null:
+			continue
+		var f := Vector2i((g - g.floor()) * 256.0)
+		var green := 0
+		for step: Vector2i in [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var p := (f + step).clamp(Vector2i.ZERO, Vector2i(255, 255))
+			var c := image.get_pixelv(p)
+			green += int(c.v < 0.31 and c.g - c.r > 0.035 and c.g - c.b > 0.004)
+		if green < 3:
+			continue
+		_leafy[id] = 1
+		if _zones[id] in [Zone.UNKNOWN, Zone.OPEN]:
+			_zones[id] = Zone.FIELD if country else Zone.WOODS
+			cover[id] = 1
+
+
 func _add_house(buildings: Array, at: Vector2, forward: Vector2, side: float, out: float, usual: float) -> bool:
 	var floors: Array = _kit["floors"]
-	var levels := _rng.randi_range(floors[0], floors[1])
+	var home := _homely(at)
+	var levels := _rng.randi_range(floors[0], mini(floors[1], 2) if home else floors[1])
 	var tall := levels * 3.2 + 0.6 if usual == 0.0 else usual * _rng.randf_range(0.75, 1.3)
 	var wide := _rng.randf_range(10.0, 15.0) + minf(tall * 0.12, 4.0)
 	var deep := _rng.randf_range(9.0, 12.0)
 	var away := Vector2(-forward.y, forward.x) * side
 	var middle := at + away * (out + deep / 2.0)
 	var id := _cell_of(middle)
-	if id < 0 or _ground["cover"][id] != 0 or _gap(middle) < SHOULDER + deep * 0.6 or _taken(middle, wide * 0.42):
+	if id < 0 or _ground["cover"][id] != 0 or not _wants_house(middle, id, away) or _gap(middle) < SHOULDER + deep * 0.6 or _taken(middle, wide * 0.42):
 		return false
 	var low := INF
 	var sum := 0.0
@@ -1130,7 +1356,9 @@ func _add_house(buildings: Array, at: Vector2, forward: Vector2, side: float, ou
 	_claim(middle, wide * 0.45)
 	low -= 1.0
 	var tone: Color = _kit["paint"][_rng.randi() % _kit["paint"].size()]
-	var b := {"p": flat, "h": snappedf(tall * SCALE + sum - low, 0.1), "y": snappedf(low, 0.1), "b": snappedf(sum - low, 0.1), "s": snappedf(_rng.randf(), 0.001), "t": [tone.r, tone.g, tone.b]}
+	var b := {"p": flat, "h": snappedf(tall * SCALE + sum - low, 0.1), "y": snappedf(low, 0.1), "b": snappedf(sum - low, 0.1), "s": snappedf(_rng.randf(), 0.001), "t": [tone.r, tone.g, tone.b], "x": 1}
+	if home:
+		b["q"] = 1
 	if _gap(middle) < 23.0:
 		b["n"] = 1
 	buildings.append(b)
@@ -1147,23 +1375,24 @@ func _roadside(long: float) -> Array:
 		var side := 1.0 if k % 2 else -1.0
 		var ground := _kinds[i] == RoadNet.GROUND
 		var forward := (_path[_at(i + 1)] - _path[_at(i - 1)]).normalized()
+		var town := dist < 60.0 or dist > long - 40.0 or _in_town(_path[i])
 		var inward := func(s: float) -> float: return atan2(forward.y * s, -forward.x * s)
-		if k % 3 == 0 and not RoadNet.is_tunnel(_kinds[i]):
+		if k % (3 if town else 9) == 0 and not RoadNet.is_tunnel(_kinds[i]):
 			var at := _beside(dist, side, 0.5)
 			if _gap(at) > SHOULDER:
 				out.append(["lamp", snappedf(at.x, 0.1), snappedf(_tall[i], 0.1), snappedf(at.y, 0.1), snappedf(inward.call(side), 0.01), 0.5])
-		if ground and (k % 15 < 3 or dist < 60.0 or dist > long - 40.0):
+		if ground and town and (k % 15 < 3 or dist < 60.0 or dist > long - 40.0):
 			for s: float in [-1.0, 1.0]:
 				var at := _beside(dist, s, 2.4)
 				if _gap(at) > SHOULDER + 1.4 and absf(_land(at) - _tall[i]) < 2.5 and not _taken(at, 1.0):
 					_claim(at, 1.5)
 					out.append(["crowd", snappedf(at.x, 0.1), snappedf(_tall[i] - 0.35, 0.1), snappedf(at.y, 0.1), snappedf(inward.call(s), 0.01), 2.0])
-		elif ground and k % 5 == 4:
+		elif ground and k % 5 == 4 and (town or _kit.has("wild")):
 			var at := _beside(dist, -side, 3.2)
 			if _gap(at) > SHOULDER + 2.4 and absf(_land(at) - _tall[i]) < 2.0 and not _taken(at, 2.0):
 				_claim(at, 2.5)
 				out.append([_kit["things"][(k / 5) % _kit["things"].size()], snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(inward.call(-side), 0.01), 2.0])
-		if ground and k % 22 == 9 and not _crossings.any(func(c: Vector2i) -> bool: return absi(c.x - i) < 14 or absi(c.y - i) < 14):
+		if ground and town and k % 22 == 9 and not _crossings.any(func(c: Vector2i) -> bool: return absi(c.x - i) < 14 or absi(c.y - i) < 14):
 			var at := _path[i]
 			out.append(["bunting", snappedf(at.x, 0.1), snappedf(_tall[i], 0.1), snappedf(at.y, 0.1), snappedf(atan2(forward.x, forward.y), 0.01), SHOULDER * 2.0 + 1.2])
 		dist += 12.0
