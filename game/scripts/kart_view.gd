@@ -1,8 +1,7 @@
 class_name KartView
 extends Node3D
-## Shows a KartSim: lean, stunts, wheels, lights, sparks, flames and sound.
+## Shows a KartSim: lean, stunts, wheels, lights, skid lettering, flames and sound.
 
-const TIER_COLORS: Array[Color] = [Color(0.7, 0.7, 0.75), Color(0.25, 0.65, 1.0), Color(1.0, 0.6, 0.1), Color(1.0, 0.25, 0.9)]
 const ENGINE_RPMS: Array[int] = [800, 2200, 4600]
 const GEAR_TOPS: Array[float] = [0.2, 0.38, 0.58, 0.8, 1.05]  ## fraction of top speed
 const EYE := Vector3(-0.36, 1.47, 0.1)
@@ -13,11 +12,12 @@ var _model: Node3D
 var _front: Array[Node3D] = []
 var _wheels: Array[Node3D] = []
 var _spin := 0.0
+var _flicker := 0.0
 var _lean := 0.0
 var _slide := 0.0
 var _pitch := 0.0
-var _sparks: Array[CPUParticles3D] = []
-var _flames: Array[CPUParticles3D] = []
+var _skid_word := SkidWord.new()
+var _flames: Array[MeshInstance3D] = []
 var _body: Node3D
 var _cockpit: Node3D
 var _steering_wheel: Node3D
@@ -48,10 +48,8 @@ func _ready() -> void:
 		if wheel[5] == "F":
 			_front.append(node)
 	for x: float in [-0.8, 0.8]:
-		_sparks.append(_particles(Vector3(x, 0.15, 1.35), 0.13, Vector3(x * 0.6, 1.0, 1.6), 5.0, 14))
-		_flames.append(_particles(Vector3(x * 0.6, 0.45, 1.95), 0.28, Vector3(0, 0.1, 1), 7.0, 16))
-	for f in _flames:
-		f.color = Color(0.3, 0.75, 1.0)
+		_flames.append(_flame(Vector3(x * 0.6, 0.45, 1.95)))
+	add_child(_skid_word)
 	_setup_brake_lights()
 	for rpm in ENGINE_RPMS:
 		_engine.append(_player("v8_%d" % rpm, true))
@@ -121,29 +119,23 @@ func eye(cockpit: bool) -> Transform3D:
 	return at.translated_local(EYE if cockpit else NOSE)
 
 
-func _particles(at: Vector3, size: float, dir: Vector3, velocity: float, amount: int) -> CPUParticles3D:
-	var quad := QuadMesh.new()
-	quad.size = Vector2.ONE * size
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.vertex_color_use_as_albedo = true
-	m.disable_fog = true
-	quad.material = m
-	var p := CPUParticles3D.new()
-	p.mesh = quad
-	p.amount = amount
-	p.lifetime = 0.35
-	p.position = at
-	p.direction = dir
-	p.spread = 25
-	p.initial_velocity_min = velocity * 0.6
-	p.initial_velocity_max = velocity
-	p.emitting = false
-	add_child(p)
-	return p
+func _flame(at: Vector3) -> MeshInstance3D:
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 0.19
+	cone.height = 1.0
+	cone.radial_segments = 10
+	cone.cap_bottom = false
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/flame.gdshader")
+	cone.material = m
+	var flame := MeshInstance3D.new()
+	flame.mesh = cone
+	flame.position = at
+	flame.rotation.x = PI / 2
+	flame.visible = false
+	_model.add_child(flame)
+	return flame
 
 
 func show_kart(kart: KartSim, dt: float) -> void:
@@ -166,11 +158,16 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	for wheel in _wheels:
 		wheel.rotation = Vector3(_spin, -kart.steer * 0.45 if wheel in _front else 0.0, 0)
 
-	for s in _sparks:
-		s.emitting = kart.drift_dir != 0 and kart.grounded
-		s.color = TIER_COLORS[kart.drift_tier()]
-	for f in _flames:
-		f.emitting = kart.boost_time > 0
+	_skid_word.visible = not _first_person
+	_skid_word.show_drift(kart, dt)
+	for i in _flames.size():
+		var flame := _flames[i]
+		flame.visible = kart.boost_time > 0.0 and not _first_person
+		# Long while the boost is fresh, shrinking as it runs out, with a quick flicker.
+		var stretch := clampf(kart.boost_time * 2.0, 0.4, 1.3) * (1.0 + 0.2 * sin(_flicker * 61.0 + i * 2.0))
+		flame.scale = Vector3(1.0, stretch, 1.0)
+		flame.position.z = 1.9 + 0.5 * stretch
+	_flicker += dt
 	_tail.emission_energy_multiplier = 5.0 if kart.braking else 0.15
 	for glow in _brake_glow:
 		glow.visible = kart.braking and _body.visible

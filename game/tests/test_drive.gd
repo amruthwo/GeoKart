@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_test_reverse(track)
 	_test_drift(track)
 	_test_stunts(track)
+	_test_skid_word()
 	quit(1 if failures else 0)
 
 
@@ -165,3 +166,14 @@ func _test_stunts(track: Track) -> void:
 		press.drift = i % 6 < 3
 		hop.step(press, track, 1.0 / 60)
 	check(hop.stunts == 0, "mashing drift on flat ground doesn't count as stunts")
+
+
+func _test_skid_word() -> void:
+	var last := 0
+	var grows := true
+	for i in 100:
+		var word := SkidWord.word_for(i * 0.05)
+		grows = grows and word.length() >= last and ("SK" + "R".repeat(SkidWord.MAX_R)).begins_with(word)
+		last = word.length()
+	check(grows and last == SkidWord.MAX_R + 2, "SKRRR grows from nothing to full length")
+	check(SkidWord.color_for(0.2).s < SkidWord.color_for(1.0).s, "the lettering gains color as it charges")

@@ -39,7 +39,7 @@ The prototype has three looks to compare: **Polished**, **Ink** (outlines and fl
 
 ## Handling
 
-- **Drift:** steering out of a drift holds a nearly straight slide, and steering in hooks around tight corners. Boost builds through three levels, faster in tighter drifts.
+- **Drift:** steering out of a drift holds a nearly straight slide, and steering in hooks around tight corners. Boost builds through three levels, faster in tighter drifts. A comic "SKRRRT" grows from the sliding wheel, gaining letters and color with the charge.
 - **Stunts:** press drift in the air, or on a boost strip, for a stunt and a short boost on landing.
 - **Steering curve:** precise near the center, stronger toward full lock.
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.

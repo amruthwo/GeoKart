@@ -11,3 +11,4 @@
 - Roads and buildings: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
 - Elevation: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles). United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
 - Game engine: [Godot Engine](https://godotengine.org/license), MIT.
+- Lettering: [Bangers](https://fonts.google.com/specimen/Bangers) by Vernon Adams, [SIL Open Font License 1.1](game/fonts/Bangers-OFL.txt).

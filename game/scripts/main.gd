@@ -219,7 +219,7 @@ func _update_hud() -> void:
 	_hud["count"].text = str(ceili(countdown)) if countdown > 0 else ("GO!" if kart.lap == 0 and kart.lap_time < 0.8 else "")
 	_charge.visible = kart.drift_dir != 0
 	_charge.value = kart.drift_time
-	_charge.modulate = KartView.TIER_COLORS[kart.drift_tier()]
+	_charge.modulate = SkidWord.color_for(kart.drift_time)
 
 
 static func clock(seconds: float) -> String:
