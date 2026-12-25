@@ -4,6 +4,8 @@ extends RefCounted
 ## They are worked out when a track opens, so tracks made earlier get them too, and nothing here can be hit.
 
 const CELL := 4.0
+## Showpieces stay special: at least this many meters between two of a kind.
+const RARE := {"geyser": 260.0, "arch": 110.0, "windmill": 120.0}
 
 var spots := {}                          ## kind: Array[Transform3D]
 var walkers: Array[Transform3D] = []
@@ -260,6 +262,10 @@ func _farm() -> void:
 				continue
 			if same == "" or _rng.randf() < 0.65:
 				same = _pick(fields)
+			if RARE.has(same):
+				var here := _track.point_at(dist)
+				if spots.get(same, []).any(func(t: Transform3D) -> bool: return t.origin.distance_to(here) < RARE[same]):
+					same = _pick(fields.filter(func(kind: String) -> bool: return not RARE.has(kind)))
 			var out := 9.5 if same in big else 5.0
 			var at := _beside(dist, side, out + _rng.randf_range(0.0, 1.5) + (absf(lane) - 1.0) * 17.0)
 			if not _clear_of_road(at, out - 1.0) or cover(at) > 1 or not (_lonely(at) or (cover(at) == 1 and lane * side < 2.0)):
