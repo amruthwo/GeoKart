@@ -81,6 +81,10 @@ func _run() -> void:
 	await ticks(10)
 	check(m.phase == m.Phase.TITLE and m.kart.speed > 0.5, "the title screen shows a live race")
 	check(m._menu.page == Menu.Page.HOME, "the game opens on the home page")
+	m.kart.finish_time = m.race.time
+	var demo: Race = m.race
+	await ticks(270)
+	check(m.race != demo and m.race.time > 0.0 and m.kart.finish_time == 0.0 and m._menu.page == Menu.Page.HOME, "the race behind the menus starts again after it ends")
 	press(m, "CUSTOM MAPS")
 	await ticks(2)
 	check(m._menu.page == Menu.Page.MAPS, "CUSTOM MAPS opens the map shelf")

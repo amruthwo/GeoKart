@@ -11,6 +11,7 @@ const STYLE_NAMES: Array[String] = ["POLISHED", "INK", "POP"]
 const BASE_FOV := 62.0
 const MODE_NAMES: Array[String] = ["RACE", "TIME TRIAL"]
 const RIVALS := 7
+const DEMO_WAIT := 4.0      ## seconds after the finish before the race behind the menus starts again
 const RESULTS_WAIT := 2.2   ## seconds to enjoy the finish before the results appear
 
 ## Every built-in track. The first five keep their places, because settings and tools count on them.
@@ -504,6 +505,11 @@ func _show_step(dt: float) -> void:
 				_note("SLIPSTREAM!", 0.8)
 	_music.want = _music_pace()
 	if phase == Phase.TITLE:
+		# The race behind the menus never runs out. Time trials have no last lap, but an A to B road still ends.
+		if kart.finish_time > 0.0 or (track.open and kart.progress >= track.lap_length):
+			_done_time += dt
+			if _done_time > DEMO_WAIT:
+				restart()
 		return
 	if kart.finish_time > 0.0:
 		_done_time += dt
