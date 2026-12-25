@@ -8,24 +8,27 @@ var _sky := Node3D.new()
 var _birds: Array[Node3D] = []
 var _roof_spots := {}          ## what stands on the roofs
 var _prop_paint: ShaderMaterial
-var _facade := ""             ## regions with their own wall design
+var _facade := "parts"        ## "parts" builds walls from Walls. Others have a shader to themselves
+var _walls := {}
 var _mark := 2.0              ## what is being drawn, for the wall shaders: 2 for plain parts, 3 for lit signs, 4 for roof tiles
 
 
 func build(source: Track) -> void:
 	_kit = Region.kit(source.city.get("region", "europe"))
-	bays = source.city.get("region", "") in ["pacificcoast", "bayarea"]
-	_facade = _kit.get("facade", "")
-	cornices = _facade == ""
-	bay = {"provence": 2.9, "japan": 2.6}.get(_facade, 0.0)
+	var region: String = source.city.get("region", "europe")
+	_facade = _kit.get("facade", "parts")
+	_walls = Walls.of(region)
+	bays = _walls["bays"] or _facade == "victorian"
+	cornices = _walls["cornices"] or _facade == "victorian"
+	bay = {"provence": 2.9, "japan": 2.6, "parts": _walls["bay"]}.get(_facade, 0.0)
 	super.build(source)
 
 
 func _building_material() -> ShaderMaterial:
-	if _facade == "":
+	if _facade == "victorian":
 		return super._building_material()
 	var m := ShaderMaterial.new()
-	m.shader = load("res://scripts/%s.gdshader" % _facade)
+	m.shader = Walls.shader(_walls) if _facade == "parts" else load("res://scripts/%s.gdshader" % _facade)
 	m.set_shader_parameter("night", 1.0 if _dark() else 0.0)
 	return m
 
@@ -107,7 +110,7 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 		var over := 1.0 if style == "eaves" else 0.5
 		var rise := minf(minf(size.x, size.y) * pitch, 4.5)
 		var ends := Color(0.86, 0.8, 0.7) * tone.v
-		if _facade != "":
+		if _facade != "victorian":
 			ends = Color(b["t"][0], b["t"][1], b["t"][2]) * dark
 		_mark = 4.0
 		_roof(st, along, across, low - Vector2.ONE * over, high + Vector2.ONE * over, top - 0.1, rise, style != "gable", tone, ends)
@@ -123,6 +126,8 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 				_dress_provence(st, points, signf(area), b, dark)
 			"japan":
 				_dress_japan(st, points, signf(area), b, dark)
+			"parts":
+				_dress_parts(st, points, signf(area), b, dark)
 			_:
 				if _kit["balcony"]:
 					_balconies(st, points, signf(area), b, dark)
@@ -374,22 +379,210 @@ func _dress_japan(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 		var ink: Color = Color(0.2, 0.22, 0.3) if seed % 5 == 2 or seed % 5 == 3 else Color(0.97, 0.96, 0.92)
 		for j in mini(int(run / 0.8) - 1, 7):
 			_glyph(st, wall, 0.7 + j * 0.62, 2.53, 0.4, 0.21, seed + j * 3, ink)
-		var signs := mini(int((tall - 3.6) / 1.5), 5)
-		var x := 0.35 if seed % 2 else run - 0.6
-		for j in signs:
-			var tone: Color = bright[(seed + j * 2 + 1) % 5] * maxf(dark, 0.85)
-			var low := 3.4 + j * 1.5
-			_ledge(st, wall, x, 0.2, low, 1.4, 0.1, 1.0, tone)
-			# The writing goes on the sides, where drivers can see it.
-			for s: float in [-0.01, 0.21]:
-				for n in 2:
-					var side: Vector3 = wall[4] * signf(s)
-					var y := low + 0.16 + n * 0.58
-					_quad(st, at.call(x + s, y, 0.32), at.call(x + s, y, 0.78), at.call(x + s, y + 0.09, 0.78), at.call(x + s, y + 0.09, 0.32), side, Color(0.97, 0.96, 0.92) if (seed + j * 2 + 1) % 5 != 2 else Color(0.2, 0.22, 0.3))
-					_quad(st, at.call(x + s, y + 0.2, 0.32), at.call(x + s, y + 0.2, 0.78), at.call(x + s, y + 0.29, 0.78), at.call(x + s, y + 0.29, 0.32), side, Color(0.97, 0.96, 0.92) if (seed + j * 2 + 1) % 5 != 2 else Color(0.2, 0.22, 0.3))
-					_quad(st, at.call(x + s, y, 0.5), at.call(x + s, y, 0.6), at.call(x + s, y + 0.44, 0.6), at.call(x + s, y + 0.44, 0.5), side, Color(0.97, 0.96, 0.92) if (seed + j * 2 + 1) % 5 != 2 else Color(0.2, 0.22, 0.3))
-
+		_upright(st, wall, 0.35 if seed % 2 else run - 0.6, mini(int((tall - 3.6) / 1.5), 5), seed, bright, dark)
 		_mark = 2.0
+
+
+## Signs stacked up at right angles to the wall, with the writing on the sides where drivers can see it.
+func _upright(st: SurfaceTool, wall: Array, x: float, signs: int, seed: int, bright: Array[Color], dark: float) -> void:
+	var at: Callable = wall[5]
+	for j in signs:
+		var tone: Color = bright[(seed + j * 2 + 1) % bright.size()]
+		var ink := Color(0.2, 0.22, 0.3) if tone.get_luminance() > 0.6 else Color(0.97, 0.96, 0.92)
+		var low := 3.4 + j * 1.5
+		_ledge(st, wall, x, 0.2, low, 1.4, 0.1, 1.0, tone * maxf(dark, 0.85))
+		for s: float in [-0.01, 0.21]:
+			for n in 2:
+				var side: Vector3 = wall[4] * signf(s)
+				var y := low + 0.16 + n * 0.58
+				for stroke: Array in [[0.32, 0.78, 0.0, 0.09], [0.32, 0.78, 0.2, 0.29], [0.5, 0.6, 0.0, 0.44]]:
+					_quad(st, at.call(x + s, y + stroke[2], stroke[0]), at.call(x + s, y + stroke[2], stroke[1]), at.call(x + s, y + stroke[3], stroke[1]), at.call(x + s, y + stroke[3], stroke[0]), side, ink)
+
+
+## A steady roll of the dice for one spot on one building.
+static func _luck(seed: int, spot: int) -> float:
+	return (hash(seed * 7919 + spot * 104729) & 0xffff) / 65536.0
+
+
+## A railing: a top rail with bars under it.
+func _rail(st: SurfaceTool, wall: Array, x: float, wide: float, y: float, far: float, tone: Color, gap := 0.24) -> void:
+	var at: Callable = wall[5]
+	_ledge(st, wall, x, wide, y + 0.85, 0.06, far - 0.06, far, tone)
+	var bars := maxi(int(wide / gap), 2)
+	for j in bars + 1:
+		var l := x + (wide - 0.05) * j / bars
+		_quad(st, at.call(l, y, far - 0.03), at.call(l + 0.05, y, far - 0.03), at.call(l + 0.05, y + 0.85, far - 0.03), at.call(l, y + 0.85, far - 0.03), wall[3], tone)
+
+
+## Everything that sticks out of a wall, as listed for this region in Walls.PARTS.
+func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
+	var w := _walls
+	var seed := int(float(b["s"]) * 9973.0)
+	var tall := float(b["h"]) - float(b["b"])
+	var levels := mini(int(tall / 2.8 + 0.05), 9)
+	var tone := Color(b["t"][0], b["t"][1], b["t"][2]) * dark
+	var trim: Color = w["trim"] * dark
+	var paint: Color = (w["paint"] as Array)[seed % 4]
+	var wood: Color = w["box_color"] * dark
+	var iron := Color(0.17, 0.18, 0.2) * dark
+	var bright: Array[Color] = [Color(0.8, 0.18, 0.15), Color(0.14, 0.34, 0.6), Color(0.95, 0.93, 0.86), Color(0.92, 0.68, 0.16), Color(0.14, 0.46, 0.36)]
+	var kind: String = w["balcony"]
+	var whole := kind in ["wood", "lace"]   # these run along the whole front
+	var railed: bool = whole and _luck(seed, 1) < w["balconies"]
+	var porch: bool = _luck(seed, 2) < w["porches"] and not (railed and kind == "lace")
+	var gable: bool = tall < 19.0 and _luck(seed, 3) < w["gables"]
+	var escape: bool = tall > 8.0 and _luck(seed, 4) < w["escapes"]
+	var upright: bool = tall > 6.0 and _luck(seed, 5) < w["upright"]
+	var beams: bool = _luck(seed, 6) < w["beams"]
+	var front: bool = tall < 10.0 and _luck(seed, 7) < w["ends"]
+	for wall in _fronts(points, way, b):
+		var run: float = wall[0]
+		var count: int = wall[1]
+		var each: float = wall[2]
+		var o: Vector3 = wall[3]
+		var at: Callable = wall[5]
+		if gable and run > 4.0 and run < 16.0:
+			_gable(st, wall, b, tall, trim, w["curved"])
+			gable = false
+		elif front:
+			_rise(st, wall, b, 0.0, run, tall - 0.1, 1.3)
+			_ledge(st, wall, -0.1, run + 0.2, tall + 1.2, 0.18, 0.0, 0.3, trim)
+		if beams:
+			for k in int(run / 0.95):
+				_ledge(st, wall, 0.35 + k * 0.95, 0.17, tall - 0.62, 0.17, 0.0, 0.42, Color(0.4, 0.27, 0.18) * dark)
+		if porch:
+			var roof: Color = (_kit["tiles"] as Color) * dark
+			_mark = 4.0
+			_quad(st, at.call(-0.1, 2.5, 1.7), at.call(run + 0.1, 2.5, 1.7), at.call(run + 0.1, 2.95, 0.0), at.call(-0.1, 2.95, 0.0), (Vector3.UP + o * 0.25).normalized(), roof)
+			_mark = 2.0
+			_ledge(st, wall, -0.1, run + 0.2, 2.36, 0.15, 1.6, 1.7, trim)
+			for k in count + 1:
+				_ledge(st, wall, clampf(k * each, 0.0, run - 0.14), 0.14, 0.0, 2.4, 1.52, 1.66, trim)
+		if railed:
+			var deep := 1.0 if kind == "wood" else 1.5
+			var iron_or_wood := wood if kind == "wood" else (iron if _luck(seed, 8) < 0.6 else trim)
+			for level in range(1, mini(levels, 5)):
+				var y := level * 2.8
+				_ledge(st, wall, 0.0, run, y - 0.12, 0.14, 0.0, deep, wood if kind == "wood" else trim * 0.9)
+				_rail(st, wall, 0.0, run, y + 0.02, deep, iron_or_wood, 0.3 if kind == "wood" else 0.36)
+				if kind == "lace":
+					# Ironwork hangs from the edge above.
+					_ledge(st, wall, 0.0, run, y - 0.36, 0.05, deep - 0.05, deep, iron_or_wood)
+					for k in int(run / 0.45):
+						var x := 0.1 + k * 0.45
+						_quad(st, at.call(x, y - 0.12, deep - 0.02), at.call(x + 0.3, y - 0.12, deep - 0.02), at.call(x + 0.15, y - 0.4, deep - 0.02), at.call(x + 0.15, y - 0.4, deep - 0.02), o, iron_or_wood)
+				if kind == "lace" or level > 1:
+					var from := 0.0 if kind == "lace" and level == 1 else y - 2.8
+					for k in range(0, count + 1, 2 if kind == "lace" else 1):
+						_ledge(st, wall, clampf(k * each, 0.0, run - 0.09), 0.09, from, y - from, deep - 0.1, deep - 0.01, iron_or_wood)
+		if escape:
+			escape = false
+			var mid := (count / 2 + 0.5) * each
+			var rust := Color(0.24, 0.2, 0.2) * dark
+			for level in range(1, levels):
+				var y := level * 2.8 + 0.3
+				_ledge(st, wall, mid - 1.5, 3.0, y - 0.07, 0.07, 0.0, 1.0, rust)
+				_rail(st, wall, mid - 1.5, 3.0, y, 1.0, rust, 0.3)
+				if level < levels - 1:
+					var turn := 1.0 if level % 2 else -1.0
+					for s: float in [0.45, 0.85]:
+						_quad(st, at.call(mid - turn * 0.9, y, s), at.call(mid - turn * 0.72, y, s), at.call(mid + turn * 0.9, y + 2.8, s), at.call(mid + turn * 0.72, y + 2.8, s), o, rust)
+		if upright:
+			_upright(st, wall, 0.35 if seed % 2 else run - 0.6, clampi(int((tall - 3.6) / 1.5), 1, 4), seed, bright, dark)
+			upright = false
+		for k in count:
+			var mid := (k + 0.5) * each
+			var spot := k * 13 + int(run * 10.0)
+			if not porch and _luck(seed, spot + 20) < w["awnings"]:
+				var canvas: Color = ([paint, Color(0.93, 0.88, 0.76), bright[seed % 5]][(seed + k) % 3] as Color) * dark
+				var stripes := 5 if (seed + k) % 2 else 1
+				for j in stripes:
+					var cloth := canvas if j % 2 == 0 else Color(0.95, 0.93, 0.88) * dark
+					var x := mid - 1.15 + 2.3 * j / stripes
+					var to := x + 2.3 / stripes
+					_quad(st, at.call(x, 2.72, 0.03), at.call(to, 2.72, 0.03), at.call(to, 2.2, 1.2), at.call(x, 2.2, 1.2), (Vector3.UP + o * 0.4).normalized(), cloth)
+					_quad(st, at.call(x, 2.2, 1.2), at.call(to, 2.2, 1.2), at.call(to, 1.98, 1.2), at.call(x, 1.98, 1.2), o, cloth.darkened(0.1))
+			elif _luck(seed, spot + 21) < w["boards"]:
+				var board: Color = bright[(seed + k * 3) % 5].lerp(paint, 0.35)
+				var ink := Color(0.2, 0.2, 0.26) if board.get_luminance() > 0.55 else Color(0.97, 0.95, 0.88)
+				_mark = 3.0
+				_ledge(st, wall, mid - 1.15, 2.3, 2.36, 0.46, 0.0, 0.16, board * maxf(dark, 0.7))
+				for j in 5:
+					var wide := 0.18 + 0.16 * _luck(seed, spot + j + 30)
+					_quad(st, at.call(mid - 0.95 + j * 0.39, 2.48, 0.17), at.call(mid - 0.95 + j * 0.39 + wide, 2.48, 0.17), at.call(mid - 0.95 + j * 0.39 + wide, 2.68, 0.17), at.call(mid - 0.95 + j * 0.39, 2.68, 0.17), o, ink)
+				_mark = 2.0
+			for level in range(1, levels):
+				var y := level * 2.8
+				var here := spot + level * 101
+				if _luck(seed, here + 40) < w["boxes"]:
+					_ledge(st, wall, mid - 0.95, 1.9, y + 0.25, 2.1, 0.0, 0.75, wood)
+					_ledge(st, wall, mid - 1.05, 2.1, y + 2.35, 0.12, 0.0, 0.87, wood.darkened(0.3))
+					for j in 3:
+						for h in 2:
+							_quad(st, at.call(mid - 0.82 + j * 0.57, y + 0.42 + h * 0.98, 0.76), at.call(mid - 0.33 + j * 0.57, y + 0.42 + h * 0.98, 0.76), at.call(mid - 0.33 + j * 0.57, y + 1.24 + h * 0.98, 0.76), at.call(mid - 0.82 + j * 0.57, y + 1.24 + h * 0.98, 0.76), o, wood.darkened(0.45))
+					continue
+				if not whole and kind != "" and not escape and _luck(seed, here + 41) < w["balconies"]:
+					if kind == "iron":
+						_ledge(st, wall, mid - 0.9, 1.8, y + 0.02, 0.11, 0.0, 0.62, trim * 0.92)
+						_rail(st, wall, mid - 0.88, 1.76, y + 0.13, 0.62, iron)
+					else:
+						_ledge(st, wall, mid - 1.2, 2.4, y - 0.1, 0.16, 0.0, 1.05, tone.lightened(0.25))
+						_ledge(st, wall, mid - 1.2, 2.4, y + 0.06, 0.88, 0.96, 1.05, tone.lightened(0.12) if seed % 3 else paint * dark)
+					if _luck(seed, here + 42) < w["laundry"] * 2.5:
+						_wash(st, wall, mid, y + 0.35, 1.1 if kind == "slab" else 0.66, seed + here, bright, dark)
+				elif _luck(seed, here + 43) < w["laundry"]:
+					_wash(st, wall, mid, y + 0.1, 0.55, seed + here, bright, dark)
+				elif _luck(seed, here + 44) < w["ac"]:
+					_ledge(st, wall, mid + 0.3, 0.8, y + 0.1, 0.55, 0.04, 0.38, Color(0.88, 0.89, 0.87) * dark)
+					_ledge(st, wall, mid + 0.38, 0.42, y + 0.17, 0.41, 0.38, 0.39, Color(0.42, 0.45, 0.48) * dark)
+				if _luck(seed, here + 45) < w["flowers"]:
+					var far := 1.0 if railed and kind == "wood" else 0.0
+					var up := y + (0.62 if far > 0.0 else float(w["low"]) - 0.34)
+					_ledge(st, wall, mid - 0.55, 1.1, up, 0.2, far, far + 0.26, Color(0.5, 0.32, 0.22) * dark)
+					for j in 5:
+						var bloom: Color = [Color(0.88, 0.18, 0.24), Color(0.3, 0.5, 0.22), Color(0.95, 0.5, 0.66), Color(0.96, 0.8, 0.3)][(j + here) % 4]
+						_ledge(st, wall, mid - 0.54 + j * 0.22, 0.2, up + 0.18, 0.15 + 0.08 * (j % 2), far + 0.02, far + 0.24, bloom * dark)
+
+
+## Washing on a line.
+func _wash(st: SurfaceTool, wall: Array, mid: float, y: float, far: float, pick: int, bright: Array[Color], dark: float) -> void:
+	var at: Callable = wall[5]
+	_ledge(st, wall, mid - 1.05, 2.1, y + 0.66, 0.03, far, far + 0.03, Color(0.3, 0.3, 0.32) * dark)
+	for j in 4:
+		var x := mid - 0.98 + j * 0.5
+		var long := 0.5 + 0.14 * ((pick + j) % 3)
+		var cloth: Color = [Color(0.96, 0.96, 0.97), bright[pick % 5], Color(0.6, 0.76, 0.9), Color(0.95, 0.9, 0.78)][(j + pick) % 4]
+		_quad(st, at.call(x, y + 0.67 - long, far + 0.05), at.call(x + 0.42, y + 0.67 - long, far + 0.05), at.call(x + 0.42, y + 0.67, far + 0.05), at.call(x, y + 0.67, far + 0.05), wall[3], cloth * dark)
+
+
+## A stretch of the building's own wall carried on above the roof line.
+func _rise(st: SurfaceTool, wall: Array, b: Dictionary, x: float, wide: float, low: float, high: float) -> void:
+	var at: Callable = wall[5]
+	var l: Vector3 = at.call(x, 0.0, 0.06)
+	var r: Vector3 = at.call(x + wide, 0.0, 0.06)
+	st.set_color(Color(b["t"][0], b["t"][1], b["t"][2], b["s"]))
+	_wall(st, Vector2(l.x, l.z), Vector2(r.x, r.z), b["y"], low + float(b["b"]), low + high + float(b["b"]), x, x + wide, b["h"], b["b"])
+
+
+## A stepped or curved gable standing in front of the roof, with a hoist window in it.
+func _gable(st: SurfaceTool, wall: Array, b: Dictionary, tall: float, trim: Color, curved: bool) -> void:
+	# Curved ones are a centerpiece, stepped ones fill the whole front.
+	var run := minf(wall[0], 6.4 if curved else 16.0)
+	var from: float = (wall[0] - run) / 2.0
+	var steps := 7 if curved else 4
+	var rise := clampf(run * 0.5, 2.4, 4.6)
+	for k in steps:
+		var t := float(k) / steps
+		var inset := run * 0.5 * (t * 0.86 if not curved else 1.0 - sqrt(1.0 - t * t * 0.94))
+		_rise(st, wall, b, from + inset, run - inset * 2.0, tall - 0.1 + rise * t, rise / steps + 0.1)
+		var next := run * 0.5 * ((t + 1.0 / steps) * 0.86 if not curved else 1.0 - sqrt(maxf(1.0 - (t + 1.0 / steps) * (t + 1.0 / steps) * 0.94, 0.0)))
+		if k == steps - 1:
+			next = run / 2.0
+		for x: float in [inset - 0.05, run - next]:
+			_ledge(st, wall, from + x, next - inset + 0.05, tall + rise * (t + 1.0 / steps), 0.13, 0.0, 0.22, trim)
+	_ledge(st, wall, from + run / 2.0 - 0.45, 0.9, tall + 0.35, 1.15, 0.05, 0.1, trim)
+	_ledge(st, wall, from + run / 2.0 - 0.35, 0.7, tall + 0.45, 0.95, 0.1, 0.11, Color(0.16, 0.2, 0.28))
+
 
 ## A few brush strokes that pass for writing at speed.
 func _glyph(st: SurfaceTool, wall: Array, x: float, y: float, size: float, far: float, pick: int, tone: Color) -> void:

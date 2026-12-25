@@ -144,7 +144,7 @@ Everything happens on the phone, with no GeoKart server. Streets, water, parks a
 - **Stops:** tap up to 12 places, and the game finds a loop through them. It avoids using the same street twice.
 - **Draw:** drag a finger along the streets. Ending near the start makes a loop, otherwise it's A to B.
 
-Southern France and Japan have wall designs of their own (`game/scripts/provence.gdshader`, `japan.gdshader`). Other regions still share one, dressed in local colors.
+Every region has its own architecture. Southern France, Japan and the San Francisco Bay each have a wall design to themselves (`game/scripts/provence.gdshader`, `japan.gdshader`, `victorian.gdshader`). The others combine parts, such as brick or half-timbering, arches, shutters, balconies and gables, listed by place in `game/scripts/maps/walls.gd`.
 
 Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Loops can be up to 9 km and A to B tracks 20 km, and raced by day, at sunset or at night. Still to come: sharing tracks with friends, and signs with more jokes.
 

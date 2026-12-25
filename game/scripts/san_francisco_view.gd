@@ -121,9 +121,11 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 					var r := mid + dir * 1.6
 					var fl := mid - dir * 1.05 + out * 0.95
 					var fr := mid + dir * 1.05 + out * 0.95
-					_wall(st, l, fl, b["y"], low, tall - 0.8, 0.0, 2.1, tall, buried)
-					_wall(st, fl, fr, b["y"], low, tall - 0.8, 2.1, 4.2, tall, buried)
-					_wall(st, fr, r, b["y"], low, tall - 0.8, 4.2, 6.3, tall, buried)
+					# One window in the front, and with whole bays, plain sides.
+					var u := [0.0, 2.1, 4.2, 6.3] if bay == 0.0 else [bay - 0.2, bay, bay * 2.0, bay * 2.0 + 0.2]
+					_wall(st, l, fl, b["y"], low, tall - 0.8, u[0], u[1], tall, buried)
+					_wall(st, fl, fr, b["y"], low, tall - 0.8, u[1], u[2], tall, buried)
+					_wall(st, fr, r, b["y"], low, tall - 0.8, u[2], u[3], tall, buried)
 					_shelf(st, l, r, out * 0.95, b["y"] + low, tall, buried)
 		along += run
 	st.set_uv2(Vector2(tall, 1))

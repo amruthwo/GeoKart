@@ -12,6 +12,17 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	var odd := []
+	for style: String in Walls.KITS.keys() + Walls.PLACES.keys():
+		if not Region.KITS.has(style) and not Region.PLACES.has(style):
+			odd.append(style)
+	for style: String in Region.KITS.keys() + Region.PLACES.keys():
+		for part: String in Walls.of(style):
+			if not Walls.LOOK.has(part) and not Walls.PARTS.has(part):
+				odd.append(style + "." + part)
+		if "//DEFINES" in Walls.shader(Walls.of(style)).code:
+			odd.append(style + " shader")
+	check(odd.is_empty(), "every style has walls made of known parts %s" % [odd])
 	var folder := ProjectSettings.globalize_path("res://tests/data/")
 	var tile := GeoTile.decode(FileAccess.get_file_as_bytes(folder + "ankara.pbf"))
 	check(tile.layers["transportation"].size() > 200 and tile.layers["building"].size() > 5, "the map tile decodes")

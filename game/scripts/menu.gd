@@ -93,7 +93,7 @@ func open(value: Page) -> void:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
 			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth", "units"], 176)
 		Page.PAUSE:
-			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth", "units"], 176)
+			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth"], 146, 62)
 			_add("RESTART", Rect2(74, size.y - 120, 220, 64), ORANGE, restart_pressed.emit, 38)
 			_add("LEAVE", Rect2(334, size.y - 120, 220, 64), RED, quit_pressed.emit, 38)
 			_add_go("RESUME", 56)
@@ -128,9 +128,9 @@ func _go_center() -> Vector2:
 	return _go.position + _go.size / 2.0 if _go else Vector2.ZERO
 
 
-func _add_rows(keys: Array, top: float) -> void:
+func _add_rows(keys: Array, top: float, step := 66) -> void:
 	for i in keys.size():
-		var row := _add(LABELS[keys[i]], Rect2(74, top + i * 66, 560, 48), PURPLE, Callable(), 28, InkButton.Look.ROW)
+		var row := _add(LABELS[keys[i]], Rect2(74, top + i * step, 560, 48), PURPLE, Callable(), 28, InkButton.Look.ROW)
 		row.turned.connect(func(by: int) -> void: changed.emit(keys[i], by))
 		_rows[keys[i]] = row
 

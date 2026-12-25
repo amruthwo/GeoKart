@@ -244,34 +244,39 @@ func _comeback() -> void:
 	check(far < 190.0, "NORMAL leaders wait for a player 5%% off the pace (%d m at most)" % int(far))
 
 
-## Being hit again and again should hurt without ending the race.
+## Being hit again and again should hurt without ending the race. Single races vary a lot, so this averages
+## six, side by side.
 func _unlucky() -> void:
-	var track := Track.load_file("res://tracks/las_vegas.json")
 	var args := OS.get_cmdline_user_args()
 	for level: int in [int(args[1])] if args.size() > 1 else [0, 1, 2]:
 		var places: Array[int] = []
-		for seed in 3:
-			var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 3, seed)
-			race.help_player()
-			var me := CpuDriver.new(race, 1, 900 + seed)
-			var drivers: Array[CpuDriver] = []
-			for i in 8:
-				drivers.append(CpuDriver.new(race, level, seed * 10 + i))
-			var next := 14.0
-			while race.karts[0].finish_time == 0.0 and race.time < 260.0:
-				var inputs: Array[KartInput] = [me.drive(race.karts[0], track)]
-				race.karts[0].pace = 1.0 if level < 2 else float(CpuDriver.LEVELS[2]["pace"])
-				for i in range(1, 8):
-					inputs.append(drivers[i].drive(race.karts[i], track))
-				if race.time > next:
-					next += 24.0
-					race.karts[0].shield_time = 0.0
-					race.karts[0].guard = 0
-					race.karts[0].take_hit()
-				race.step(inputs, DT)
-			places.append(race.karts[0].rank)
-		var mean := float(places[0] + places[1] + places[2]) / 3.0
+		places.resize(6)
+		var job := WorkerThreadPool.add_group_task(_unlucky_race.bind(level, places), 6, 3)
+		WorkerThreadPool.wait_for_group_task_completion(job)
+		var mean := float(places.reduce(func(sum: int, place: int) -> int: return sum + place, 0)) / 6.0
 		check(mean <= [3.5, 5.0, 6.0][level], "%s: a decent driver hit every 24 seconds still finishes %s" % [CpuDriver.LEVELS[level]["name"], places])
+
+
+func _unlucky_race(seed: int, level: int, places: Array[int]) -> void:
+	var race := Race.new(Track.load_file("res://tracks/las_vegas.json"), [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 3, seed)
+	race.help_player()
+	var me := CpuDriver.new(race, 1, 900 + seed)
+	var drivers: Array[CpuDriver] = []
+	for i in 8:
+		drivers.append(CpuDriver.new(race, level, seed * 10 + i))
+	var next := 14.0
+	while race.karts[0].finish_time == 0.0 and race.time < 260.0:
+		var inputs: Array[KartInput] = [me.drive(race.karts[0], race.track)]
+		race.karts[0].pace = 1.0 if level < 2 else float(CpuDriver.LEVELS[2]["pace"])
+		for i in range(1, 8):
+			inputs.append(drivers[i].drive(race.karts[i], race.track))
+		if race.time > next:
+			next += 24.0
+			race.karts[0].shield_time = 0.0
+			race.karts[0].guard = 0
+			race.karts[0].take_hit()
+		race.step(inputs, DT)
+	places[seed] = race.karts[0].rank
 
 
 func _drafts(track: Track) -> void:
