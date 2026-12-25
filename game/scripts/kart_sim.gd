@@ -70,6 +70,9 @@ var slick_time := 0.0
 var shove := Vector3.ZERO
 var hook_target := -1
 var hook_time := 0.0
+var draft_time := 0.0  ## how long this kart has followed another closely
+var drafting := false
+var grace := 1.0       ## stretches the safe time after a hit, for players racing CPUs
 var pass_time := 0.0   ## slips past other karts after a tow hook
 var rank := 1
 var finish_time := 0.0
@@ -145,6 +148,8 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 	var before := hit.dist
 	hit = track.locate(pos, hit.index)
 	_collide_walls(track)
+	if track.open:
+		_collide_ends(track)
 	_update_height(dt)
 	_update_lap(before, track)
 
@@ -215,7 +220,7 @@ func take_hit(from_behind := false) -> bool:
 	coins = maxi(coins - HIT_COINS, 0)
 	speed *= 0.35
 	hit_time = HIT_TIME
-	shield_time = HIT_SHIELD
+	shield_time = HIT_SHIELD * grace
 	boost_time = 0.0
 	drift_dir = 0
 	drift_time = 0.0
@@ -319,6 +324,18 @@ func _collide_walls(track: Track) -> void:
 	speed *= 1.0 - 0.65 * into
 
 
+## Open roads stop at each end.
+func _collide_ends(track: Track) -> void:
+	var edge := clampf(hit.dist, 4.0, track.length - 4.0)
+	if edge == hit.dist:
+		return
+	var heading := Vector3(-sin(travel), 0, -cos(travel)).dot(hit.forward) * speed
+	if heading * (hit.dist - edge) > 0.0:
+		speed = 0.0
+	pos += hit.forward * (edge - hit.dist)
+	hit.dist = edge
+
+
 func _update_height(dt: float) -> void:
 	# Moving across a banked road follows its tilt. Only rises and dips along the road can launch a kart.
 	if grounded or _hopping:
@@ -344,12 +361,10 @@ func _update_height(dt: float) -> void:
 
 func _update_lap(before: float, track: Track) -> void:
 	var delta := hit.dist - before
-	if delta < -track.length / 2.0:
-		delta += track.length
-	elif delta > track.length / 2.0:
-		delta -= track.length
+	if not track.open:
+		delta = track.ahead(before, hit.dist)
 	progress += delta
-	if progress >= track.length * (lap + 1):
+	if progress >= track.lap_length * (lap + 1):
 		lap += 1
 		last_lap = lap_time
 		lap_time = 0.0

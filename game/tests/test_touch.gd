@@ -30,6 +30,25 @@ func touch(at: Vector2, down: bool, finger := 0) -> void:
 	root.push_input(e)
 
 
+## Menus are ordinary buttons, which listen to the mouse events that touches turn into.
+func click(at: Vector2) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = root.get_final_transform() * at
+		e.global_position = e.position
+		e.pressed = down
+		root.push_input(e)
+
+
+func press(m: Node, words: String) -> void:
+	for b in m._menu.get_children():
+		if b is InkButton and b.words == words and not b.is_queued_for_deletion():
+			click(b.position + b.size / 2.0)
+			return
+	check(false, "there is a %s button" % words)
+
+
 func drag(at: Vector2, finger := 0) -> void:
 	var e := InputEventScreenDrag.new()
 	e.index = finger
@@ -59,8 +78,24 @@ func _run() -> void:
 	check(m.level == 0 or FileAccess.file_exists("user://settings.cfg"), "a fresh install starts on EASY")
 	await ticks(10)
 	check(m.phase == m.Phase.TITLE and m.kart.speed > 0.5, "the title screen shows a live race")
-	touch(m._menu._go_center(), true)
-	touch(m._menu._go_center(), false)
+	check(m._menu.page == Menu.Page.HOME, "the game opens on the home page")
+	press(m, "CUSTOM MAPS")
+	await ticks(2)
+	check(m._menu.page == Menu.Page.MAPS, "CUSTOM MAPS opens the map shelf")
+	press(m, "BACK")
+	await ticks(2)
+	press(m, "MULTIPLAYER")
+	await ticks(2)
+	press(m, "BACK")
+	await ticks(2)
+	press(m, "CUPS")
+	await ticks(2)
+	check(m._menu.page == Menu.Page.SETUP, "CUPS opens the race setup")
+	var before: int = m.level
+	press(m, "DIFFICULTY")
+	await ticks(2)
+	check(m.level != before, "tapping a row changes it")
+	press(m, "RACE!")
 	await ticks(200)
 	check(m.phase == m.Phase.RACING and m.race.time > 0.0, "tapping RACE starts one after the countdown")
 
@@ -129,11 +164,13 @@ func _run() -> void:
 	var stopped: float = m.race.time
 	await ticks(20)
 	check(m.phase == m.Phase.PAUSED and m.race.time == stopped, "pause freezes the race")
-	touch(m._menu._go_center(), true)
-	touch(m._menu._go_center(), false)
+	press(m, "RESUME")
 	await ticks(5)
 	check(m.phase == m.Phase.RACING and m.race.time > stopped, "resume carries on")
 	m.kart.finish_time = m.race.time
 	await ticks(150)
 	check(m.phase == m.Phase.DONE and m._menu.results.size() == 8, "finishing shows eight results")
+	press(m, "MENU")
+	await ticks(3)
+	check(m.phase == m.Phase.TITLE and m._menu.page == Menu.Page.SETUP, "MENU leaves the results")
 	quit(1 if failures else 0)

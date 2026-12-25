@@ -67,11 +67,13 @@ func _build_ground() -> void:
 	var grass: Array = g.get("g", [])
 	for i in h.size():
 		if not grass.is_empty():
-			st.set_color(Color(0.17, 0.3, 0.1) if grass[i] else Color(0.3, 0.27, 0.25))
+			st.set_color([Color(0.3, 0.27, 0.25), Color(0.17, 0.3, 0.1), Color(0.07, 0.24, 0.36), Color.BLACK][int(grass[i])])
 		st.add_vertex(Vector3(g["x"] + (i % cols) * g["cell"], h[i], g["z"] + (i / cols) * g["cell"]))
 	for r in rows - 1:
 		for c in cols - 1:
 			var a := r * cols + c
+			if not grass.is_empty() and 3 in [int(grass[a]), int(grass[a + 1]), int(grass[a + cols]), int(grass[a + cols + 1])]:
+				continue   # Too far from the road to be worth drawing.
 			for v: int in [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols]:
 				st.add_index(v)
 	st.generate_normals()

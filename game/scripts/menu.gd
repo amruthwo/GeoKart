@@ -1,28 +1,40 @@
 class_name Menu
 extends Control
-## Title, pause and results screen. Works with touch, mouse, keyboard and gamepad.
+## Every menu page. Works with touch, mouse, keyboard and gamepad.
 
 signal go_pressed
 signal restart_pressed
+signal quit_pressed
+signal make_pressed
+signal track_picked(id: String)
 signal changed(key: String, by: int)
 
-const ROW := 52.0
-const TOP := 222.0
-const LEFT := 74.0
-const WIDE := 540.0
+enum Page { HOME, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE }
+const RED := Color(0.95, 0.25, 0.4)
+const GREEN := Color(0.15, 0.72, 0.35)
+const BLUE := Color(0.1, 0.52, 0.86)
+const ORANGE := Color(0.96, 0.52, 0.1)
+const PURPLE := Color(0.27, 0.18, 0.52)
+const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE"}
+const PER_PAGE := 5
 
-var logo: Texture2D = preload("res://logo.png")
-var rows: Array[Array] = []        ## [key, label, value]
-var go_text := "RACE!"
-var can_restart := false
+var page := Page.HOME
+var values := {}
+var track_name := ""
+var custom := false                ## racing one of the player's own tracks
 var bank := 0
 var results: Array[Array] = []     ## [place, name, time, is player]
-var _focus := 0
+var logo: Texture2D = preload("res://logo.png")
+var _rows := {}
+var _go: InkButton
+var _from := 0                     ## first saved track shown
+var _sure := ""                    ## the track whose delete button was pressed once
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
+	resized.connect(func() -> void: open(page))
 
 
 func _process(_dt: float) -> void:
@@ -30,83 +42,223 @@ func _process(_dt: float) -> void:
 		queue_redraw()
 
 
-func _row_rect(i: int) -> Rect2:
-	return Rect2(LEFT, TOP + i * ROW, WIDE, ROW - 13)
-
-
-func _go_center() -> Vector2:
-	return Vector2(size.x - 190, size.y - 170)
-
-
-func _restart_rect() -> Rect2:
-	return Rect2(size.x - 545, size.y - 150, 185, 62)
-
-
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	var view := get_viewport()   # Changing tracks reloads the scene, so hold on to this.
-	if event is InputEventScreenTouch and event.pressed:
-		var at := get_global_transform_with_canvas().affine_inverse() * (event as InputEventScreenTouch).position
-		if at.distance_to(_go_center()) < 130:
-			go_pressed.emit()
-		elif can_restart and _restart_rect().grow(12).has_point(at):
-			restart_pressed.emit()
-		else:
-			for i in rows.size():
-				if _row_rect(i).grow(6).has_point(at):
-					_focus = i
-					changed.emit(rows[i][0], -1 if at.x < LEFT + WIDE * 0.52 and at.x > LEFT + WIDE * 0.34 else 1)
-					break
-		view.set_input_as_handled()
-	elif event is InputEventKey or event is InputEventJoypadButton:
-		if not event.is_pressed() or event.is_echo():
-			return
-		if event.is_action("ui_up"):
-			_focus = posmod(_focus - 1, rows.size())
-		elif event.is_action("ui_down"):
-			_focus = posmod(_focus + 1, rows.size())
-		elif event.is_action("ui_left"):
-			changed.emit(rows[_focus][0], -1)
-		elif event.is_action("ui_right"):
-			changed.emit(rows[_focus][0], 1)
-		elif event.is_action("ui_accept") or (event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START):
-			go_pressed.emit()
-		elif can_restart and event is InputEventJoypadButton and event.button_index == JOY_BUTTON_Y:
-			restart_pressed.emit()
-		else:
-			return
-		view.set_input_as_handled()
+	if event is InputEventScreenTouch or event is InputEventMouseButton:
+		InkButton.show_focus = false
+	elif (event is InputEventKey or event is InputEventJoypadButton) and event.is_pressed():
+		if not InkButton.show_focus:
+			InkButton.show_focus = true
+			var first := get_viewport().gui_get_focus_owner()
+			if first == null and _go:
+				_go.grab_focus()
+		if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and _go:
+			_go.pressed.emit()
+			accept_event()
+		elif event.is_action_pressed("ui_cancel"):
+			if page == Page.PAUSE:
+				go_pressed.emit()
+			else:
+				back()
+			accept_event()
 
 
+## Up one page. False when already at the top.
+func back() -> bool:
+	if page == Page.HOME:
+		return false
+	open(Page.MAPS if page == Page.SETUP and custom else Page.HOME)
+	return true
+
+
+func open(value: Page) -> void:
+	page = value
+	_go = null
+	_rows.clear()
+	_sure = ""
+	for child in get_children():
+		child.queue_free()
+	match page:
+		Page.HOME: _home()
+		Page.SETUP: _setup()
+		Page.MAPS: _maps()
+		Page.MULTI: _add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+		Page.GARAGE: _garage()
+		Page.SETTINGS:
+			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+			_add_rows(["camera", "style", "tilt", "smooth"], 210)
+		Page.PAUSE:
+			_add_rows(["camera", "style", "tilt", "smooth"], 210)
+			_add("RESTART", Rect2(74, size.y - 120, 220, 64), ORANGE, restart_pressed.emit, 38)
+			_add("LEAVE", Rect2(334, size.y - 120, 220, 64), RED, quit_pressed.emit, 38)
+			_add_go("RESUME", 56)
+		Page.DONE:
+			_add("MENU", Rect2(74, size.y - 120, 220, 64), PURPLE, quit_pressed.emit, 38)
+			_add_go("AGAIN!", 56)
+	refresh()
+	if InkButton.show_focus and get_child_count() > 0:
+		for child in get_children():
+			if child is InkButton and not child.is_queued_for_deletion():
+				(_go if _go else child as InkButton).grab_focus()
+				break
+
+
+func refresh() -> void:
+	for key: String in _rows:
+		_rows[key].value = values.get(key, "")
+
+
+func _add(words: String, rect: Rect2, color: Color, action: Callable, letters := 32, look := InkButton.Look.PLATE) -> InkButton:
+	var b := InkButton.make(words, rect, color, action, look, letters)
+	add_child(b)
+	return b
+
+
+func _add_go(words: String, letters := 74) -> void:
+	_go = _add(words, Rect2(size.x - 330, size.y - 310, 276, 276), GREEN, go_pressed.emit, letters, InkButton.Look.BADGE)
+
+
+func _go_center() -> Vector2:
+	return _go.position + _go.size / 2.0 if _go else Vector2.ZERO
+
+
+func _add_rows(keys: Array, top: float) -> void:
+	for i in keys.size():
+		var row := _add(LABELS[keys[i]], Rect2(74, top + i * 66, 560, 48), PURPLE, Callable(), 28, InkButton.Look.ROW)
+		row.turned.connect(func(by: int) -> void: changed.emit(keys[i], by))
+		_rows[keys[i]] = row
+
+
+# --- Pages
+func _home() -> void:
+	var gap := 34.0
+	var wide := minf((size.x - 120.0 - gap * 2.0) / 3.0, 430.0)
+	var left := (size.x - wide * 3.0 - gap * 2.0) / 2.0
+	var tall := 300.0
+	var top := size.y - tall - 112.0
+	var cards := [["CUPS", "RACE THE CPU KARTS", RED, _trophy, func() -> void:
+		if custom:
+			track_picked.emit("")
+		else:
+			open(Page.SETUP)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "COMING SOON", ORANGE, _friends, open.bind(Page.MULTI)]]
+	for i in 3:
+		var card := _add(cards[i][0], Rect2(left + i * (wide + gap), top, wide, tall), cards[i][2], cards[i][4], 52, InkButton.Look.CARD)
+		card.value = cards[i][1]
+		card.art = cards[i][3]
+	_add("GARAGE", Rect2(size.x / 2 - 230, size.y - 84, 210, 58), PURPLE, open.bind(Page.GARAGE), 32)
+	_add("SETTINGS", Rect2(size.x / 2 + 20, size.y - 84, 210, 58), PURPLE, open.bind(Page.SETTINGS), 32)
+
+
+func _setup() -> void:
+	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	_add_rows((["solo", "level", "car"] if custom else ["track", "solo", "level", "car"]), 230)
+	_add_go("RACE!")
+
+
+func _garage() -> void:
+	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	_add_rows(["car"], 230)
+
+
+func _maps() -> void:
+	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	var tracks := TrackShelf.all()
+	_from = clampi(_from, 0, maxi(tracks.size() - 1, 0) / PER_PAGE * PER_PAGE)
+	for i in range(_from, mini(_from + PER_PAGE, tracks.size())):
+		var t := tracks[i]
+		var y := 196.0 + (i - _from) * 78.0
+		var pick := _add("%s   %.1f KM" % [t["name"], t["length"] / 1000.0], Rect2(74, y, 560, 58), PURPLE, func() -> void: track_picked.emit(t["id"]), 30)
+		pick.name = "Track%d" % i
+		var drop := _add("X", Rect2(664, y, 74, 58), RED, Callable(), 30)
+		drop.pressed.connect(func() -> void:
+			# Ask once before deleting.
+			if _sure == t["id"]:
+				TrackShelf.remove(t["id"])
+				open(Page.MAPS)
+				return
+			_sure = t["id"]
+			drop.words = "SURE?"
+			drop.font_size = 24)
+	if tracks.size() > PER_PAGE:
+		_add("MORE", Rect2(74, 196 + PER_PAGE * 78, 160, 52), PURPLE, func() -> void:
+			_from = _from + PER_PAGE if _from + PER_PAGE < tracks.size() else 0
+			open(Page.MAPS), 28)
+	_go = _add("NEW MAP", Rect2(size.x - 360, size.y - 340, 306, 306), BLUE, make_pressed.emit, 60, InkButton.Look.BADGE)
+
+
+# --- Drawing
 func _draw() -> void:
-	var edge := LEFT + WIDE + 90
-	draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.86))
-	draw_line(Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Color(1.0, 0.3, 0.4), 8, true)
-	var beat := 1.0 + 0.012 * sin(Time.get_ticks_msec() * 0.004)
-	var wide := 590.0 * beat
-	draw_texture_rect(logo, Rect2(Vector2(LEFT + WIDE / 2 - 8, 118) - Vector2(wide, wide * logo.get_height() / logo.get_width()) / 2, Vector2(wide, wide * logo.get_height() / logo.get_width())), false)
-	for i in rows.size():
-		var rect := _row_rect(i)
-		var on := i == _focus
-		Ink.plate(self, rect, Color(0.95, 0.25, 0.4) if on else Color(0.27, 0.18, 0.52))
-		var mid := rect.get_center().y
-		draw_string(Ink.FONT, Vector2(LEFT + 22, mid + 10), rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color(1, 1, 1, 0.8))
-		Ink.text(self, rows[i][2], Vector2(LEFT + WIDE * 0.67, mid), 32)
-		for side: float in [-1.0, 1.0]:
-			var tip := Vector2(LEFT + WIDE * 0.67 + side * WIDE * 0.29, mid)
-			draw_colored_polygon(PackedVector2Array([tip + Vector2(side * 9, 0), tip + Vector2(-side * 6, -11), tip + Vector2(-side * 6, 11)]), Color(1.0, 0.85, 0.2))
-	var at := Ink.badge(self, 40, _go_center(), 118 * beat, Color(0.15, 0.72, 0.35))
-	Ink.text(self, go_text, at, 74 if go_text.length() < 6 else 56, Color.WHITE, 20, -0.08)
-	if can_restart:
-		Ink.plate(self, _restart_rect(), Color(0.95, 0.5, 0.1))
-		Ink.text(self, "RESTART", _restart_rect().get_center(), 38)
-	Ink.text(self, "%d COINS BANKED" % bank, Vector2(size.x - 190, 48), 34, Color(1.0, 0.85, 0.25))
+	if page == Page.HOME:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.5))
+		var beat := 1.0 + 0.012 * sin(Time.get_ticks_msec() * 0.004)
+		var tall := (size.y - 412.0 - 24.0) * beat
+		var wide := tall * logo.get_width() / logo.get_height()
+		draw_texture_rect(logo, Rect2(Vector2(size.x / 2, 12 + (size.y - 436.0) / 2.0) - Vector2(wide, tall) / 2.0, Vector2(wide, tall)), false)
+	else:
+		var edge := 760.0 if page == Page.MAPS else 704.0
+		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.88))
+		draw_line(Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Color(1.0, 0.3, 0.4), 8, true)
+		var title: String = {Page.SETUP: track_name if custom else "CUPS", Page.MAPS: "YOUR MAPS", Page.MULTI: "MULTIPLAYER", Page.GARAGE: "GARAGE", Page.SETTINGS: "SETTINGS", Page.PAUSE: "PAUSED", Page.DONE: "RESULTS"}[page]
+		Ink.text(self, title, Vector2(354, 140 if page != Page.PAUSE and page != Page.DONE else 90), mini(64, int(900.0 / maxf(title.length(), 1.0))), Color(1.0, 0.85, 0.25))
+	match page:
+		Page.SETUP:
+			if not custom:
+				_lines(["CUPS ARE BEING BUILT. FOR NOW, RACE ANY FINISHED TRACK"], 530)
+		Page.MAPS:
+			if TrackShelf.all().is_empty():
+				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)
+		Page.MULTI: _lines(["RACE FRIENDS ON THE SAME WI-FI OR HOTSPOT", "JOIN WITH A CODE, A QR CODE OR A LINK", "COMING SOON"], 260)
+		Page.GARAGE: _lines(["PAINT, WHEELS, GRAPHICS AND UPGRADES", "ARE ON THE WAY. KEEP SAVING COINS!"], 350)
+	if page != Page.PAUSE:
+		Ink.text(self, "%d COINS" % bank, Vector2(size.x - 130, size.y - 55 if page == Page.HOME else 48.0), 34, Color(1.0, 0.85, 0.25))
 	for i in results.size():
 		var line: Array = results[i]
-		var rect := Rect2(size.x - 540, 82 + i * 43, 480, 34)
-		Ink.plate(self, rect, Color(0.95, 0.25, 0.4) if line[3] else Color(0.17, 0.11, 0.36), 8)
-		var y := rect.get_center().y + 9
-		draw_string(Ink.FONT, Vector2(rect.position.x + 14, y), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 27, Color(1.0, 0.85, 0.25))
-		draw_string(Ink.FONT, Vector2(rect.position.x + 84, y), line[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 27)
-		draw_string(Ink.FONT, Vector2(rect.position.x, y), line[2], HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x - 14, 27)
+		var rect := Rect2(74, 142 + i * 54, 560, 42)
+		Ink.plate(self, rect, RED if line[3] else Color(0.17, 0.11, 0.36), 8)
+		var y := rect.get_center().y + 10
+		draw_string(Ink.FONT, Vector2(rect.position.x + 16, y), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1.0, 0.85, 0.25))
+		draw_string(Ink.FONT, Vector2(rect.position.x + 100, y), line[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
+		draw_string(Ink.FONT, Vector2(rect.position.x, y), line[2], HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x - 16, 30)
+
+
+func _lines(words: Array, top: float) -> void:
+	for i in words.size():
+		Ink.text(self, words[i], Vector2(354, top + i * 44), 27, Color.WHITE, 8)
+
+
+func _trophy(ci: CanvasItem, at: Vector2) -> void:
+	for layer: Array in [[7.0, Ink.DARK], [0.0, Color(1.0, 0.8, 0.2)]]:
+		var g: float = layer[0]
+		var color: Color = layer[1]
+		for side: float in [-1.0, 1.0]:
+			ci.draw_arc(at + Vector2(side * 44, -24), 20, 0, TAU, 24, color, 9 + g * 2, true)
+		ci.draw_colored_polygon(PackedVector2Array([at + Vector2(-50 - g, -58 - g), at + Vector2(50 + g, -58 - g), at + Vector2(38 + g, 4), at + Vector2(12 + g, 26 + g), at + Vector2(-12 - g, 26 + g), at + Vector2(-38 - g, 4)]), color)
+		ci.draw_rect(Rect2(at + Vector2(-9 - g, 20 - g), Vector2(18 + g * 2, 26 + g * 2)), color)
+		ci.draw_rect(Rect2(at + Vector2(-34 - g, 44 - g), Vector2(68 + g * 2, 16 + g * 2)), color)
+	Ink.text(ci, "1", at + Vector2(0, -20), 50)
+
+
+func _globe(ci: CanvasItem, at: Vector2) -> void:
+	ci.draw_circle(at, 66, Ink.DARK)
+	ci.draw_circle(at, 59, Color(0.5, 0.85, 1.0))
+	var land := Color(0.45, 0.8, 0.35)
+	ci.draw_colored_polygon(PackedVector2Array([at + Vector2(-46, -30), at + Vector2(-14, -50), at + Vector2(-2, -28), at + Vector2(-20, -8), at + Vector2(-12, 14), at + Vector2(-26, 40), at + Vector2(-42, 6)]), land)
+	ci.draw_colored_polygon(PackedVector2Array([at + Vector2(14, -34), at + Vector2(42, -30), at + Vector2(52, 0), at + Vector2(34, 30), at + Vector2(16, 6)]), land)
+	var pin := at + Vector2(20, -52)
+	for layer: Array in [[6.0, Ink.DARK], [0.0, RED]]:
+		var g: float = layer[0]
+		ci.draw_circle(pin, 23 + g, layer[1])
+		ci.draw_colored_polygon(PackedVector2Array([pin + Vector2(-20 - g, 10), pin + Vector2(20 + g, 10), pin + Vector2(0, 50 + g * 1.6)]), layer[1])
+	ci.draw_circle(pin, 9, Color.WHITE)
+
+
+func _friends(ci: CanvasItem, at: Vector2) -> void:
+	for side: float in [-1.0, 1.0]:
+		var c := at + Vector2(side * 48, 0)
+		var color := Color(0.2, 0.75, 0.95) if side < 0 else Color(0.55, 0.85, 0.3)
+		for layer: Array in [[6.0, Ink.DARK], [0.0, color]]:
+			var g: float = layer[0]
+			ci.draw_circle(c + Vector2(0, -30), 25 + g, layer[1])
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-40 - g, 50 + g), c + Vector2(-30 - g, 6 - g), c + Vector2(30 + g, 6 - g), c + Vector2(40 + g, 50 + g)]), layer[1])
+	Ink.text(ci, "VS", at + Vector2(0, 14), 46, Color(1.0, 0.85, 0.25), 16)

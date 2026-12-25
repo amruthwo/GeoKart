@@ -24,7 +24,10 @@ func build(source: Track) -> void:
 	_build_walls()
 	_build_ground()
 	_build_pads()
-	_build_arch()
+	_build_arch(track.start + 1.2)
+	if track.open:
+		_build_arch(track.finish + 1.2)
+		_build_ends()
 	_build_arrows()
 
 
@@ -41,13 +44,14 @@ func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := t
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := track.size()
 	var wide := section.size()
-	for i in count + 1:
+	var rings := count if track.open else count + 1
+	for i in rings:
 		var k := i % count
 		var along := track.length if i == count else track.dists[i]
 		for s in wide:
 			st.set_uv(Vector2(section[s].x if u_from_lateral else section[s].y, along))
 			st.add_vertex(track.centers[k] + track.rights[k] * section[s].x + Vector3.UP * (section[s].y + track.banks[k] * section[s].x))
-	for i in count:
+	for i in rings - 1:
 		for s in wide - 1:
 			var a := i * wide + s
 			var b := a + wide
@@ -63,14 +67,36 @@ func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := t
 func _road_material() -> ShaderMaterial:
 	var m := _shader("res://scripts/road.gdshader")
 	m.set_shader_parameter("half_width", track.half_width)
-	m.set_shader_parameter("track_length", track.length)
+	_set_lines(m)
 	return m
+
+
+func _set_lines(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("start_line", track.start + 1.2)
+	m.set_shader_parameter("finish_line", track.finish + 1.2 if track.open else -100.0)
+
+
+## Walls across both ends of an open road.
+func _build_ends() -> void:
+	var wide := (track.half_width + track.verge + 0.3) * 2.0
+	for dist: float in [1.0, track.length - 1.0]:
+		var at := _on_road(dist)
+		var block := BoxMesh.new()
+		block.size = Vector3(wide, 3.0, 0.8)
+		block.material = _flat_material(Color(0.95, 0.3, 0.45), 0.2)
+		var node := MeshInstance3D.new()
+		node.mesh = block
+		node.transform = at.translated_local(Vector3.UP * 0.6)
+		add_child(node)
 
 
 func _build_road() -> void:
 	var m := _road_material()
 	var edge := track.half_width + track.verge + 0.3
 	_sweep(PackedVector2Array([Vector2(-edge, 0), Vector2(-track.half_width, 0), Vector2(0, 0), Vector2(track.half_width, 0), Vector2(edge, 0)]), m)
+	if track.city.get("flyovers", 0):
+		# The underside, for driving beneath.
+		_sweep(PackedVector2Array([Vector2(edge, -1.6), Vector2(-edge, -1.6)]), _flat_material(Color(0.4, 0.4, 0.46)), false)
 
 
 func _build_walls() -> void:
@@ -86,7 +112,7 @@ func _build_walls() -> void:
 	for side: float in [-1.0, 1.0]:
 		var inner := x * side
 		var outer := (x + 0.3) * side
-		var points := [Vector2(inner, -0.1), Vector2(inner, WALL_HEIGHT), Vector2(outer, WALL_HEIGHT), Vector2(outer, -5.0)]
+		var points := [Vector2(inner, -0.1), Vector2(inner, WALL_HEIGHT), Vector2(outer, WALL_HEIGHT), Vector2(outer, -1.6 if track.city.get("flyovers", 0) else -5.0)]
 		var band := [Vector2(inner - 0.02 * side, 0.5), Vector2(inner - 0.02 * side, 0.68)]
 		if side > 0:
 			_sweep(PackedVector2Array(points), wall, false)
@@ -210,9 +236,9 @@ func _build_pads() -> void:
 		add_child(node)
 
 
-func _build_arch() -> void:
+func _build_arch(dist: float) -> void:
 	var arch := Node3D.new()
-	arch.transform = _on_road(1.2)
+	arch.transform = _on_road(dist)
 	add_child(arch)
 	var x := track.half_width + track.verge + 0.6
 	for part: Array in [

@@ -1,6 +1,7 @@
 class_name SanFranciscoView
 extends CityView
 ## San Francisco by day: painted houses on steep blocks, the bay, and a very bendy street.
+## Custom maps use this too, in their own colors and at any time of day.
 
 const PAINT: Array[Color] = [
 	Color(0.96, 0.78, 0.55), Color(0.66, 0.85, 0.87), Color(0.97, 0.7, 0.68), Color(0.76, 0.86, 0.66), Color(0.82, 0.73, 0.92),
@@ -14,17 +15,18 @@ var _winding := 1.0   ## which way round the current building's outline runs
 func _road_material() -> ShaderMaterial:
 	var m := _shader("res://scripts/road.gdshader")
 	m.set_shader_parameter("half_width", track.half_width)
-	m.set_shader_parameter("track_length", track.length)
+	_set_lines(m)
 	m.set_shader_parameter("verge_dark", Vector3(0.24, 0.215, 0.2))
 	m.set_shader_parameter("verge_light", Vector3(0.36, 0.33, 0.3))
-	m.set_shader_parameter("brick_from", track.city["brick"][0] * track.length)
-	m.set_shader_parameter("brick_to", track.city["brick"][1] * track.length)
+	if track.city.has("brick"):
+		m.set_shader_parameter("brick_from", track.city["brick"][0] * track.length)
+		m.set_shader_parameter("brick_to", track.city["brick"][1] * track.length)
 	return m
 
 
 func _building_material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://scripts/victorian.gdshader")
+	m.shader = load("res://scripts/facade.gdshader" if track.city.get("look", "") == "night" else "res://scripts/victorian.gdshader")
 	return m
 
 
@@ -34,7 +36,15 @@ func _build_extras() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scripts/water.gdshader")
 	water.material = m
-	SetPieces.add(self, water, Vector3(track.centers[0].x, track.city["sea"], track.centers[0].z))
+	if track.city.has("sea"):
+		SetPieces.add(self, water, Vector3(track.centers[0].x, track.city["sea"], track.centers[0].z))
+	else:
+		# Land out to the horizon, below everything.
+		var low := INF
+		for h: float in track.city["ground"]["h"]:
+			low = minf(low, h)
+		water.material = _flat_material(Color(0.3, 0.27, 0.25))
+		SetPieces.add(self, water, Vector3(track.centers[0].x, low - 4.0, track.centers[0].z))
 	_build_trees()
 	_build_flowers()
 	_build_signs()
@@ -67,7 +77,11 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 	var tall: float = b["h"]
 	var buried: float = b["b"]
 	var tone := PAINT[int(seed * 997) % PAINT.size()]
-	if b.has("c"):
+	if b.has("t"):
+		tone = Color(b["t"][0], b["t"][1], b["t"][2])
+		if track.city.get("look", "") == "night":
+			tone = tone.darkened(0.62).lerp(Color(0.2, 0.16, 0.4), 0.3)
+	elif b.has("c"):
 		# Real color from photos, nudged toward the local palette.
 		tone = Color(b["c"][0], b["c"][1], b["c"][2]).lerp(tone, 0.25)
 	elif tall > 22.0:

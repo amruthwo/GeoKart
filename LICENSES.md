@@ -12,6 +12,7 @@ To rebuild the Las Vegas track from source data, run `python3 tools/make_las_veg
 
 - Roads and buildings: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
 - Building colors: statistics from street photos by [KartaView](https://kartaview.org) contributors, CC BY-SA 4.0. No photos are included.
+- Custom maps: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://www.openmaptiles.org/), data from OpenStreetMap. Place search by [Nominatim](https://nominatim.org). The test tile in `game/tests/data/` comes from the same sources.
 - Elevation: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles). United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
 - Game engine: [Godot Engine](https://godotengine.org/license), MIT.
 - Lettering: [Bangers](https://fonts.google.com/specimen/Bangers) by Vernon Adams, [SIL Open Font License 1.1](game/fonts/Bangers-OFL.txt).

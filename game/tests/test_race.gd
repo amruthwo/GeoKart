@@ -24,6 +24,11 @@ func _initialize() -> void:
 		_bumps(loop)
 		_odds(loop)
 		_layout(loop)
+		_drafts(loop)
+		_warnings(loop)
+		_open_road()
+		_comeback()
+		CpuDriver.banding = false
 		var times: Array[float] = []
 		for level in 3:
 			times.append(_full_race(loop, level, 2, "Test Loop " + CpuDriver.LEVELS[level]["name"]))
@@ -159,6 +164,90 @@ func _bumps(track: Track) -> void:
 	var light := absf(race.karts[1].hit.lateral + 0.0 - (race.karts[1].pos - track.point_at(160.0)).dot(track.right_at(160.0)))
 	check(race.karts[0].pos.distance_to(race.karts[1].pos) > 1.9, "karts can't overlap")
 	check(light > heavy * 1.5, "light karts get pushed more than heavy ones")
+
+
+## A player a little off the pace should stay in touch with the leaders.
+func _comeback() -> void:
+	var track := Track.load_file("res://tracks/san_francisco.json")
+	var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 2, 4)
+	race.help_player()
+	var me := AutoDriver.new()
+	me.drifts = true
+	var drivers: Array[CpuDriver] = []
+	for i in 8:
+		drivers.append(CpuDriver.new(race, 1, i))
+	var far := 0.0
+	while race.karts[0].finish_time == 0.0 and race.time < 200.0 and not race.karts.any(func(k: KartSim) -> bool: return k.finish_time > 0.0):
+		race.karts[0].pace = 0.95
+		var inputs: Array[KartInput] = [me.drive(race.karts[0], track)]
+		for i in range(1, 8):
+			inputs.append(drivers[i].drive(race.karts[i], track))
+		race.step(inputs, DT)
+		far = maxf(far, race.karts[race.order[0]].progress - race.karts[0].progress)
+	check(far < 190.0, "NORMAL leaders wait for a player 5%% off the pace (%d m at most)" % int(far))
+
+
+func _drafts(track: Track) -> void:
+	for lined_up: bool in [true, false]:
+		var race := _pair(track, 9.0)
+		race.karts[1].place(track, 169.0, 0.0 if lined_up else 5.0)
+		var boosted := false
+		for i in 150:
+			for kart in race.karts:
+				kart.speed = 25.0
+				kart.boost_time = 0.0
+			race.step(_idle(2), DT)
+			boosted = boosted or race.events.any(func(e: Array) -> bool: return e[0] == "draft" and e[1] == 0)
+		check(boosted == lined_up, "following closely earns a slipstream boost" if lined_up else "driving alongside doesn't")
+
+
+func _warnings(track: Track) -> void:
+	var race := _pair(track, -20.0)
+	check(race.threats(race.karts[0]).is_empty(), "no warning for a harmless kart behind")
+	race.give(race.karts[1], Race.Item.CONE)
+	var inputs := _idle(2)
+	inputs[1].raise = true
+	race.step(inputs, DT)
+	var seen := race.threats(race.karts[0])
+	check(seen.size() == 1 and seen[0][0] == Race.Item.CONE and not seen[0][3], "a raised cone behind gives an early warning")
+	inputs[1].fire = true
+	race.step(inputs, DT)
+	seen = race.threats(race.karts[0])
+	check(not seen.is_empty() and seen[0][3], "a thrown one gives an urgent warning")
+
+
+## A gentle S of road from A to B.
+func _open_road() -> void:
+	var points := []
+	for i in 80:
+		points.append([sin(i * 0.12) * 60.0, 4.0 + 4.0 * sin(i * 0.2), i * -14.0])
+	var track := Track.from_data({"name": "A to B", "open": true, "width": 16, "verge": 3, "points": points, "boost_pads": [0.5]})
+	var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 1, 3)
+	var behind := race.karts.all(func(k: KartSim) -> bool: return k.hit.dist < track.start and k.hit.dist > 4.0)
+	check(behind, "an open road has room for the grid behind the start line")
+	_drive_all(race, track, "Open road")
+	for i in 600:
+		race.step(_inputs(race, track), DT)
+	check(race.karts.all(func(k: KartSim) -> bool: return k.hit.dist < track.length - 3.0 and absf(k.speed) < 2.0), "and everyone stops before the end")
+
+
+var _drivers: Array[CpuDriver] = []
+
+
+func _inputs(race: Race, track: Track) -> Array[KartInput]:
+	var list: Array[KartInput] = []
+	for i in race.karts.size():
+		list.append(_drivers[i].drive(race.karts[i], track))
+	return list
+
+
+func _drive_all(race: Race, track: Track, label: String) -> void:
+	_drivers.clear()
+	for i in race.karts.size():
+		_drivers.append(CpuDriver.new(race, 1, 50 + i))
+	while race.time < 200.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
+		race.step(_inputs(race, track), DT)
+	check(race.karts.all(func(k: KartSim) -> bool: return k.finish_time > 0.0), label + ": everyone finishes")
 
 
 func _odds(track: Track) -> void:

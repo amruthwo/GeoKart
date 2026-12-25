@@ -17,6 +17,9 @@ const RIVALS := 7
 const RESULTS_WAIT := 2.2   ## seconds to enjoy the finish before the results appear
 
 static var track_index := -1  ## survives reloading the scene; tools can set it first
+static var custom_id := ""    ## one of the player's own tracks instead
+static var open_page := Menu.Page.HOME
+static var start_now := false ## go straight to the starting grid after loading
 
 var track: Track
 var race: Race
@@ -39,6 +42,8 @@ var _view: KartView
 var _race_view: RaceView
 var _drivers: Array[CpuDriver] = []
 var _menu := Menu.new()
+var _maker_screen: MapMaker
+var _alerts := Alerts.new()
 var _night := false
 var _smooth := false   ## up to 120 frames a second instead of 60
 var _tips_left := 0    ## how many more times to explain items
@@ -66,7 +71,9 @@ func _ready() -> void:
 	saved.load(SETTINGS)
 	if track_index < 0:
 		track_index = clampi(saved.get_value("video", "track", 0), 0, TRACKS.size() - 1)
-	track = Track.load_file("res://tracks/%s.json" % TRACKS[track_index])
+	if custom_id != "" and not FileAccess.file_exists(TrackShelf.path(custom_id)):
+		custom_id = ""
+	track = Track.load_file(TrackShelf.path(custom_id) if custom_id != "" else "res://tracks/%s.json" % TRACKS[track_index])
 	solo = bool(saved.get_value("race", "solo", false))
 	level = clampi(saved.get_value("race", "difficulty", 0), 0, CpuDriver.LEVELS.size() - 1)
 	_smooth = bool(saved.get_value("video", "smooth", false))
@@ -74,15 +81,16 @@ func _ready() -> void:
 	car = clampi(saved.get_value("race", "car", 0), 0, Garage.CARS.size() - 1)
 	get_tree().quit_on_go_back = false
 	var theme: String = track.city.get("theme", "las_vegas" if not track.city.is_empty() else "")
-	_night = theme == "las_vegas"
+	var look: String = track.city.get("look", "")
+	_night = theme == "las_vegas" or look == "night"
 	if _night:
 		_build_night()
 	else:
-		_build_light(theme == "san_francisco")
+		_build_light(theme == "san_francisco" or look == "day")
 	var world: TrackView
 	match theme:
 		"las_vegas": world = CityView.new()
-		"san_francisco": world = SanFranciscoView.new()
+		"san_francisco", "custom": world = SanFranciscoView.new()
 		_: world = TrackView.new()
 	add_child(world)
 	world.build(track)
@@ -105,11 +113,19 @@ func _ready() -> void:
 	controls.pause_pressed.connect(func() -> void: _set_phase(Phase.PAUSED))
 	controls.set_tilt(bool(saved.get_value("video", "tilt", 0)))
 	_menu.changed.connect(_change)
+	_menu.track_picked.connect(pick_track)
+	_menu.make_pressed.connect(_open_maker)
+	_menu.quit_pressed.connect(func() -> void:
+		_save_coins()
+		phase = Phase.TITLE
+		restart()
+		_set_phase(Phase.TITLE))
 	_menu.restart_pressed.connect(func() -> void:
 		restart()
 		_set_phase(Phase.RACING))
 	_menu.go_pressed.connect(func() -> void:
 		if phase != Phase.PAUSED:
+			phase = Phase.RACING
 			restart()
 		_set_phase(Phase.RACING))
 	var settings := ConfigFile.new()
@@ -118,10 +134,24 @@ func _ready() -> void:
 	set_style(settings.get_value("video", "style", 1))
 	var config := ConfigFile.new()
 	if config.load(SAVE) == OK:
-		best = config.get_value("best_lap", track.name, 0.0)
+		best = config.get_value("best_lap", _record_key(), 0.0)
 		_bank = config.get_value("coins", "bank", 0)
 	restart()
 	_set_phase(Phase.TITLE)
+	_menu.open(open_page)
+	if start_now:
+		start_now = false
+		_menu.go_pressed.emit()
+
+
+func _record_key() -> String:
+	return custom_id if custom_id != "" else track.name
+
+
+func laps() -> int:
+	if custom_id == "":
+		return LAPS[track_index]
+	return 1 if track.open else clampi(roundi(6000.0 / track.length), 1, 5)
 
 
 ## Adds newly collected coins to the bank. Called often, so quitting mid-lap never loses coins.
@@ -145,9 +175,13 @@ func _notification(what: int) -> void:
 	if phase == Phase.RACING and not bot and (what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_GO_BACK_REQUEST):
 		_set_phase(Phase.PAUSED)
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and is_inside_tree():
-		if phase == Phase.PAUSED:
+		if _maker_screen:
+			_maker_screen.close()
+		elif phase == Phase.PAUSED:
 			_set_phase(Phase.RACING)
-		else:
+		elif phase == Phase.DONE:
+			_menu.quit_pressed.emit()
+		elif not _menu.back():
 			get_tree().quit()
 
 
@@ -156,8 +190,6 @@ func _set_phase(value: Phase) -> void:
 	var racing := phase == Phase.RACING
 	controls.active = racing
 	_menu.visible = not racing
-	_menu.can_restart = phase == Phase.PAUSED
-	_menu.go_text = {Phase.TITLE: "RACE!", Phase.PAUSED: "RESUME", Phase.DONE: "AGAIN!"}.get(phase, "")
 	if phase != Phase.DONE:
 		_menu.results.clear()
 	for label: Label in _hud.values():
@@ -165,7 +197,14 @@ func _set_phase(value: Phase) -> void:
 	_map.visible = racing
 	_set_quality()
 	_coin_icon.visible = racing
+	_alerts.visible = racing
 	_fill_menu()
+	match phase:
+		Phase.PAUSED: _menu.open(Menu.Page.PAUSE)
+		Phase.DONE: _menu.open(Menu.Page.DONE)
+		Phase.TITLE:
+			if _menu.page in [Menu.Page.PAUSE, Menu.Page.DONE]:
+				_menu.open(Menu.Page.SETUP)
 
 
 ## Phones have far sharper screens than this art needs, and drawing every pixel twice as often as
@@ -178,16 +217,19 @@ func _set_quality() -> void:
 
 func _fill_menu() -> void:
 	_menu.bank = _bank
-	_menu.rows = [
-		["track", "TRACK", TRACK_NAMES[track_index]],
-		["solo", "MODE", MODE_NAMES[int(solo)]],
-		["level", "DIFFICULTY", "NO RIVALS" if solo else CpuDriver.LEVELS[level]["name"]],
-		["car", "CAR", Garage.CARS[car]["name"]],
-		["camera", "CAMERA", VIEW_NAMES[view]],
-		["style", "LOOK", STYLE_NAMES[style]],
-		["tilt", "STEERING", "TILT" if controls._touch_mode == Controls.Mode.TILT else "TOUCH"],
-		["smooth", "FRAME RATE", "120 (WARMER)" if _smooth else "60 (COOLER)"],
-	]
+	_menu.track_name = track.name.to_upper() if custom_id != "" else TRACK_NAMES[track_index]
+	_menu.custom = custom_id != ""
+	_menu.values = {
+		"track": _menu.track_name,
+		"solo": MODE_NAMES[int(solo)],
+		"level": "NO RIVALS" if solo else CpuDriver.LEVELS[level]["name"],
+		"car": Garage.CARS[car]["name"],
+		"camera": VIEW_NAMES[view],
+		"style": STYLE_NAMES[style],
+		"tilt": "TILT" if controls._touch_mode == Controls.Mode.TILT else "TOUCH",
+		"smooth": "120 (WARMER)" if _smooth else "60 (COOLER)",
+	}
+	_menu.refresh()
 
 
 func _change(key: String, by: int) -> void:
@@ -234,7 +276,9 @@ func restart() -> void:
 		var others: Array = range(Garage.CARS.size()).filter(func(i: int) -> bool: return i != car)
 		others.shuffle()
 		cars.append_array(others.slice(0, RIVALS))
-	race = Race.new(track, cars, 9999 if solo else LAPS[track_index], randi())
+	race = Race.new(track, cars, 9999 if solo else laps(), randi())
+	if not solo:
+		race.help_player()
 	kart = race.karts[0]
 	pickups = race.pickups
 	_drivers.clear()
@@ -250,6 +294,7 @@ func restart() -> void:
 	_build_karts(cars)
 	controls.kart = kart
 	_map.rivals = race.karts
+	_alerts.race = race
 	_map.rival_colors.clear()
 	for i in cars:
 		_map.rival_colors.append(Garage.CARS[i]["color"])
@@ -304,6 +349,8 @@ func _physics_process(dt: float) -> void:
 		for e in race.events:
 			if e[0] == "item" and e[1] == 0 and _tips_left > 0 and not bot:
 				_show_tip(e[2])
+			if e[0] == "draft" and e[1] == 0:
+				_note("SLIPSTREAM!", 0.8)
 	if phase == Phase.TITLE:
 		return
 	if kart.finish_time > 0.0:
@@ -320,10 +367,10 @@ func _physics_process(dt: float) -> void:
 			best = kart.last_lap
 			var config := ConfigFile.new()
 			config.load(SAVE)
-			config.set_value("best_lap", track.name, best)
+			config.set_value("best_lap", _record_key(), best)
 			config.save(SAVE)
 			_note("NEW RECORD!")
-		elif not solo and kart.lap == race.laps - 1:
+		elif not solo and race.laps > 1 and kart.lap == race.laps - 1:
 			_note("FINAL LAP!")
 
 
@@ -355,9 +402,41 @@ func _process(dt: float) -> void:
 
 func next_track(by := 1) -> void:
 	_save_coins()
+	custom_id = ""
 	track_index = posmod(track_index + by, TRACKS.size())
 	_save_setting("track", track_index)
+	open_page = Menu.Page.SETUP
 	get_tree().reload_current_scene()
+
+
+## Switches to one of the player's own tracks, or back to the built-in ones with "".
+func pick_track(id: String, go := false) -> void:
+	if id == custom_id and not go:
+		_menu.open(Menu.Page.SETUP)
+		return
+	_save_coins()
+	custom_id = id
+	open_page = Menu.Page.SETUP
+	start_now = go
+	get_tree().reload_current_scene()
+
+
+func _open_maker() -> void:
+	_maker_screen = MapMaker.new()
+	_menu.visible = false
+	get_viewport().disable_3d = true
+	set_physics_process(false)
+	_alerts.get_parent().add_child(_maker_screen)
+	_maker_screen.race_pressed.connect(func(id: String) -> void:
+		get_viewport().disable_3d = false
+		pick_track(id, true))
+	_maker_screen.closed.connect(func() -> void:
+		get_viewport().disable_3d = false
+		set_physics_process(true)
+		_maker_screen.queue_free()
+		_maker_screen = null
+		_menu.visible = true
+		_menu.open(Menu.Page.MAPS))
 
 
 func set_view(value: View) -> void:
@@ -486,6 +565,8 @@ func _build_night() -> void:
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	_alerts.camera = _camera
+	layer.add_child(_alerts)
 	layer.add_child(controls)
 	layer.add_child(_menu)
 	_label(layer, "place", 92, Control.PRESET_TOP_LEFT, Vector2(56, 2))
@@ -518,9 +599,9 @@ func _show_tip(item: int) -> void:
 	_save_setting("tips_left", _tips_left, "race")
 
 
-func _note(words: String) -> void:
+func _note(words: String, lasts := 1.8) -> void:
 	_hud["count"].text = words
-	_note_time = 1.8
+	_note_time = lasts
 
 
 static func ordinal(n: int) -> String:
@@ -557,6 +638,8 @@ func _update_hud() -> void:
 		_hud["lap"].text = "LAP %d    BEST %s" % [kart.lap + 1, clock(best)]
 	else:
 		_hud["lap"].text = "LAP %d/%d    %s" % [mini(kart.lap + 1, race.laps), race.laps, clock(race.time)]
+	if track.open:
+		_hud["lap"].text = "%d M TO GO    %s" % [maxi(int(track.lap_length - kart.progress), 0), clock(race.time)]
 	_hud["coins"].text = "%d/%d" % [kart.coins, KartSim.MAX_COINS]
 	_hud["bank"].text = "BANK %d" % (_bank + kart.collected - _banked)
 	_map.follow(kart)

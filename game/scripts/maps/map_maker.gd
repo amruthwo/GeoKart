@@ -1,0 +1,423 @@
+class_name MapMaker
+extends Control
+## The screen for making a track anywhere in the world: tap a start and finish, tap stops, or draw.
+
+signal closed
+signal race_pressed(id: String)
+
+enum Way { A_TO_B, STOPS, DRAW }
+const WAY_NAMES: Array[String] = ["A TO B", "STOPS", "DRAW"]
+const HINTS: Array[String] = ["TAP A START, THEN A FINISH", "TAP PLACES TO DRIVE THROUGH. WE'LL FIND THE WAY ROUND", "DRAG A FINGER ALONG THE STREETS. END WHERE YOU STARTED FOR A LOOP"]
+const LOOKS: Array[String] = ["day", "sunset", "night"]
+const RED := Color(0.95, 0.25, 0.4)
+const GREEN := Color(0.15, 0.72, 0.35)
+const PURPLE := Color(0.27, 0.18, 0.52)
+const MAX_TILES := 30
+
+var way := Way.STOPS
+var store := GeoStore.new()
+var canvas := MapCanvas.new()
+var _tabs: Array[InkButton] = []
+var _build: InkButton
+var _undo: InkButton
+var _clear: InkButton
+var _search := LineEdit.new()
+var _hint := ""
+var _hint_until := 0
+var _place := ""
+var _stops: Array[Array] = []
+var _line: Array = []          ## what was drawn, thinned out
+var _net: RoadNet
+var _net_keys: Array[Vector2i] = []
+var _route := {}
+var _busy := ""                ## what is being worked on
+var _maker: TrackMaker
+var _task := -1
+var _ticket := 0               ## so late answers to old questions are ignored
+var _card: Control
+var _made := {}
+var _made_id := ""
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_STOP
+	add_child(store)
+	store.trouble.connect(_say)
+	canvas.store = store
+	canvas.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(canvas)
+	canvas.tapped.connect(_tap)
+	canvas.drawn.connect(_draw_done)
+	var spot := ConfigFile.new()
+	spot.load("user://settings.cfg")
+	var last: Array = spot.get_value("maps", "spot", [0.1597, 0.3866, 3.4])
+	canvas.go.call_deferred(last[0], last[1], last[2])
+
+	add_child(InkButton.make("BACK", Rect2(28, 24, 120, 58), PURPLE, close))
+	_search.position = Vector2(176, 24)
+	_search.size = Vector2(330, 58)
+	_search.placeholder_text = "FIND A PLACE"
+	_search.add_theme_font_size_override("font_size", 28)
+	for state: String in ["normal", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color.WHITE
+		box.border_color = Ink.DARK if state == "normal" else RED
+		box.set_border_width_all(4)
+		box.set_corner_radius_all(10)
+		box.content_margin_left = 16
+		_search.add_theme_stylebox_override(state, box)
+	_search.add_theme_color_override("font_color", Ink.DARK)
+	_search.add_theme_color_override("caret_color", Ink.DARK)
+	_search.add_theme_color_override("font_placeholder_color", Color(Ink.DARK, 0.5))
+	_search.text_submitted.connect(_find)
+	add_child(_search)
+	for i in 3:
+		var tab := InkButton.make(WAY_NAMES[i], Rect2(0, 24, 136, 58), PURPLE, set_way.bind(i as Way), InkButton.Look.PLATE, 30)
+		_tabs.append(tab)
+		add_child(tab)
+	_undo = InkButton.make("UNDO", Rect2(0, 0, 118, 56), PURPLE, undo, InkButton.Look.PLATE, 28)
+	_clear = InkButton.make("CLEAR", Rect2(0, 0, 118, 56), PURPLE, clear, InkButton.Look.PLATE, 28)
+	_build = InkButton.make("BUILD!", Rect2(0, 0, 210, 210), GREEN, build, InkButton.Look.BADGE, 54)
+	for b: InkButton in [_undo, _clear, _build]:
+		add_child(b)
+	var top := Control.new()
+	top.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	top.mouse_filter = MOUSE_FILTER_IGNORE
+	top.draw.connect(_draw_top.bind(top))
+	add_child(top)
+	resized.connect(_arrange)
+	_arrange()
+	set_way(way)
+	set_process(true)
+
+
+func _arrange() -> void:
+	for i in 3:
+		_tabs[i].position.x = size.x - 480 + i * 154
+	_build.position = size - Vector2(236, 244)
+	_undo.position = Vector2(size.x - 380, size.y - 170)
+	_clear.position = Vector2(size.x - 380, size.y - 98)
+
+
+func _process(_dt: float) -> void:
+	for i in 3:
+		_tabs[i].color = RED if i == way else PURPLE
+	_undo.disabled = _stops.is_empty() and _line.is_empty()
+	_clear.disabled = _undo.disabled
+	_build.disabled = _route.is_empty() or _busy != "" or _card != null
+	(get_child(get_child_count() - 1) as CanvasItem).queue_redraw()
+
+
+func _draw_top(top: Control) -> void:
+	var words := _hint if Time.get_ticks_msec() < _hint_until else HINTS[way]
+	if _busy == "map":
+		words = "LOADING STREETS %d%%" % int(store.ready_share() * 100.0)
+	elif _busy == "route":
+		words = "FINDING THE WAY..."
+	elif _busy == "build":
+		words = "BUILDING YOUR TRACK %d%%" % int(_maker.progress * 100.0)
+	elif not _route.is_empty() and Time.get_ticks_msec() >= _hint_until:
+		var meters: float = _route["length"] * TrackMaker.SCALE
+		words = "%s, ABOUT %.1f KM" % ["LOOP" if _route["loop"] else "A TO B", meters / 1000.0]
+	var wide := Ink.FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x + 44
+	if _card == null:
+		Ink.plate(top, Rect2(34, size.y - 104, wide, 46), Color(0.17, 0.11, 0.36), 8)
+		Ink.text(top, words, Vector2(34 + wide / 2, size.y - 81), 28)
+	top.draw_rect(Rect2(0, size.y - 38, 520, 38), Color(1, 1, 1, 0.8))
+	top.draw_string(ThemeDB.fallback_font, Vector2(36, size.y - 18), "© OpenStreetMap contributors · OpenFreeMap © OpenMapTiles", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ink.DARK)
+
+
+func _say(words: String) -> void:
+	_hint = words
+	_hint_until = Time.get_ticks_msec() + 4500
+
+
+func _find(words: String) -> void:
+	_search.release_focus()
+	if words.strip_edges() == "":
+		return
+	_say("LOOKING FOR %s" % words.to_upper())
+	store.find(words.strip_edges(), func(found: Array) -> void:
+		if found.is_empty():
+			_say("COULDN'T FIND THAT PLACE")
+			return
+		_hint_until = 0
+		_place = found[3]
+		canvas.fly(found[0], found[1], found[2]))
+
+
+# --- Choosing the way
+func set_way(value: Way) -> void:
+	way = value
+	canvas.drawing = way == Way.DRAW
+	clear()
+
+
+func clear() -> void:
+	_stops.clear()
+	_line.clear()
+	_forget()
+
+
+func undo() -> void:
+	if way == Way.DRAW:
+		_line.clear()
+	else:
+		_stops.pop_back()
+	_forget()
+	_plan()
+
+
+func _forget() -> void:
+	_ticket += 1
+	_route = {}
+	_busy = ""
+	canvas.route = []
+	canvas.trace = []
+	canvas.stops = _stops
+	canvas.loop = way != Way.A_TO_B
+	canvas.refresh()
+
+
+func _tap(px: float, py: float) -> void:
+	if _busy == "build" or _card:
+		return
+	_search.release_focus()
+	if canvas.zoom < 11.5:
+		canvas.fly(px, py, 13.5)
+		_say("ZOOM IN TO PICK A STREET")
+		return
+	if way == Way.A_TO_B and _stops.size() == 2:
+		_stops.pop_back()
+	if _stops.size() >= 12:
+		_say("THAT'S PLENTY OF STOPS")
+		return
+	_stops.append([px, py])
+	_forget()
+	_plan()
+
+
+func _draw_done(line: Array) -> void:
+	if _busy == "build" or _card:
+		return
+	if canvas.zoom < 11.5:
+		_say("ZOOM IN CLOSER TO DRAW")
+		return
+	_line = line
+	_forget()
+	_plan()
+
+
+static func tile_of(p: Array) -> Vector2i:
+	return Vector2i(int(p[0] * (1 << RoadNet.ZOOM)), int(p[1] * (1 << RoadNet.ZOOM)))
+
+
+## Loads the streets around the stops, then looks for a way through them.
+func _plan() -> void:
+	var places: Array = _line if way == Way.DRAW else _stops
+	if places.size() < 2:
+		return
+	var low := Vector2(INF, INF)
+	var high := -low
+	var n := float(1 << RoadNet.ZOOM)
+	for p: Array in places:
+		low = low.min(Vector2(p[0] * n, p[1] * n))
+		high = high.max(Vector2(p[0] * n, p[1] * n))
+	# Room on every side for the way round and the scenery.
+	low -= Vector2.ONE * 0.4
+	high += Vector2.ONE * 0.4
+	var keys: Array[Vector2i] = []
+	for tx in range(int(low.x), int(high.x) + 1):
+		for ty in range(int(low.y), int(high.y) + 1):
+			keys.append(Vector2i(tx, ty))
+	if keys.size() > MAX_TILES:
+		_say("THAT'S TOO FAR FOR ONE TRACK. KEEP IT UNDER ABOUT 8 KM")
+		return
+	_busy = "map"
+	var ticket := _ticket
+	store.need(keys, func() -> void:
+		if ticket == _ticket:
+			_find_way(keys))
+
+
+func _find_way(keys: Array[Vector2i]) -> void:
+	_busy = "route"
+	if keys != _net_keys or _net == null:
+		var parts := {}
+		for key in keys:
+			parts[key] = store.tiles[Vector3i(key.x, key.y, RoadNet.ZOOM)]["net"]
+		_net = RoadNet.join(parts)
+		_net_keys = keys
+	var stops := PackedVector2Array()
+	var trace := PackedVector2Array()
+	var loop := way != Way.A_TO_B
+	if way == Way.DRAW:
+		for p: Array in _line:
+			var at := _to_net(p)
+			if trace.is_empty() or trace[-1].distance_to(at) > 8.0:
+				trace.append(at)
+		var long := 0.0
+		for i in trace.size() - 1:
+			long += trace[i].distance_to(trace[i + 1])
+		loop = trace[0].distance_to(trace[-1]) < maxf(long * 0.2, 150.0)
+		# Checkpoints along the line keep the route honest, and the line itself does the rest.
+		var since := INF
+		for i in trace.size():
+			since += trace[i].distance_to(trace[i - 1]) if i > 0 else 0.0
+			if since > 260.0 or (i == trace.size() - 1 and not loop):
+				stops.append(trace[i])
+				since = 0.0
+		if loop and stops.size() > 2 and stops[-1].distance_to(stops[0]) < 130.0:
+			stops.remove_at(stops.size() - 1)
+	else:
+		for p in _stops:
+			stops.append(_to_net(p))
+	_route = {}
+	if stops.size() < 2:
+		_busy = ""
+		_say("DRAW A LONGER LINE")
+		return
+	var found := _net.route(stops, loop, trace)
+	_busy = ""
+	if found.has("error"):
+		_say(found["error"])
+		return
+	if found["length"] * TrackMaker.SCALE > TrackMaker.LONGEST:
+		_say("THAT'S %.1f KM. KEEP IT UNDER %d" % [found["length"] * TrackMaker.SCALE / 1000.0, int(TrackMaker.LONGEST / 1000.0)])
+		return
+	_route = found
+	canvas.loop = loop
+	var shown: Array[Array] = []
+	var n := float(1 << RoadNet.ZOOM)
+	for p: Vector2 in found["line"]:
+		shown.append([(_net.origin.x + p.x / _net.tile_size) / n, (_net.origin.y + p.y / _net.tile_size) / n])
+	canvas.route = shown
+	canvas.refresh()
+
+
+func _to_net(p: Array) -> Vector2:
+	var n := float(1 << RoadNet.ZOOM)
+	return Vector2((p[0] * n - _net.origin.x) * _net.tile_size, (p[1] * n - _net.origin.y) * _net.tile_size)
+
+
+# --- Building
+func build() -> void:
+	if _route.is_empty() or _busy != "":
+		return
+	_busy = "build"
+	_maker = TrackMaker.new()
+	var tiles := {}
+	var heights := {}
+	for key in _net_keys:
+		tiles[key] = store.tiles[Vector3i(key.x, key.y, RoadNet.ZOOM)]["tile"]
+		heights[key] = store.heights[key]
+	var title := _name()
+	_task = WorkerThreadPool.add_task(func() -> void:
+		var made := _maker.make(title, _route, _net, tiles, heights, "day")
+		_built.call_deferred(made))
+
+
+## A name from the place that was searched for, or the nearest one on the map.
+func _name() -> String:
+	var base := _place
+	if base == "":
+		var best := INF
+		var first: Vector2 = _route["line"][0]
+		for key in _net_keys:
+			for f: Array in (store.tiles[Vector3i(key.x, key.y, RoadNet.ZOOM)]["tile"] as GeoTile).layers.get("place", []):
+				if f[0] != 1 or GeoTile.name_of(f[1]) == "":
+					continue
+				var at: Vector2 = (Vector2(key - _net.origin) + f[2][0][0] / GeoTile.EXTENT) * _net.tile_size
+				var d := at.distance_to(first) * (0.6 if f[1].get("class", "") in ["city", "town", "village"] else 1.0)
+				if d < best:
+					best = d
+					base = GeoTile.name_of(f[1])
+	return GeoTile.loud(base if base != "" else "MY TRACK", canvas.x, canvas.y).left(24)
+
+
+func _built(made: Dictionary) -> void:
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	_busy = ""
+	if made.has("error"):
+		_say(made["error"])
+		return
+	_made = made
+	_made_id = TrackShelf.save(made)
+	if _made_id == "":
+		_say("COULDN'T SAVE THE TRACK")
+		return
+	_show_card()
+
+
+func _show_card() -> void:
+	_card = Control.new()
+	_card.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_card.mouse_filter = MOUSE_FILTER_STOP
+	add_child(_card)
+	move_child(_card, get_child_count() - 2)
+	var box := Rect2(size / 2.0 - Vector2(330, 215), Vector2(660, 430))
+	_card.draw.connect(func() -> void:
+		_card.draw_rect(Rect2(Vector2.ZERO, size), Color(Ink.DARK, 0.55))
+		Ink.plate(_card, box, Color(0.17, 0.11, 0.36), 18)
+		Ink.text(_card, "YOUR TRACK IS READY!", box.position + Vector2(330, 48), 44, Color(1.0, 0.85, 0.25))
+		Ink.text(_card, "%s   %.1f KM   %d M OF HILLS%s" % ["A TO B" if _made["open"] else "LOOP", _made["length"] / 1000.0, _made["climb"], "   FLYOVER!" if _made["city"]["flyovers"] else ""], box.position + Vector2(330, 178), 28))
+	var title := _search.duplicate() as LineEdit
+	title.placeholder_text = "NAME"
+	title.text = _made["name"]
+	title.max_length = 24
+	title.position = box.position + Vector2(90, 88)
+	title.size = Vector2(480, 58)
+	title.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.text_submitted.connect(func(_t: String) -> void: title.release_focus())
+	_card.add_child(title)
+	for i in 3:
+		var pick := InkButton.make(LOOKS[i].to_upper(), Rect2(box.position + Vector2(96 + i * 160, 212), Vector2(146, 54)), RED if LOOKS[i] == _made["city"]["look"] else PURPLE, Callable(), InkButton.Look.PLATE, 28)
+		pick.pressed.connect(func() -> void:
+			_made["city"]["look"] = LOOKS[i]
+			for other in _card.get_children():
+				if other is InkButton and other.words in ["DAY", "SUNSET", "NIGHT"]:
+					other.color = RED if other == pick else PURPLE)
+		_card.add_child(pick)
+	var keep := func() -> void:
+		if title.text.strip_edges() != "":
+			_made["name"] = title.text.strip_edges().to_upper() if title.text != _made["name"] else _made["name"]
+		TrackShelf.save(_made, _made_id)
+	_card.add_child(InkButton.make("CHANGE IT", Rect2(box.position + Vector2(50, 318), Vector2(170, 64)), PURPLE, func() -> void:
+		# Going back to the map drops this version, so the shelf doesn't fill with drafts.
+		TrackShelf.remove(_made_id)
+		_close_card()))
+	_card.add_child(InkButton.make("SAVE", Rect2(box.position + Vector2(246, 318), Vector2(150, 64)), Color(0.95, 0.5, 0.1), func() -> void:
+		keep.call()
+		_close_card()
+		close()))
+	_card.add_child(InkButton.make("RACE!", Rect2(box.position + Vector2(422, 308), Vector2(190, 84)), GREEN, func() -> void:
+		keep.call()
+		_remember()
+		race_pressed.emit(_made_id), InkButton.Look.PLATE, 50))
+
+
+func _close_card() -> void:
+	_card.queue_free()
+	_card = null
+
+
+## Opens at the same spot next time.
+func _remember() -> void:
+	var settings := ConfigFile.new()
+	settings.load("user://settings.cfg")
+	settings.set_value("maps", "spot", [canvas.x, canvas.y, canvas.zoom])
+	settings.save("user://settings.cfg")
+
+
+func close() -> void:
+	if _busy == "build":
+		return
+	_remember()
+	closed.emit()
+
+
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)

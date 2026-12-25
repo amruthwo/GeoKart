@@ -42,7 +42,7 @@ func setup(track: Track) -> void:
 ## Radius of the road's bend around a sample, in meters.
 static func corner_radius(track: Track, i: int) -> float:
 	var n := track.size()
-	var turn := absf(track.rights[posmod(i - 3, n)].signed_angle_to(track.rights[(i + 3) % n], Vector3.UP))
+	var turn := absf(track.rights[track.step_index(i, -3, n)].signed_angle_to(track.rights[track.step_index(i, 3, n)], Vector3.UP))
 	return 6.0 * Track.SPACING / maxf(turn, 0.0001)
 
 
@@ -79,20 +79,24 @@ func _draw() -> void:
 		on_map.append(q)
 		visible_points.append(1 if q.distance_squared_to(center) < (RADIUS - 7.0) * (RADIUS - 7.0) else 0)
 	var wide := 6.0 if not whole else 4.0
-	for i in n:
+	for i in (n - 1 if _track.open else n):
 		var j := (i + 1) % n
 		if visible_points[i] and visible_points[j]:
 			draw_line(on_map[i], on_map[j], Color(0.62, 0.58, 0.75, 0.6), wide)
 	var first := _kart.hit.index / STRIDE
 	for k in int(AHEAD / (Track.SPACING * STRIDE)):
+		if _track.open and first + k >= n - 1:
+			break
 		var i := (first + k) % n
 		var j := (i + 1) % n
 		if visible_points[i] and visible_points[j]:
 			draw_line(on_map[i], on_map[j], _colors[i], wide)
 			draw_circle(on_map[j], wide * 0.5, _colors[i])
-	if visible_points[0]:
-		draw_circle(on_map[0], 5.0, Color.WHITE)
-		draw_circle(on_map[0], 2.5, Color(0.05, 0.03, 0.15))
+	for line: float in ([_track.start, _track.finish] if _track.open else [0.0]):
+		var at := clampi(int(line / (Track.SPACING * STRIDE)), 0, n - 1)
+		if visible_points[at]:
+			draw_circle(on_map[at], 5.0, Color.WHITE)
+			draw_circle(on_map[at], 2.5, Color(0.05, 0.03, 0.15))
 	for i in rivals.size():
 		var dot := view * Vector2(rivals[i].pos.x, rivals[i].pos.z)
 		if rivals[i] != _kart and dot.distance_to(center) < RADIUS - 6.0:

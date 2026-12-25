@@ -1,6 +1,6 @@
 class_name Track
 extends RefCounted
-## A closed ribbon of road built from centerline points. Answers "where am I on the track?"
+## A ribbon of road, either a loop or a drive from A to B, built from centerline points. Answers "where am I on the track?"
 ## without the physics engine, so many karts stay cheap and behave the same on every device.
 
 const SPACING := 3.0
@@ -17,6 +17,10 @@ var rights := PackedVector3Array()
 var dists := PackedFloat32Array()
 var banks := PackedFloat32Array()  ## sideways tilt: positive when the right side is higher
 var pads := PackedFloat32Array()
+var open := false      ## a point-to-point road instead of a loop
+var start := 0.0       ## distance of the start line
+var finish := 0.0      ## distance of the finish line on open roads
+var lap_length := 0.0  ## meters from start to finish
 var city := {}  ## buildings, ground and landmarks for tracks made from real places
 
 
@@ -33,8 +37,12 @@ class Hit:
 
 
 static func load_file(path: String) -> Track:
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return from_data(JSON.parse_string(FileAccess.get_file_as_string(path)))
+
+
+static func from_data(data: Dictionary) -> Track:
 	var track := Track.new()
+	track.open = data.get("open", false)
 	track.name = data["name"]
 	track.half_width = float(data["width"]) / 2.0
 	track.verge = float(data["verge"])
@@ -42,6 +50,12 @@ static func load_file(path: String) -> Track:
 	for p in data["points"]:
 		points.append(Vector3(p[0], p[1], p[2]))
 	track._build(points)
+	track.lap_length = track.length
+	if track.open:
+		# Leave room for the starting grid before the line, and for slowing down after the other one.
+		track.start = 50.0
+		track.finish = track.length - 80.0
+		track.lap_length = track.finish - track.start
 	track.city = data.get("city", {})
 	for f in data.get("boost_pads", []):
 		track.pads.append(float(f) * track.length)
@@ -52,18 +66,18 @@ func _build(points: PackedVector3Array) -> void:
 	var curve := Curve3D.new()
 	curve.bake_interval = 0.5
 	var n := points.size()
-	for i in n + 1:
-		var tangent := (points[(i + 1) % n] - points[(i + n - 1) % n]) / 6.0
+	for i in (n if open else n + 1):
+		var tangent := (points[step_index(i, 1, n)] - points[step_index(i, -1, n)]) / 6.0
 		curve.add_point(points[i % n], -tangent, tangent)
 	var total := curve.get_baked_length()
 	var count := int(round(total / SPACING))
 	for i in count:
-		centers.append(curve.sample_baked(total * i / count, true))
+		centers.append(curve.sample_baked(total * i / ((count - 1) if open else count), true))
 	for i in count:
-		var along := centers[(i + 1) % count] - centers[(i + count - 1) % count]
+		var along := centers[step_index(i, 1, count)] - centers[step_index(i, -1, count)]
 		rights.append(Vector3(-along.z, 0, along.x).normalized())
 		dists.append(length)
-		length += _flat(centers[(i + 1) % count] - centers[i]).length()
+		length += _flat(centers[step_index(i, 1, count)] - centers[i]).length()
 	_build_banks()
 
 
@@ -73,7 +87,7 @@ func _build_banks() -> void:
 	var n := size()
 	var bends := PackedFloat32Array()
 	for i in n:
-		var turn := rights[posmod(i - 2, n)].signed_angle_to(rights[(i + 2) % n], Vector3.UP)
+		var turn := rights[step_index(i, -2, n)].signed_angle_to(rights[step_index(i, 2, n)], Vector3.UP)
 		bends.append(clampf(turn / (4.0 * SPACING) * BANK_PER_BEND, -MAX_BANK, MAX_BANK))
 	# Three passes of averaging ease the tilt in and out over about 70 m.
 	for step in 3:
@@ -81,7 +95,7 @@ func _build_banks() -> void:
 		for i in n:
 			var sum := 0.0
 			for k in range(-4, 5):
-				sum += bends[posmod(i + k, n)]
+				sum += bends[step_index(i, k, n)]
 			smooth.append(sum / 9.0)
 		bends = smooth
 	banks = bends
@@ -92,6 +106,26 @@ func _build_banks() -> void:
 ## How far banking raises the middle of the road above the real ground.
 func lift(bank: float) -> float:
 	return absf(bank) * (half_width + verge)
+
+
+## The sample some steps away: round the loop, or stopping at the end of an open road.
+func step_index(i: int, by: int, n: int) -> int:
+	return clampi(i + by, 0, n - 1) if open else posmod(i + by, n)
+
+
+## A distance brought back into range.
+func on_road(dist: float) -> float:
+	return clampf(dist, 0.0, length - 0.01) if open else fposmod(dist, length)
+
+
+## Signed distance from one place to another, taking the short way round on loops.
+func ahead(from: float, to: float) -> float:
+	return to - from if open else fposmod(to - from + length / 2.0, length) - length / 2.0
+
+
+## Where the grid sits, this far behind the start line.
+func grid_at(back: float) -> float:
+	return on_road(start - back)
 
 
 func size() -> int:
@@ -106,6 +140,9 @@ func locate(pos: Vector3, hint := -1) -> Hit:
 	var best := INF
 	var best_i := 0
 	var best_t := 0.0
+	if open:
+		from = maxi(from, 0)
+		to = mini(to, n - 1)
 	for k in range(from, to):
 		var i := posmod(k, n)
 		var a := _flat(centers[i])
@@ -122,7 +159,7 @@ func locate(pos: Vector3, hint := -1) -> Hit:
 	var run := _flat(seg).length()
 	var hit := Hit.new()
 	hit.index = best_i
-	hit.dist = fposmod(dists[best_i] + run * best_t, length)
+	hit.dist = on_road(dists[best_i] + run * best_t)
 	hit.height = lerpf(centers[best_i].y, centers[j].y, best_t)
 	hit.slope = seg.y / run
 	hit.bank = lerpf(banks[best_i], banks[j], best_t)
@@ -138,13 +175,13 @@ func point_at(dist: float) -> Vector3:
 	var i := _index_at(dist)
 	var j := (i + 1) % size()
 	var run := _flat(centers[j] - centers[i]).length()
-	return centers[i].lerp(centers[j], (fposmod(dist, length) - dists[i]) / run)
+	return centers[i].lerp(centers[j], (on_road(dist) - dists[i]) / run)
 
 
 func bank_at(dist: float) -> float:
 	var i := _index_at(dist)
 	var j := (i + 1) % size()
-	return lerpf(banks[i], banks[j], clampf((fposmod(dist, length) - dists[i]) / SPACING, 0.0, 1.0))
+	return lerpf(banks[i], banks[j], clampf((on_road(dist) - dists[i]) / SPACING, 0.0, 1.0))
 
 
 ## A point on the road surface, including the banking.
@@ -157,7 +194,7 @@ func right_at(dist: float) -> Vector3:
 
 
 func _index_at(dist: float) -> int:
-	return clampi(dists.bsearch(fposmod(dist, length), false) - 1, 0, size() - 1)
+	return clampi(dists.bsearch(on_road(dist), false) - 1, 0, size() - (2 if open else 1))
 
 
 static func _flat(v: Vector3) -> Vector3:

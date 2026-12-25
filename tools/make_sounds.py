@@ -132,3 +132,12 @@ for k, p in enumerate((784, 988, 1175, 1568)):
     u = np.clip(t - 0.055 * k, 0, None)
     spark += np.sin(2 * np.pi * p * u) * np.exp(-u * 11) * (u > 0)
 save("box", spark * np.minimum((0.6 - t) / 0.05, 1), 0.45)
+
+# Alert: two quick rising beeps when something is coming from behind.
+n = int(RATE * 0.26)
+t = np.arange(n) / RATE
+beep = np.zeros(n)
+for start, p in ((0.0, 880), (0.12, 1245)):
+    u = t - start
+    beep += np.tanh(2 * np.sin(2 * np.pi * p * u)) * (u > 0) * (u < 0.1) * np.clip(np.minimum(u, 0.1 - u) / 0.008, 0, 1)
+save("alert", beep, 0.4)

@@ -1,7 +1,8 @@
 shader_type spatial;
 // UV.x is meters from the centerline, UV.y is meters along the track.
 uniform float half_width = 7.5;
-uniform float track_length = 1000.0;
+uniform float start_line = 1.2;
+uniform float finish_line = -100.0;
 uniform vec3 verge_dark = vec3(0.07, 0.17, 0.035);
 uniform vec3 verge_light = vec3(0.2, 0.32, 0.07);
 uniform float lamp_spacing = 0.0;  // 0 turns street lighting off
@@ -40,7 +41,7 @@ void fragment() {
 	col = mix(col, vec3(0.9, 0.62, 0.08), center * wear);
 	col = mix(col, vec3(0.8), edge * wear);
 
-	if (UV.y < 2.4 || UV.y > track_length - 0.01) {
+	if (abs(UV.y - start_line) < 1.21 || abs(UV.y - finish_line) < 1.21) {
 		col = mix(vec3(0.03), vec3(0.9), mod(floor(x / 0.8) + floor(UV.y / 0.8), 2.0));
 	}
 	float kerb = smoothstep(half_width - 0.7, half_width - 0.7 + aa, ax);

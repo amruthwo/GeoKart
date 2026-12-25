@@ -32,6 +32,7 @@ var _fire_aim := 0
 var _aim := 0
 var _aim_until := 0
 var _late_until := 0
+var _aim_shown := 0        ## when the current aim was picked
 var _swipe_from := Vector2.ZERO
 var _swipe_time := 0
 var _item_finger := -1
@@ -120,6 +121,10 @@ func _hold_guard(down: bool) -> void:
 
 
 func _set_aim(way: int, lasts: int) -> void:
+	if aim_now() != way:
+		_aim_shown = Time.get_ticks_msec()
+		if mode != Mode.PAD:
+			Input.vibrate_handheld(25, 0.5)
 	_aim = way
 	_aim_until = Time.get_ticks_msec() + lasts
 
@@ -286,6 +291,7 @@ func _draw() -> void:
 		return
 	_draw_dial(Vector2(size.x * 0.5, size.y - 26))
 	_draw_item(_item_center())
+	_draw_pick(_item_center())
 	if mode == Mode.PAD:
 		return
 	_draw_drift(_drift_center())
@@ -295,6 +301,29 @@ func _draw() -> void:
 	if mode == Mode.TOUCH:
 		_draw_wheel()
 	_draw_aim(Vector2(215, size.y - 160) if _steer_finger == -1 or mode == Mode.TILT else _steer_origin)
+
+
+## Confirms a swipe: a bold arrow by the item button, and a burst where the thumb is.
+func _draw_pick(at: Vector2) -> void:
+	var way := aim_now()
+	if way == 0:
+		return
+	var age := (Time.get_ticks_msec() - _aim_shown) / 1000.0
+	var pop := 1.0 + 0.5 * maxf(1.0 - age * 6.0, 0.0)
+	var gold := Color(1.0, 0.82, 0.2)
+	_big_arrow(at + Vector2(-134, -14), way, 34.0 * pop, gold)
+	Ink.text(self, "AHEAD" if way > 0 else "BEHIND", at + Vector2(-134, 40), int(28 * pop), gold)
+	if age < 0.35 and mode != Mode.PAD:
+		var thumb := _steer_pos if _steer_finger != -1 else Vector2(215, size.y - 160)
+		var share := age / 0.35
+		draw_arc(thumb, 60 + 80 * share, 0, TAU, 40, Color(gold, 1.0 - share), 10, true)
+		_big_arrow(thumb + Vector2(0, -(70 + 70 * share) * way), way, 44.0, Color(gold, 1.0 - share * 0.6))
+
+
+func _big_arrow(at: Vector2, way: int, r: float, color: Color) -> void:
+	for layer: Array in [[r + 7.0, Color(Ink.DARK, color.a)], [r, color]]:
+		var k: float = layer[0]
+		draw_colored_polygon(PackedVector2Array([at + Vector2(0, -k * way), at + Vector2(k, k * 0.25 * way), at + Vector2(k * 0.42, k * 0.25 * way), at + Vector2(k * 0.42, k * way), at + Vector2(-k * 0.42, k * way), at + Vector2(-k * 0.42, k * 0.25 * way), at + Vector2(-k, k * 0.25 * way)]), layer[1])
 
 
 func _draw_drift(at: Vector2) -> void:

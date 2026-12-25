@@ -1,0 +1,119 @@
+class_name Alerts
+extends Control
+## Warns about what's coming from behind, shows the slipstream, and marks who a tow hook would grab.
+
+const GOLD := Color(1.0, 0.82, 0.2)
+const RED := Color(1.0, 0.2, 0.25)
+
+var race: Race
+var camera: Camera3D
+var _sound := AudioStreamPlayer.new()
+var _quiet_until := 0
+var _danger := 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	_sound.stream = load("res://sounds/alert.wav")
+	_sound.volume_db = -7.0
+	add_child(_sound)
+
+
+func _process(_dt: float) -> void:
+	if visible:
+		queue_redraw()
+
+
+func _draw() -> void:
+	if race == null or race.karts[0].finish_time > 0.0:
+		return
+	var kart := race.karts[0]
+	var now := Time.get_ticks_msec()
+	if kart.drafting:
+		_draw_slipstream(kart)
+	_draw_hook(kart)
+	if not race.helped:
+		return
+	var seen := race.threats(kart)
+	var urgent := not seen.is_empty() and bool(seen[0][3])
+	_danger = lerpf(_danger, float(urgent), 0.2)
+	if urgent and now > _quiet_until and kart.shield_time <= 0.0:
+		_sound.play()
+		_quiet_until = now + 900
+	if _danger > 0.05:
+		# The bottom of the screen glows red while something is on its way.
+		var glow := Color(RED, 0.42 * _danger * (0.7 + 0.3 * sin(now * 0.02)))
+		var clear := Color(RED, 0.0)
+		draw_polygon(PackedVector2Array([Vector2(0, size.y - 130), Vector2(size.x, size.y - 130), size, Vector2(0, size.y)]), PackedColorArray([clear, clear, glow, glow]))
+	var used := {}
+	for threat in seen:
+		var side := 1.0 if threat[2] > 0.0 else -1.0
+		if used.has(side):
+			side = -side
+		if used.has(side):
+			break
+		used[side] = true
+		_draw_threat(threat, Vector2(size.x / 2.0 + side * 196.0, size.y - 74.0), now)
+
+
+func _draw_threat(threat: Array, at: Vector2, now: int) -> void:
+	var urgent: bool = threat[3]
+	var color := RED if urgent else Color(1.0, 0.6, 0.1)
+	var pulse := 1.0 + (0.12 * sin(now * 0.025) if urgent else 0.04 * sin(now * 0.008))
+	var r := 38.0 * pulse
+	# A rounded triangle would hide the art, so: a disc with a pointer toward the player.
+	draw_circle(at, r + 6, Ink.DARK)
+	draw_circle(at, r, color)
+	var tip := at - Vector2(0, r + 20)
+	draw_colored_polygon(PackedVector2Array([tip - Vector2(0, 5), tip + Vector2(19, 18), tip + Vector2(-19, 18)]), Ink.DARK)
+	draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(14, 15), tip + Vector2(-14, 15)]), color)
+	if threat[0] == Race.Item.NONE:
+		Ink.text(self, "!", at, 56)
+	else:
+		ItemArt.icon(self, threat[0], at, 24.0)
+	Ink.text(self, "%d M" % int(threat[1]), at + Vector2(0, r + 12), 24)
+
+
+func _draw_slipstream(kart: KartSim) -> void:
+	var share := clampf(kart.draft_time / (Race.DRAFT_TIME_HELPED if race.helped else Race.DRAFT_TIME), 0.0, 1.0)
+	var middle := Vector2(size.x / 2.0, size.y * 0.52)
+	var t := Time.get_ticks_msec() * 0.0022
+	for i in 22:
+		var angle := TAU * i / 22.0 + 0.4 * sin(i * 7.3)
+		var run := fmod(t + i * 0.37, 1.0)
+		var way := Vector2(cos(angle) * 1.45, sin(angle))
+		var near := size.y * (0.3 + 0.42 * run)
+		draw_line(middle + way * near, middle + way * (near + 46.0 + 70.0 * share), Color(0.8, 0.95, 1.0, (0.2 + 0.45 * share) * sin(run * PI)), 3.0 + 3.0 * share, true)
+	var at := Vector2(size.x / 2.0, size.y * 0.25)
+	Ink.text(self, "SLIPSTREAM", at, 30, Color(0.75, 0.95, 1.0))
+	draw_rect(Rect2(at + Vector2(-82, 22), Vector2(164, 12)), Color(Ink.DARK, 0.8))
+	draw_rect(Rect2(at + Vector2(-79, 25), Vector2(158 * share, 6)), Color(0.5, 0.9, 1.0))
+
+
+func _draw_hook(kart: KartSim) -> void:
+	if kart.item != Race.Item.HOOK and kart.guard != Race.Item.HOOK:
+		return
+	var label := Vector2(size.x - 385, size.y - 372)
+	var target := race.hook_candidate(kart)
+	if target < 0:
+		var closest := INF
+		for other in race.karts:
+			if other != kart and other.finish_time == 0.0:
+				var gap := race.track.ahead(kart.hit.dist, other.hit.dist)
+				if gap > 0.0:
+					closest = minf(closest, gap)
+		Ink.text(self, "TOO FAR: %d M (MAX %d)" % [int(closest), int(Race.HOOK_REACH)] if closest < 600.0 else "NOBODY AHEAD", label, 26, Color(0.85, 0.85, 0.9), 8)
+		return
+	var other := race.karts[target]
+	Ink.text(self, "IN RANGE", label, 30, Color(0.45, 1.0, 0.55), 8)
+	var spot := other.pos + Vector3.UP * 0.8
+	if camera.is_position_behind(spot):
+		return
+	var at := camera.unproject_position(spot)
+	var r := clampf(900.0 / maxf(camera.position.distance_to(spot), 1.0), 26.0, 90.0)
+	var turn := Time.get_ticks_msec() * 0.002
+	for k in 4:
+		for layer: Array in [[11.0, Ink.DARK], [5.0, Color(0.45, 1.0, 0.55)]]:
+			draw_arc(at, r, turn + k * PI / 2.0, turn + k * PI / 2.0 + 0.95, 10, layer[1], layer[0], true)
+	Ink.text(self, "%d M" % int(race.track.ahead(kart.hit.dist, other.hit.dist)), at - Vector2(0, r + 20), 24)

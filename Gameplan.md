@@ -71,7 +71,7 @@ Players can also pick a style kit and add their own landmarks or colors in the t
 
 - Each coin adds 2% to speed, acceleration and steering. The performance meter holds 10.
 - Every coin collected, including those past 10, also goes into a bank that hits can't touch. The bank will pay for vehicle upgrades between races.
-- Upgrades still need a design. They should widen choices, not decide races, and local multiplayer should have an option to turn them off.
+- Prices and upgrades are drafted under "Coin shop" below.
 - Hitting a hazard, or being hit by another racer, takes 3 coins off the meter and causes a spin-out, followed by a short grace period.
 
 ## Power-ups
@@ -110,9 +110,55 @@ Seven rivals drive with the same controls and rules as players. Difficulty chang
 
 - **Heat:** the game draws 60 frames a second at about 1080p by default, with an option for 120.
 
-## Places on the list
+## Racing help
 
-San Francisco and Las Vegas are in. Requested next: Istanbul (the Bosphorus, Galata Tower, ferries and trams) and Ankara (the citadel and Atakule).
+- **Rubber banding:** rivals far ahead ease off, more so the further they get, and rivals far behind push a little. Nothing changes within 12 m, so passing still takes skill.
+- **Slipstream:** staying within 17 m behind another kart fills a meter that ends in a boost. It takes 1.7 seconds, or 1 second for a lone player.
+- **Warnings:** icons by the speedometer show who is close behind and what they hold. Red, with a sound, means something is on its way.
+- **Single player only:** better item odds, longer safety after a hit, and rivals show an item for 0.9 seconds before throwing it at the player. None of this applies between human players.
+
+## Custom maps
+
+Everything happens on the phone, with no GeoKart server. Streets, water, parks and building heights come from [OpenFreeMap](https://openfreemap.org), elevation from Terrain Tiles and place search from Nominatim. Saved tracks work offline.
+
+- **A to B:** tap a start and a finish.
+- **Stops:** tap up to 12 places, and the game finds a loop through them. It avoids using the same street twice.
+- **Draw:** drag a finger along the streets. Ending near the start makes a loop, otherwise it's A to B.
+
+Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Tracks can be up to 9 km and raced by day, at sunset or at night. Still to come: sharing tracks with friends, landmarks, and signs with more jokes.
+
+## Coin shop (draft)
+
+A race earns very roughly 20 to 60 coins, to be checked against real play.
+
+| Kind | Price | Notes |
+|---|---|---|
+| Paint | 150 | First few colors free |
+| Wheels | 300 to 600 | |
+| Graphics, such as stripes, flames and plates | 250 to 800 | |
+| New cars | 1,000 to 2,500 | A few available from the start |
+| Acceleration, steering or top speed | 400, 1,000, 2,200, 4,500 | Four levels, each worth about 1.5% |
+
+Fully upgrading one car costs 24,300 coins, so it's a long-term goal. Upgrades should give an edge without deciding races, and multiplayer hosts can switch them off.
+
+## The ten cups (draft)
+
+Four races each. Two are finished: Las Vegas and San Francisco. The rest are ideas chosen for variety in hills, water, streets and look.
+
+| Cup | Race 1 | Race 2 | Race 3 | Race 4 |
+|---|---|---|---|---|
+| Road Trip | Las Vegas Strip | San Francisco | New Orleans French Quarter | New York, Manhattan |
+| Bosphorus | Istanbul, Galata | Ankara citadel | Istanbul, Sultanahmet | Izmir waterfront |
+| Old World | Rome, Colosseum | Paris, Arc de Triomphe | London, Westminster | Prague Old Town |
+| Neon | Tokyo, Shibuya | Hong Kong, Central | Seoul, Gangnam | Osaka, Dotonbori |
+| Seaside | Monaco | Amalfi | Rio de Janeiro, Copacabana | Honolulu, Diamond Head |
+| Summit | La Paz | Cusco | Innsbruck | Kathmandu |
+| Sunbaked | Cairo, Giza | Marrakesh | Petra and Wadi Musa | Dubai Marina |
+| Island | Santorini | Havana | Reykjavik | Singapore, Marina Bay |
+| Wild | Cape Town, Table Mountain | Queenstown | Banff | Nairobi |
+| Legends | Edinburgh | Lisbon, Alfama | Sydney Harbour | Washington, National Mall |
+
+Each needs a check of its map data, streets wide enough to read at speed, and two or three landmarks. The custom map maker is the quickest way to try a location before building it properly.
 
 ## Phases
 

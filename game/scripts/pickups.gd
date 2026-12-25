@@ -18,14 +18,15 @@ var changed: Array[int] = []         ## coins taken or returned in the last step
 func _init(source: Track) -> void:
 	track = source
 	var group := 0
-	var at := 70.0
-	while at < track.length - 40.0:
+	var at := track.start + 70.0
+	var last := (track.finish if track.open else track.length) - 40.0
+	while at < last:
 		# Rows weave from side to side, or cut across the road.
 		var side := 1.0 if group % 2 else -1.0
 		for i in GROUP_SIZE:
 			var across: float = [side * 3.6, side * (i - 1.5) * 2.0, side * 3.2 * cos(i * 0.8)][group % 3]
 			coins.append(Vector3(at + i * 5.0, across, 0.75))
-		if group % 3 != 0 and at + 100.0 < track.length - 40.0:
+		if group % 3 != 0 and at + 100.0 < last:
 			hazards.append(Vector3(at + 95.0, -side * (2.6 + 1.6 * (group % 3)), 0.0))
 		at += GROUP_SPACING
 		group += 1
@@ -64,6 +65,4 @@ func touch(kart: KartSim) -> void:
 
 
 func _touches(kart: KartSim, spot: Vector3, reach: float) -> bool:
-	var ahead := absf(kart.hit.dist - spot.x)
-	ahead = minf(ahead, track.length - ahead)
-	return ahead < reach and absf(kart.hit.lateral - spot.y) < reach and kart.pos.y - kart.hit.height < 1.6
+	return absf(track.ahead(kart.hit.dist, spot.x)) < reach and absf(kart.hit.lateral - spot.y) < reach and kart.pos.y - kart.hit.height < 1.6

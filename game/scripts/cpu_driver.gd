@@ -2,13 +2,14 @@ class_name CpuDriver
 extends AutoDriver
 ## A computer racer: picks a lane, avoids trouble, grabs items and uses them sensibly.
 
-## Speed, how often it rethinks its lane, seconds before using an item, how often it guards, and
-## catch-up strength.
+## Speed, how often it rethinks its lane, seconds before using an item, and how often it guards.
+## "wait_up" is how much racers ahead of the player ease off, and "chase" how much those behind push.
 const LEVELS: Array[Dictionary] = [
-	{"name": "EASY", "pace": 0.95, "think": 0.3, "wait": 2.0, "guards": 0.6, "catch_up": 0.06, "drifts": true},
-	{"name": "NORMAL", "pace": 1.02, "think": 0.18, "wait": 0.9, "guards": 0.9, "catch_up": 0.03, "drifts": true},
-	{"name": "HARD", "pace": 1.09, "think": 0.12, "wait": 0.5, "guards": 1.0, "catch_up": 0.02, "drifts": true},
+	{"name": "EASY", "pace": 0.94, "think": 0.3, "wait": 2.4, "guards": 0.5, "wait_up": 0.2, "chase": 0.03, "drifts": true},
+	{"name": "NORMAL", "pace": 1.0, "think": 0.2, "wait": 1.2, "guards": 0.8, "wait_up": 0.2, "chase": 0.05, "drifts": true},
+	{"name": "HARD", "pace": 1.08, "think": 0.12, "wait": 0.5, "guards": 1.0, "wait_up": 0.17, "chase": 0.05, "drifts": true},
 ]
+static var banding := true   ## tests turn this off to compare raw speed
 const LANES: Array[float] = [-4.8, -3.2, -1.6, 0.0, 1.6, 3.2, 4.8]
 
 var race: Race
@@ -40,10 +41,7 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 		_think = level["think"]
 		_lane = _best_lane(kart, track)
 	_aim = move_toward(_aim, _lane, 5.0 * dt)
-	# Gentle catch-up keeps the pack around the player without obvious cheating.
-	var gap := race.karts[0].progress - kart.progress
-	var pace: float = level["pace"]
-	kart.pace = pace + _talent + float(level["catch_up"]) * clampf(gap / 120.0, -1.0, 1.0)
+	kart.pace = float(level["pace"]) + _talent + rubber_band(race.karts[0].progress - kart.progress)
 
 	var ahead := kart.hit.dist + 8.0 + kart.speed * 0.32
 	var to := track.point_at(ahead) + track.right_at(ahead) * _aim - kart.pos
@@ -55,12 +53,25 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 	var bend := track.right_at(kart.hit.dist + 8.0).angle_to(track.right_at(kart.hit.dist + 40.0))
 	if bend > 0.9 and kart.speed > 25.0:
 		input.throttle = 0.0
+	if track.open and kart.finish_time > 0.0:
+		input.throttle = 0.0
+		input.brake = 0.5 if kart.speed > 1.0 else 0.0
+		return input
 	if absf(error) > 0.75 and kart.speed > 20.0:
 		input.brake = 0.6
 	if drifts:
 		input.drift = wants_drift(kart, track, error)
 	_use_item(kart, track, input, dt)
 	return input
+
+
+## Keeps races close. Nothing within 12 m, so passing still takes skill. Leaders ease off more and more
+## the further ahead they get, while the push from behind stops growing at 130 m.
+func rubber_band(gap: float) -> float:
+	if not banding:
+		return 0.0
+	var share := clampf((absf(gap) - 12.0) / 118.0, 0.0, 1.0 if gap > 0.0 else 2.0)
+	return share * (float(level["chase"]) if gap > 0.0 else -float(level["wait_up"]))
 
 
 func _best_lane(kart: KartSim, track: Track) -> float:
@@ -138,6 +149,15 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 			fire = fire or close < Race.HONK_REACH * 0.75
 		Race.Item.HOOK:
 			fire = race.hook_candidate(kart) >= 0
+	# Show an item for a moment before using it on the player, so there's time to block.
+	var player := race.karts[0]
+	var gap_to_player := player.progress - kart.progress
+	if race.helped and fire and gap_to_player > 0.0 and gap_to_player < Race.HOOK_REACH and kind in [Race.Item.CONE, Race.Item.OIL, Race.Item.HOOK] and input.aim >= 0:
+		if kart.guard == 0:
+			input.raise = _hold <= 0.0
+			return
+		if kart.guard_time < Race.WIND_UP or player.shield_time > 0.0:
+			return
 	if _hold <= 0.0 and fire:
 		input.raise = kart.guard == 0
 		input.fire = true

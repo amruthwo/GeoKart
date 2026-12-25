@@ -1,0 +1,323 @@
+class_name RoadNet
+extends RefCounted
+## The streets of an area as a network that routes can be found through. Positions are meters east and
+## south of the area's first tile corner.
+
+const EARTH := 40075016.686
+const ZOOM := 14
+const GROUND := 0
+const BRIDGE := 1
+const TUNNEL := 2
+
+var origin := Vector2i.ZERO      ## tile that positions are measured from
+var tile_size := 1.0             ## meters across one tile here
+var spots := PackedVector2Array()
+var edges := PackedInt32Array()  ## pairs of spots
+var kinds := PackedByteArray()   ## per pair: on the ground, a bridge or a tunnel
+var _star := AStar2D.new()
+var _kind_of := {}
+var _group := PackedInt32Array()
+var _group_size := {}
+
+
+## One tile's streets, split wherever they meet: {"spots", "edges", "kinds"}. Slow, so cache the result.
+static func prepare(tile: GeoTile) -> Dictionary:
+	var from := PackedVector2Array()
+	var to := PackedVector2Array()
+	var kind := PackedByteArray()
+	var tips := {}
+	for f: Array in tile.layers.get("transportation", []):
+		var k: int = {"bridge": BRIDGE, "tunnel": TUNNEL}.get(f[1].get("brunnel", ""), GROUND)
+		for line: PackedVector2Array in f[2]:
+			tips[line[0]] = true
+			tips[line[-1]] = true
+			for i in line.size() - 1:
+				var cut := _clip(line[i], line[i + 1])
+				if cut.size() == 2 and cut[0] != cut[1]:
+					from.append(cut[0])
+					to.append(cut[1])
+					kind.append(k)
+	# Streets that cross or touch often share no point in the tile, so find those places.
+	const CELL := 96.0
+	var grid := {}
+	for i in from.size():
+		var low := (from[i].min(to[i]) / CELL).floor()
+		var high := (from[i].max(to[i]) / CELL).floor()
+		for x in range(int(low.x), int(high.x) + 1):
+			for y in range(int(low.y), int(high.y) + 1):
+				var cell := Vector2i(x, y)
+				if not grid.has(cell):
+					grid[cell] = PackedInt32Array()
+				grid[cell].append(i)
+	var cuts := {}
+	for cell: Vector2i in grid:
+		var here: PackedInt32Array = grid[cell]
+		for m in here.size():
+			var i := here[m]
+			var a := from[i]
+			var b := to[i]
+			for n in range(m + 1, here.size()):
+				var j := here[n]
+				var c := from[j]
+				var d := to[j]
+				if a == c or a == d or b == c or b == d:
+					continue
+				if maxf(a.x, b.x) < minf(c.x, d.x) - 2.0 or maxf(c.x, d.x) < minf(a.x, b.x) - 2.0 or maxf(a.y, b.y) < minf(c.y, d.y) - 2.0 or maxf(c.y, d.y) < minf(a.y, b.y) - 2.0:
+					continue
+				var touched := false
+				for t: Array in [[a, c, d, j], [b, c, d, j], [c, a, b, i], [d, a, b, i]]:
+					if tips.has(t[0]) and Geometry2D.get_closest_point_to_segment(t[0], t[1], t[2]).distance_squared_to(t[0]) < 4.0:
+						_add_cut(cuts, t[3], t[0])
+						touched = true
+				if not touched and kind[i] == kind[j]:
+					var hit: Variant = Geometry2D.segment_intersects_segment(a, b, c, d)
+					if hit != null:
+						var at := (hit as Vector2).round()
+						_add_cut(cuts, i, at)
+						_add_cut(cuts, j, at)
+	var ids := {}
+	var out := {"spots": PackedVector2Array(), "edges": PackedInt32Array(), "kinds": PackedByteArray()}
+	for i in from.size():
+		var chain: Array = [from[i]]
+		if cuts.has(i):
+			var extra: Array = cuts[i]
+			extra.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.distance_squared_to(from[i]) < q.distance_squared_to(from[i]))
+			chain.append_array(extra)
+		chain.append(to[i])
+		for k in chain.size() - 1:
+			if chain[k] == chain[k + 1]:
+				continue
+			for p: Vector2 in [chain[k], chain[k + 1]]:
+				if not ids.has(p):
+					ids[p] = out["spots"].size()
+					out["spots"].append(p)
+				out["edges"].append(ids[p])
+			out["kinds"].append(kind[i])
+	return out
+
+
+static func _add_cut(cuts: Dictionary, i: int, at: Vector2) -> void:
+	if not cuts.has(i):
+		cuts[i] = []
+	cuts[i].append(at)
+
+
+## The part of a segment inside the tile.
+static func _clip(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var whole := Rect2(0, 0, GeoTile.EXTENT, GeoTile.EXTENT)
+	var inside_a := a.x >= 0 and a.y >= 0 and a.x <= whole.end.x and a.y <= whole.end.y
+	var inside_b := b.x >= 0 and b.y >= 0 and b.x <= whole.end.x and b.y <= whole.end.y
+	if inside_a and inside_b:
+		return PackedVector2Array([a, b])
+	var low := 0.0
+	var high := 1.0
+	var d := b - a
+	for side: Array in [[-d.x, a.x], [d.x, GeoTile.EXTENT - a.x], [-d.y, a.y], [d.y, GeoTile.EXTENT - a.y]]:
+		if is_zero_approx(side[0]):
+			if side[1] < 0.0:
+				return PackedVector2Array()
+		elif side[0] < 0.0:
+			low = maxf(low, side[1] / side[0])
+		else:
+			high = minf(high, side[1] / side[0])
+	if low >= high:
+		return PackedVector2Array()
+	return PackedVector2Array([(a + d * low).round(), (a + d * high).round()])
+
+
+## Joins prepared tiles, given as {Vector2i: prepared}.
+static func join(tiles: Dictionary) -> RoadNet:
+	var net := RoadNet.new()
+	net.origin = tiles.keys()[0]
+	for key: Vector2i in tiles:
+		net.origin = Vector2i(mini(net.origin.x, key.x), mini(net.origin.y, key.y))
+	net.tile_size = size_at(net.origin.y + 0.5)
+	var rim := {}
+	var bridges: Array[Vector2i] = []
+	for key: Vector2i in tiles:
+		var part: Dictionary = tiles[key]
+		var first := net.spots.size()
+		var corner := Vector2(key - net.origin) * net.tile_size
+		for p: Vector2 in part["spots"]:
+			var id := net.spots.size()
+			var at := corner + p * net.tile_size / GeoTile.EXTENT
+			net.spots.append(at)
+			if p.x <= 1 or p.y <= 1 or p.x >= GeoTile.EXTENT - 1 or p.y >= GeoTile.EXTENT - 1:
+				var cell := Vector2i((at / 4.0).floor())
+				for x in range(-1, 2):
+					for y in range(-1, 2):
+						for other: int in rim.get(cell + Vector2i(x, y), []):
+							if other < first and net.spots[other].distance_to(at) < 3.0:
+								bridges.append(Vector2i(other, id))
+				if not rim.has(cell):
+					rim[cell] = []
+				rim[cell].append(id)
+		for e: int in part["edges"]:
+			net.edges.append(first + e)
+		net.kinds.append_array(part["kinds"])
+	for pair in bridges:
+		net.edges.append(pair.x)
+		net.edges.append(pair.y)
+		net.kinds.append(GROUND)
+	net._star.reserve_space(net.spots.size() + 64)
+	for i in net.spots.size():
+		net._star.add_point(i, net.spots[i])
+	for i in net.kinds.size():
+		var a := net.edges[i * 2]
+		var b := net.edges[i * 2 + 1]
+		net._star.connect_points(a, b)
+		net._kind_of[Vector2i(mini(a, b), maxi(a, b))] = net.kinds[i]
+	net._find_groups()
+	return net
+
+
+static func size_at(tile_y: float) -> float:
+	return EARTH * cos(latitude(tile_y / (1 << ZOOM))) / (1 << ZOOM)
+
+
+## Latitude in radians for a position 0..1 down the world map.
+static func latitude(y: float) -> float:
+	return atan(sinh(PI * (1.0 - 2.0 * y)))
+
+
+## Marks which streets hang together, so stops never land on a cut-off scrap.
+func _find_groups() -> void:
+	_group.resize(spots.size())
+	_group.fill(-1)
+	for i in spots.size():
+		if _group[i] >= 0:
+			continue
+		var queue := PackedInt32Array([i])
+		_group[i] = i
+		var k := 0
+		while k < queue.size():
+			for n in _star.get_point_connections(queue[k]):
+				if _group[n] < 0:
+					_group[n] = i
+					queue.append(n)
+			k += 1
+		_group_size[i] = queue.size()
+
+
+## The closest place on a street, as [position, edge], or [] when none is within reach. Prefers a group if given.
+func closest(at: Vector2, reach := 400.0, group := -1) -> Array:
+	var best := reach * reach
+	var found := []
+	for i in kinds.size():
+		var g := _group[edges[i * 2]]
+		if (group >= 0 and g != group) or _group_size[g] < 40:
+			continue
+		var a := spots[edges[i * 2]]
+		var b := spots[edges[i * 2 + 1]]
+		if minf(a.distance_squared_to(at), b.distance_squared_to(at)) > best + a.distance_squared_to(b):
+			continue
+		var p := Geometry2D.get_closest_point_to_segment(at, a, b)
+		var d := p.distance_squared_to(at)
+		if d < best:
+			best = d
+			found = [p, i]
+	return found
+
+
+## A drive through every stop in order. Returns {"line": positions, "kinds": per step} or {"error": text}.
+## With a trace, streets near that line are strongly preferred.
+func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array()) -> Dictionary:
+	var ids := PackedInt32Array()
+	var next := spots.size()
+	var group := -1
+	for at in stops:
+		var c := closest(at, 400.0, group)
+		if c.is_empty():
+			return {"error": "NO CONNECTED STREET NEAR STOP %d" % (ids.size() + 1)}
+		var e: int = c[1]
+		var a := edges[e * 2]
+		var b := edges[e * 2 + 1]
+		group = _group[a]
+		_star.add_point(next, c[0])
+		_star.connect_points(next, a)
+		_star.connect_points(next, b)
+		for end: int in [a, b]:
+			_kind_of[Vector2i(end, next)] = kinds[e]
+		ids.append(next)
+		next += 1
+	var near := _near(trace)
+	if not trace.is_empty():
+		for i in spots.size():
+			_star.set_point_weight_scale(i, near.get(Vector2i((spots[i] / 12.0).floor()), 14.0))
+	var path := PackedInt32Array()
+	var used := PackedInt32Array()
+	var legs := ids.size() if loop else ids.size() - 1
+	for k in legs:
+		var leg := _star.get_id_path(ids[k], ids[(k + 1) % ids.size()])
+		if leg.is_empty():
+			path.clear()
+			break
+		# Take a different way home where possible.
+		if trace.is_empty():
+			for id in leg.slice(1, -1):
+				_star.set_point_weight_scale(id, 5.0)
+				used.append(id)
+		path.append_array(PackedInt32Array(Array(leg.slice(0, -1))))
+		if k == legs - 1 and not loop:
+			path.append(leg[-1])
+	for id in used:
+		_star.set_point_weight_scale(id, 1.0)
+	if not trace.is_empty():
+		for i in spots.size():
+			_star.set_point_weight_scale(i, 1.0)
+	var result := {"error": "NO WAY THROUGH FROM HERE"}
+	if not path.is_empty():
+		result = _finish(_without_spurs(path, loop), loop)
+	for id in ids:
+		_star.remove_point(id)
+		_kind_of.erase(id)
+	return result
+
+
+## Weights around a drawn line: 1 on it, rising quickly with distance.
+static func _near(trace: PackedVector2Array) -> Dictionary:
+	var out := {}
+	for i in trace.size() - 1:
+		var steps := maxi(int(trace[i].distance_to(trace[i + 1]) / 12.0), 1)
+		for s in steps:
+			var at := trace[i].lerp(trace[i + 1], float(s) / steps)
+			var cell := Vector2i((at / 12.0).floor())
+			for x in range(-4, 5):
+				for y in range(-4, 5):
+					var d := Vector2(x, y).length() / 2.2
+					var key := cell + Vector2i(x, y)
+					out[key] = minf(out.get(key, 14.0), 1.0 + d * d * 2.4)
+	return out
+
+
+## Drops there-and-back detours, which appear when a stop sits just off the way.
+static func _without_spurs(path: PackedInt32Array, loop: bool) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for id in path:
+		if out.size() > 0 and out[-1] == id:
+			continue
+		if out.size() > 1 and out[-2] == id:
+			out.remove_at(out.size() - 1)
+			continue
+		out.append(id)
+	if loop:
+		while out.size() > 3 and out[0] == out[-1]:
+			out.remove_at(out.size() - 1)
+		while out.size() > 4 and out[1] == out[-1]:
+			out.remove_at(0)
+		while out.size() > 4 and out[0] == out[-2]:
+			out.remove_at(out.size() - 1)
+	return out
+
+
+func _finish(path: PackedInt32Array, loop: bool) -> Dictionary:
+	var line := PackedVector2Array()
+	var how := PackedByteArray()
+	var long := 0.0
+	for i in path.size():
+		line.append(_star.get_point_position(path[i]))
+		var n := path[(i + 1) % path.size()]
+		how.append(_kind_of.get(Vector2i(mini(path[i], n), maxi(path[i], n)), GROUND) if loop or i < path.size() - 1 else GROUND)
+		if loop or i < path.size() - 1:
+			long += _star.get_point_position(path[i]).distance_to(_star.get_point_position(n))
+	return {"line": line, "kinds": how, "length": long, "loop": loop}

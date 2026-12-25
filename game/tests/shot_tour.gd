@@ -4,7 +4,11 @@ extends SceneTree
 
 
 func _initialize() -> void:
-	load("res://scripts/main.gd").track_index = int(OS.get_cmdline_user_args()[1])
+	var which := OS.get_cmdline_user_args()[1]
+	if which.begins_with("c"):   # c0 is the newest of the saved custom tracks
+		load("res://scripts/main.gd").custom_id = TrackShelf.all()[int(which.substr(1))]["id"]
+	else:
+		load("res://scripts/main.gd").track_index = int(which)
 	change_scene_to_file("res://main.tscn")
 	_run.call_deferred()
 

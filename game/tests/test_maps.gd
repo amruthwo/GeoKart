@@ -1,0 +1,77 @@
+extends SceneTree
+## Builds tracks from a real map tile of Ankara, without a connection.
+## godot --headless --path game -s res://tests/test_maps.gd
+
+var failures := 0
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS " if ok else "FAIL ") + label)
+	if not ok:
+		failures += 1
+
+
+func _initialize() -> void:
+	var folder := ProjectSettings.globalize_path("res://tests/data/")
+	var tile := GeoTile.decode(FileAccess.get_file_as_bytes(folder + "ankara.pbf"))
+	check(tile.layers["transportation"].size() > 200 and tile.layers["building"].size() > 5, "the map tile decodes")
+	var key := Vector2i(9687, 6206)
+	var net := RoadNet.join({key: RoadNet.prepare(tile)})
+	var biggest: int = net._group_size.values().max()
+	check(biggest > net.spots.size() * 0.85, "nearly every street connects (%d of %d)" % [biggest, net.spots.size()])
+	var image := Image.new()
+	image.load_png_from_buffer(FileAccess.get_file_as_bytes(folder + "ankara_height.png"))
+	image.convert(Image.FORMAT_RGB8)
+
+	var middle := Vector2.ONE * net.tile_size / 2.0
+	var stops := PackedVector2Array([middle + Vector2(-420, -380), middle + Vector2(400, -300), middle + Vector2(350, 420)])
+	var there := net.route(stops, false)
+	var around := net.route(stops, true)
+	check(not there.has("error") and not around.has("error"), "finds a way through every stop")
+	check(around["length"] > there["length"], "a loop comes back to the start")
+	check(net.route(stops, true)["line"] == around["line"], "asking twice gives the same way")
+	check(net.route(PackedVector2Array([middle, Vector2(-9000, -9000)]), false).has("error"), "a stop far from any street is refused")
+
+	# Drawing: trace the found way sloppily and expect mostly the same streets back.
+	var trace := PackedVector2Array()
+	var line: PackedVector2Array = around["line"]
+	for i in line.size():
+		trace.append(line[i] + Vector2(sin(i * 1.7), cos(i * 2.3)) * 9.0)
+	trace.append(trace[0])
+	var marks := PackedVector2Array()
+	for i in range(0, trace.size() - 4, maxi(trace.size() / 10, 1)):
+		marks.append(trace[i])
+	var drawn := net.route(marks, true, trace)
+	check(not drawn.has("error") and absf(drawn["length"] - around["length"]) < around["length"] * 0.2, "a shaky finger drawing follows the streets")
+
+	for route: Dictionary in [there, around]:
+		var maker := TrackMaker.new()
+		var made := maker.make("Test", route, net, {key: tile}, {key: image}, "day")
+		var what := "loop" if route["loop"] else "A to B"
+		check(not made.has("error"), "%s: builds %s" % [what, made.get("error", "")])
+		if made.has("error"):
+			continue
+		var track := Track.from_data(JSON.parse_string(JSON.stringify(made)))
+		var steepest := 0.0
+		for i in track.size() - 1:
+			steepest = maxf(steepest, absf(track.centers[i + 1].y - track.centers[i].y) / track.centers[i].distance_to(track.centers[i + 1]))
+		check(steepest < 0.5, "%s: no cliffs (%d%% at worst)" % [what, int(steepest * 100)])
+		var blocked := 0
+		for b: Dictionary in made["city"]["buildings"]:
+			for i in range(0, b["p"].size(), 2):
+				var hit := track.locate(Vector3(b["p"][i], 0, b["p"][i + 1])) if track.has_method("locate") else null
+				if hit and absf(hit.lateral) < track.half_width + track.verge and hit.dist > 1.0 and hit.dist < track.length - 1.0:
+					blocked += 1
+		check(blocked == 0, "%s: no building stands on the road (%d corners)" % [what, blocked])
+		var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 1, 3)
+		var drivers: Array[CpuDriver] = []
+		for i in 8:
+			drivers.append(CpuDriver.new(race, 1, i))
+		while race.time < 200.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
+			var inputs: Array[KartInput] = []
+			for i in 8:
+				inputs.append(drivers[i].drive(race.karts[i], track))
+			race.step(inputs, 1.0 / 60.0)
+		check(race.karts.all(func(k: KartSim) -> bool: return k.finish_time > 0.0), "%s: all eight karts finish" % what)
+	check(GeoTile.loud("Beşiktaş", 0.58, 0.375) == "BEŞİKTAŞ", "Turkish capitals keep their dots")
+	quit(1 if failures else 0)

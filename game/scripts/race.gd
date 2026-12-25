@@ -26,9 +26,17 @@ const SHUFFLE_TIME := 1.1
 const HONK_REACH := 17.0
 const HOOK_REACH := 110.0
 const HOOK_TIME := 3.6
+const WIND_UP := 0.9       ## how long CPUs show an item before throwing it at the player
 const TRAP_LIFE := 24.0
 const LOB_TIME := 0.85
 const KART_RADIUS := 0.98
+# Slipstream: stay close behind another kart for a moment to earn a boost.
+const DRAFT_NEAR := 2.5
+const DRAFT_FAR := 17.0
+const DRAFT_WIDE := 1.9
+const DRAFT_TIME := 1.7
+const DRAFT_TIME_HELPED := 1.0
+const DRAFT_BOOST := 0.9
 
 
 class Trap:
@@ -53,6 +61,7 @@ var box_waits := PackedFloat32Array()
 var traps: Array[Trap] = []
 var order: Array[int] = []          ## kart ids, first place first
 var events: Array[Array] = []       ## things that just happened, for sounds and effects
+var helped := false   ## a lone player against CPUs gets the benefit of the doubt
 var _rng := RandomNumberGenerator.new()
 var _next_trap := 0
 var _breaks := PackedInt32Array()
@@ -73,7 +82,7 @@ func _init(source: Track, cars: Array[int], lap_count: int, seed: int) -> void:
 		if cars.size() > 1:
 			slot = mini(5, cars.size() - 1) if i == 0 else (i - 1 if i - 1 < 5 else i)
 		var back := 9.0 + slot * 4.4
-		kart.place(track, track.length - back, 2.7 if slot % 2 else -2.7)
+		kart.place(track, track.grid_at(back), 2.7 if slot % 2 else -2.7)
 		kart.progress = -back
 		karts.append(kart)
 		order.append(i)
@@ -85,10 +94,10 @@ func _init(source: Track, cars: Array[int], lap_count: int, seed: int) -> void:
 
 
 func _place_boxes() -> void:
-	var rows := maxi(int(track.length / 380.0), 3)
+	var rows := maxi(int(track.lap_length / 380.0), 2)
 	for r in rows:
 		# Keep rows clear of coins and hazards by sliding forward until there's a gap.
-		var at := (r + 0.45) * track.length / rows
+		var at := track.start + (r + 0.45) * track.lap_length / rows
 		for attempt in 30:
 			if _clear(at):
 				break
@@ -106,9 +115,8 @@ func _clear(at: float) -> bool:
 	return true
 
 
-## Signed distance along the lap from one place to another, taking the short way round.
 func ahead_of(from: float, to: float) -> float:
-	return fposmod(to - from + track.length / 2.0, track.length) - track.length / 2.0
+	return track.ahead(from, to)
 
 
 func step(inputs: Array[KartInput], dt: float) -> void:
@@ -128,6 +136,7 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 			kart.finish_time = time
 			events.append(["finish", i])
 	_bump_karts()
+	_update_drafts(dt)
 	_update_traps(dt)
 	for kart in karts:
 		if kart.hits > _hits[kart.id]:
@@ -183,7 +192,8 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 	if kart.item_wait > 0.0:
 		kart.item_wait -= dt
 		if kart.item_wait <= 0.0:
-			give(kart, roll_item(kart.rank))
+			# A little luck for the player: items as if one or two places further back.
+			give(kart, roll_item(mini(kart.rank + 2, karts.size()) if helped and kart.id == 0 else kart.rank))
 	if input.raise and kart.guard == Item.NONE and kart.item != Item.NONE:
 		kart.guard = kart.item
 		kart.guard_count = kart.item_count
@@ -211,7 +221,7 @@ func _fire(kart: KartSim, backward: bool) -> void:
 		Item.CONE, Item.OIL:
 			var trap := _drop(kart, item, -3.4)
 			if not backward:
-				trap.dist = fposmod(kart.hit.dist + 2.0, track.length)
+				trap.dist = track.on_road(kart.hit.dist + 2.0)
 				trap.speed = maxf(kart.speed, 12.0) + 24.0
 		Item.BUBBLE:
 			kart.boost_time = maxf(kart.boost_time, 0.8)
@@ -237,7 +247,7 @@ func _drop(kart: KartSim, kind: Item, offset: float) -> Trap:
 	_next_trap += 1
 	trap.kind = kind
 	trap.owner = kart.id
-	trap.dist = fposmod(kart.hit.dist + offset, track.length)
+	trap.dist = track.on_road(kart.hit.dist + offset)
 	trap.lateral = clampf(kart.hit.lateral, -track.half_width, track.half_width)
 	traps.append(trap)
 	return trap
@@ -315,7 +325,7 @@ func _update_traps(dt: float) -> void:
 		var trap := traps[i]
 		trap.age += dt
 		if trap.speed > 0.0:
-			trap.dist = fposmod(trap.dist + trap.speed * dt, track.length)
+			trap.dist = track.on_road(trap.dist + trap.speed * dt)
 			var t := trap.age / LOB_TIME
 			trap.height = maxf(1.0 + 7.0 * t * (1.0 - t) - t, 0.0)
 			if t >= 1.0:
@@ -335,6 +345,53 @@ func _update_traps(dt: float) -> void:
 					kart.take_hit(trap.speed > 0.0)
 					traps.remove_at(i)
 					break
+
+
+## Turns on the single-player kindnesses: better items, faster slipstreams and longer safety after a hit.
+func help_player() -> void:
+	helped = true
+	karts[0].grace = 1.6
+
+
+func _update_drafts(dt: float) -> void:
+	for kart in karts:
+		kart.drafting = false
+		if kart.speed > 16.0 and kart.boost_time <= 0.0 and kart.hit_time <= 0.0 and kart.finish_time == 0.0:
+			for other in karts:
+				var gap := track.ahead(kart.hit.dist, other.hit.dist)
+				if other != kart and gap > DRAFT_NEAR and gap < DRAFT_FAR and other.speed > 14.0 and absf(other.hit.lateral - kart.hit.lateral) < DRAFT_WIDE:
+					kart.drafting = true
+					break
+		kart.draft_time = maxf(kart.draft_time + (dt if kart.drafting else -2.5 * dt), 0.0)
+		if kart.draft_time >= (DRAFT_TIME_HELPED if helped and kart.id == 0 else DRAFT_TIME):
+			kart.draft_time = 0.0
+			kart.boost_time = maxf(kart.boost_time, DRAFT_BOOST)
+			events.append(["draft", kart.id])
+
+
+## What's coming from behind that a raised item could stop: [item or 0 for a plain kart, meters back,
+## sideways offset, urgent]. Urgent means it's already on its way.
+func threats(kart: KartSim) -> Array[Array]:
+	var found: Array[Array] = []
+	for trap in traps:
+		var back := -track.ahead(kart.hit.dist, trap.dist)
+		if trap.speed > kart.speed and trap.owner != kart.id and back > 0.0 and back < 60.0 and absf(trap.lateral - kart.hit.lateral) < 2.6:
+			found.append([trap.kind, back, trap.lateral - kart.hit.lateral, true])
+	for other in karts:
+		if other == kart or other.finish_time > 0.0:
+			continue
+		var back := -track.ahead(kart.hit.dist, other.hit.dist)
+		var aside := other.hit.lateral - kart.hit.lateral
+		if other.hook_target == kart.id:
+			found.append([Item.HOOK, back, aside, true])
+		elif back > 1.0 and back < 38.0 and (other.guard == Item.CONE or other.guard == Item.OIL):
+			found.append([other.guard, back, aside, false])
+		elif back > -3.0 and back < HONK_REACH + 4.0 and other.guard == Item.HONK:
+			found.append([Item.HONK, maxf(back, 0.0), aside, false])
+		elif back > 1.0 and back < 22.0 and other.speed > kart.speed + 2.5:
+			found.append([Item.NONE, back, aside, false])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1] if a[3] == b[3] else a[3])
+	return found
 
 
 # --- Contact
