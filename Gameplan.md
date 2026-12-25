@@ -116,7 +116,7 @@ Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, ac
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.
 - **Sound:** each vehicle type has its own engine character. Heavy trucks get a V8, smaller cars a four-cylinder, and electric cars a motor whine.
 
-- **Heat:** the game draws 60 frames a second at about 1080p by default, with an option for 120.
+- **Heat:** the game draws 60 frames a second at about 1220 lines by default, with an option for 120.
 
 ## Racing help
 

@@ -298,7 +298,10 @@ func _set_phase(value: Phase) -> void:
 ## necessary only makes heat. Menus and buttons stay at full sharpness.
 func _set_quality() -> void:
 	var tall := float(get_window().size.y)
-	get_viewport().scaling_3d_scale = clampf(1080.0 / maxf(tall, 1.0), 0.5, 1.0)
+	var sharpness := clampf(1220.0 / maxf(tall, 1.0), 0.5, 1.0)
+	get_viewport().scaling_3d_scale = sharpness
+	# Smoothing edges as well as scaling loses about 6 MB of memory a second on Adreno graphics chips.
+	get_viewport().msaa_3d = Viewport.MSAA_2X if sharpness == 1.0 else Viewport.MSAA_DISABLED
 	Music.muffle(phase == Phase.PAUSED)
 	Engine.max_fps = 30 if phase == Phase.PAUSED and not _online else (120 if _smooth else 60)
 
