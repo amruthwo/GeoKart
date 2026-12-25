@@ -116,7 +116,7 @@ Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, ac
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.
 - **Sound:** each vehicle type has its own engine character. Heavy trucks get a V8, smaller cars a four-cylinder, and electric cars a motor whine.
 
-- **Heat:** the game draws 60 frames a second at about 1220 lines by default, with an option for 120.
+- **Heat:** the game draws 60 frames a second at about 1220 lines by default, with an option for 120. Devices that can't keep up switch themselves to Light detail: three-quarter sharpness, a shorter view and shadows, and a steady 30. On a Mali-G52 handheld this takes the busiest track from 20 to 34 frames a second.
 
 ## Racing help
 

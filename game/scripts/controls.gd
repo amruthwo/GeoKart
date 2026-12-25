@@ -59,13 +59,17 @@ static func curve(x: float) -> float:
 	return signf(x) * (0.45 * a + 0.55 * pow(a, 2.2))
 
 
+var _pad := 0   ## the controller used last, for handhelds with another one connected
+
+
 func read() -> KartInput:
 	var input := KartInput.new()
-	var keys := Input.get_axis("ui_left", "ui_right")
+	# Not the ui_left and ui_right actions: those include the stick, without its curve.
+	var keys := float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
 	if mode == Mode.PAD:
-		var pad := 0
+		var pad := _pad
 		var pads := Input.get_connected_joypads()
-		if not pads.is_empty():
+		if not pads.is_empty() and not pads.has(pad):
 			pad = pads[0]
 		var x := Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
 		input.steer = curve(signf(x) * clampf((absf(x) - 0.12) / 0.83, 0, 1))
@@ -179,6 +183,7 @@ func _input(event: InputEvent) -> void:
 	if not active:
 		return
 	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.4):
+		_pad = event.device
 		_set_mode(Mode.PAD)
 		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK:
 			reset_pressed.emit()

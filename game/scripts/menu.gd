@@ -20,7 +20,7 @@ const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
 const ORANGE := Color(0.96, 0.52, 0.1)
 const PURPLE := Color(0.27, 0.18, 0.52)
-const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
+const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
 const PER_PAGE := 5
 
 static var cup := 0                ## the cup being looked at; survives loading a track
@@ -64,11 +64,14 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventMouseButton:
 		InkButton.show_focus = false
 	elif (event is InputEventKey or event is InputEventJoypadButton) and event.is_pressed():
-		if not InkButton.show_focus:
-			InkButton.show_focus = true
-			var first := get_viewport().gui_get_focus_owner()
-			if first == null and _go:
-				_go.grab_focus()
+		var lost := get_viewport().gui_get_focus_owner() == null
+		InkButton.show_focus = true
+		if lost:
+			# The first press only shows where you are. Start and back go straight through.
+			_focus_first()
+			if not (event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START) and not event.is_action_pressed("ui_cancel"):
+				accept_event()
+				return
 		if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_START and _go:
 			_go.pressed.emit()
 			accept_event()
@@ -108,7 +111,7 @@ func open(value: Page) -> void:
 		Page.GARAGE: _garage()
 		Page.SETTINGS:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth", "units"], 176)
+			_add_rows(["station", "music", "sound", "camera", "style", "detail", "smooth", "tilt", "units"], 174, 60)
 		Page.PAUSE:
 			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth"], 146, 62)
 			if not online:
@@ -123,11 +126,20 @@ func open(value: Page) -> void:
 				_add_go("LOBBY", 60)
 	opened.emit(page)
 	refresh()
-	if InkButton.show_focus and get_child_count() > 0:
-		for child in get_children():
-			if child is InkButton and not child.is_queued_for_deletion():
-				(_go if _go else child as InkButton).grab_focus()
-				break
+	if InkButton.show_focus:
+		_focus_first()
+
+
+func _focus_first() -> void:
+	var first: InkButton = _go
+	for child in get_children():
+		if first == null and child is InkButton and not child.is_queued_for_deletion() and child.words != "BACK":
+			first = child
+	for child in get_children():
+		if first == null and child is InkButton and not child.is_queued_for_deletion():
+			first = child
+	if first:
+		first.grab_focus()
 
 
 func refresh() -> void:
@@ -287,7 +299,7 @@ func _draw() -> void:
 	elif page == Page.HOME:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.5))
 		var beat := 1.0 + 0.012 * sin(Time.get_ticks_msec() * 0.004)
-		var tall := (size.y - 412.0 - 24.0) * beat
+		var tall := minf(size.y - 412.0 - 24.0, (size.x - 90.0) * logo.get_height() / logo.get_width()) * beat
 		var wide := tall * logo.get_width() / logo.get_height()
 		draw_texture_rect(logo, Rect2(Vector2(size.x / 2, 12 + (size.y - 436.0) / 2.0) - Vector2(wide, tall) / 2.0, Vector2(wide, tall)), false)
 	else:

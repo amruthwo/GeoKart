@@ -68,6 +68,11 @@ var _host: HostSync
 var _guest: GuestSync
 var _heard: Array[Array] = []   ## events for guests, or from the host
 var _finish_wait := 0.0
+var light_detail := false   ## for slow graphics chips: softer, a shorter view, and a steady 30 frames a second
+var _detail_chosen := false
+var _watched := 0.0
+var _watched_frames := 0
+var _sun: DirectionalLight3D
 var _leaving := false    ## another track is about to load
 var _name := ""
 var _map := MiniMap.new()
@@ -96,7 +101,18 @@ static func _static_init() -> void:
 				LAPS.append(t[2])
 
 
+## Godot leaves A and B out of its menu actions.
+static func _add_pad_buttons() -> void:
+	for pair in [["ui_accept", JOY_BUTTON_A], ["ui_cancel", JOY_BUTTON_B]]:
+		var press := InputEventJoypadButton.new()
+		press.device = -1
+		press.button_index = pair[1]
+		if not InputMap.action_has_event(pair[0], press):
+			InputMap.action_add_event(pair[0], press)
+
+
 func _ready() -> void:
+	_add_pad_buttons()
 	if not Curtain.up:
 		Curtain.raise(get_tree())
 	var saved := ConfigFile.new()
@@ -127,6 +143,8 @@ func _ready() -> void:
 		solo = false
 		level = Cups.run["level"]
 	_smooth = bool(saved.get_value("video", "smooth", false))
+	light_detail = bool(saved.get_value("video", "light", false))
+	_detail_chosen = saved.has_section_key("video", "light")
 	Units.imperial = bool(saved.get_value("video", "imperial", Units.usual()))
 	_station = clampi(saved.get_value("video", "station", 0), 0, Music.STATIONS.size() - 1)
 	_music_level = clampi(saved.get_value("video", "music", 2), 0, 3)
@@ -297,13 +315,38 @@ func _set_phase(value: Phase) -> void:
 ## Phones have far sharper screens than this art needs, and drawing every pixel twice as often as
 ## necessary only makes heat. Menus and buttons stay at full sharpness.
 func _set_quality() -> void:
-	var tall := float(get_window().size.y)
-	var sharpness := clampf(1220.0 / maxf(tall, 1.0), 0.5, 1.0)
+	var tall := maxf(get_window().size.y, 1.0)
+	var sharpness := clampf(640.0 / tall, 0.4, 0.75) if light_detail else clampf(1220.0 / tall, 0.5, 1.0)
 	get_viewport().scaling_3d_scale = sharpness
 	# Smoothing edges as well as scaling loses about 6 MB of memory a second on Adreno graphics chips.
 	get_viewport().msaa_3d = Viewport.MSAA_2X if sharpness == 1.0 else Viewport.MSAA_DISABLED
+	_camera.far = 350.0 if light_detail else 900.0
+	if _sun:
+		_sun.directional_shadow_max_distance = 25.0 if light_detail else (50.0 if _night else 70.0)
 	Music.muffle(phase == Phase.PAUSED)
-	Engine.max_fps = 30 if phase == Phase.PAUSED and not _online else (120 if _smooth else 60)
+	Engine.max_fps = 30 if light_detail or (phase == Phase.PAUSED and not _online) else (120 if _smooth else 60)
+
+
+## Slow devices switch to light detail by themselves, once. After that it's up to the player.
+func _watch_speed(dt: float) -> void:
+	if light_detail or _detail_chosen or Curtain.up or _showroom.visible or _maker_screen or phase == Phase.PAUSED or DisplayServer.get_name() == "headless":
+		return
+	_watched += dt
+	_watched_frames += 1
+	if _watched < 4.0:
+		return
+	if _watched_frames / _watched < 42.0:
+		_set_detail(true)
+	_watched = 0.0
+	_watched_frames = 0
+
+
+func _set_detail(light: bool) -> void:
+	light_detail = light
+	_detail_chosen = true
+	_save_setting("light", light)
+	_set_quality()
+	_fill_menu()
 
 
 func _fill_menu() -> void:
@@ -326,7 +369,8 @@ func _fill_menu() -> void:
 		"station": Music.STATIONS[_station]["name"],
 		"sound": Music.LEVELS[_sound_level],
 		"units": Units.NAMES[int(Units.imperial)],
-		"smooth": "120 (WARMER)" if _smooth else "60 (COOLER)",
+		"smooth": "30 (LIGHT)" if light_detail else "120 (WARMER)" if _smooth else "60 (COOLER)",
+		"detail": "LIGHT (FASTER)" if light_detail else "FULL",
 	}
 	_menu.refresh()
 
@@ -358,7 +402,10 @@ func _change(key: String, by: int) -> void:
 			_sound_level = posmod(_sound_level + by, Music.LEVELS.size())
 			_save_setting("sound", _sound_level)
 			Music.set_volume("Effects", _sound_level)
+		"detail": _set_detail(not light_detail)
 		"smooth":
+			if light_detail:
+				return
 			_smooth = not _smooth
 			_save_setting("smooth", _smooth)
 			_set_quality()
@@ -559,6 +606,7 @@ func _announce() -> void:
 
 
 func _process(dt: float) -> void:
+	_watch_speed(dt)
 	if phase == Phase.RACING and not _waiting and not Curtain.up:
 		_card.pass_time(dt)
 	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
@@ -732,6 +780,7 @@ func _build_light(bay := false) -> void:
 	sun.light_color = Color(1.0, 0.86, 0.68)
 	sun.light_energy = 1.5
 	sun.shadow_enabled = true
+	_sun = sun
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 70
 	add_child(sun)
@@ -778,6 +827,7 @@ func _build_night() -> void:
 	moon.light_color = Color(0.62, 0.68, 1.0)
 	moon.light_energy = 0.75
 	moon.shadow_enabled = true
+	_sun = moon
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	moon.directional_shadow_max_distance = 50
 	add_child(moon)

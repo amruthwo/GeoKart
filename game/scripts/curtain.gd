@@ -18,6 +18,7 @@ var _photo: Texture2D
 var _logo: Texture2D = preload("res://logo.png")
 var _age := 0.0
 var _good := 0
+var _usual := 0.1        ## how long frames have been taking
 var _fade := 0.0
 var _ready_to_look := false
 
@@ -69,7 +70,9 @@ func _process(dt: float) -> void:
 	if not _ready_to_look:
 		return
 	_age += dt
-	_good = _good + 1 if dt < SMOOTH else 0
+	# Slow devices never get as quick as that, so steady counts too.
+	_good = _good + 1 if dt < maxf(SMOOTH, _usual * 1.4) else 0
+	_usual = lerpf(_usual, minf(dt, 0.15), 0.15)
 	var quick := DisplayServer.get_name() == "headless"
 	if (_good >= 12 and (_age > LEAST or quick)) or _age > MOST:
 		up = false

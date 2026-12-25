@@ -103,12 +103,15 @@ func _process(dt: float) -> void:
 	if absf(zoom) > 0.1:
 		_zoom(1.0 - zoom * dt)
 	_yaw += _spin * dt
-	var from := Vector3(sin(_yaw) * cos(_tilt), sin(_tilt), cos(_yaw) * cos(_tilt)) * _reach
+	# Center the car in the space right of the menu, and step back on squarer screens so it fits.
+	var menu := 740.0 / maxf(size.x, 741.0)
+	var wide := tan(deg_to_rad(_eye.fov / 2.0)) * size.x / maxf(size.y, 1.0)
+	var away := _reach * maxf(0.29 / ((1.0 - menu) * wide), 1.0)
+	var from := Vector3(sin(_yaw) * cos(_tilt), sin(_tilt), cos(_yaw) * cos(_tilt)) * away
 	var center := Vector3(0, 0.8, 0)
 	_eye.position = center + from
 	_eye.look_at(center)
-	# Leave the left of the screen to the menu.
-	_eye.h_offset = -_reach * 0.36
+	_eye.h_offset = -away * menu * wide
 	_eye.position.y = maxf(_eye.position.y, 0.15)
 
 
