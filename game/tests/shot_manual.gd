@@ -36,8 +36,9 @@ func _race() -> void:
 	m.car = absi(_args[2].hash()) % Garage.CARS.size()
 	m.bot = AutoDriver.new()
 	m.restart()
-	m.controls.hide()
-	m.controls.process_mode = Node.PROCESS_MODE_DISABLED
+	m.controls.visible = _args.size() > 7 and _args[7] == "touch"
+	if not m.controls.visible:
+		m.controls.process_mode = Node.PROCESS_MODE_DISABLED
 	# Hurry to the right place.
 	Engine.max_physics_steps_per_frame = 40
 	Engine.time_scale = 20.0

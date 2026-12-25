@@ -247,6 +247,8 @@ Multiplayer and web support shape the code from phase 1: driving runs on a fixed
 - **Any device:** scan a QR code, open an invite link, or type a six-character code.
 - **The code** packs the host's local address into six letters and digits. Six digits alone allow only a million combinations, and private networks have about 18 million addresses. Look-alike characters such as O/0 and I/1 are left out.
 - **Recent games:** the web app remembers the last five hosts. Addresses can change, so each entry also stores a host ID, and a host that moved needs a new code.
+- **Done:** the game runs in browsers at https://amruthwo.github.io/GeoKart/ with touch, keyboard and gamepad (Chrome, Edge, Firefox and Safari all support those). It installs to a home screen and works offline. `.github/workflows/web.yml` deploys it with each release. `tests/shot_manual.gd` makes the README's pictures.
+- **Multiplayer idea:** a secure website can't connect to a phone on the same network, but a phone can serve the game itself. The Android host would hand out the browser version at a plain local address, shown as a QR code, and guests would connect back to it. That works on a hotspot with no internet. The catch is that browsers switch some features off on plain addresses, so sound and gamepads need testing on an iPhone first.
 - **Needs an early prototype:** browsers restrict secure web pages from connecting to devices on a local network. We need to prove which connection method works on iPhone before building on it. Joining a hotspot also means joining its Wi-Fi first.
 
 ## Vehicle classes (draft inspirations)

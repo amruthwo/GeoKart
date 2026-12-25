@@ -1,0 +1,69 @@
+# Builds the browser version and puts it on GitHub Pages, for each release or by hand.
+name: Website
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  GODOT: 4.7.1
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remember Godot
+        id: godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT }}-web-1
+
+      - name: Get Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          from=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          to=~/.local/share/godot/export_templates/$GODOT.stable
+          mkdir -p ~/godot "$to"
+          curl -fsSL -o /tmp/godot.zip "$from/Godot_v$GODOT-stable_linux.x86_64.zip"
+          curl -fsSL -o /tmp/templates.tpz "$from/Godot_v$GODOT-stable_export_templates.tpz"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv ~/godot/Godot_v*_linux.x86_64 ~/godot/godot
+          unzip -q -j /tmp/templates.tpz templates/version.txt templates/web_nothreads_release.zip templates/web_nothreads_debug.zip -d "$to"
+          rm /tmp/godot.zip /tmp/templates.tpz
+
+      - name: Build
+        run: |
+          export PATH="$HOME/godot:$PATH"
+          chmod +x ~/godot/godot
+          mkdir -p build/web
+          timeout 600 godot --headless --path game --import
+          timeout 120 godot --headless --path game -s ../tools/pack_tracks.gd
+          timeout 600 godot --headless --path game --export-release "Web" "$PWD/build/web/index.html"
+          test -s build/web/index.pck && test -s build/web/index.wasm
+          ls -la build/web
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
