@@ -3,11 +3,12 @@ extends AutoDriver
 ## A computer racer: picks a lane, avoids trouble, grabs items and uses them sensibly.
 
 ## Speed, how often it rethinks its lane, seconds before using an item, and how often it guards.
-## "wait_up" is how much racers ahead of the player ease off, and "chase" how much those behind push.
+## "wait_up" is how much racers ahead of the player ease off, "mercy" how much more just after the player
+## is hit, and "chase" how much those behind push.
 const LEVELS: Array[Dictionary] = [
-	{"name": "EASY", "pace": 0.94, "think": 0.3, "wait": 2.4, "guards": 0.5, "wait_up": 0.2, "chase": 0.03, "drifts": true},
-	{"name": "NORMAL", "pace": 1.0, "think": 0.2, "wait": 1.2, "guards": 0.8, "wait_up": 0.2, "chase": 0.05, "drifts": true},
-	{"name": "HARD", "pace": 1.08, "think": 0.12, "wait": 0.5, "guards": 1.0, "wait_up": 0.17, "chase": 0.05, "drifts": true},
+	{"name": "EASY", "pace": 0.94, "think": 0.3, "wait": 2.4, "guards": 0.5, "wait_up": 0.24, "mercy": 0.16, "chase": 0.03, "drifts": true},
+	{"name": "NORMAL", "pace": 1.0, "think": 0.2, "wait": 1.2, "guards": 0.8, "wait_up": 0.22, "mercy": 0.14, "chase": 0.05, "drifts": true},
+	{"name": "HARD", "pace": 1.08, "think": 0.12, "wait": 0.5, "guards": 1.0, "wait_up": 0.17, "mercy": 0.09, "chase": 0.05, "drifts": true},
 ]
 static var banding := true   ## tests turn this off to compare raw speed
 const LANES: Array[float] = [-4.8, -3.2, -1.6, 0.0, 1.6, 3.2, 4.8]
@@ -42,6 +43,8 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 		_lane = _best_lane(kart, track)
 	_aim = move_toward(_aim, _lane, 5.0 * dt)
 	kart.pace = float(level["pace"]) + _talent + rubber_band(race.karts[0].progress - kart.progress)
+	if banding and race.mercy > 0.0 and kart.progress > race.karts[0].progress:
+		kart.pace -= float(level["mercy"])
 
 	var ahead := kart.hit.dist + 8.0 + kart.speed * 0.32
 	var to := track.point_at(ahead) + track.right_at(ahead) * _aim - kart.pos
@@ -87,7 +90,8 @@ func _best_lane(kart: KartSim, track: Track) -> float:
 		for other in race.karts:
 			var gap := other.progress - kart.progress
 			if other != kart and gap > 0.0 and gap < 14.0 and other.speed < kart.speed + 1.0 and absf(other.hit.lateral - lane) < 1.9:
-				cost += 2.5 * (1.0 - gap / 14.0)
+				# Nobody wants a cone in the face.
+				cost += (5.0 if other.guard == Race.Item.CONE or other.guard == Race.Item.OIL else 2.5) * (1.0 - gap / 14.0)
 		if kart.item == Race.Item.NONE and kart.item_wait <= 0.0:
 			for i in race.boxes.size():
 				if race.box_waits[i] <= 0.0:
@@ -115,7 +119,8 @@ func _lure(kart: KartSim, dist: float, lateral: float, lane: float, worth: float
 
 
 func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void:
-	var kind := kart.guard if kart.guard != 0 else kart.item
+	# Boosts, honks and hooks can be used while something else is raised.
+	var kind := kart.guard if kart.guard != 0 and (kart.item == 0 or Race.GUARDS.has(kart.item)) else kart.item
 	if kind == Race.Item.NONE:
 		_hold = float(level["wait"]) * _rng.randf_range(0.6, 1.6)
 		_guards = _rng.randf() < float(level["guards"])
@@ -130,6 +135,7 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 		elif other != kart:
 			rear = minf(rear, -gap)
 	var close := minf(front, rear)
+	var player := race.karts[0]
 	# After holding something for a while, use it anyway.
 	var fire := _hold < -9.0
 	match kind:
@@ -148,20 +154,25 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 		Race.Item.HONK:
 			fire = fire or close < Race.HONK_REACH * 0.75
 		Race.Item.HOOK:
-			fire = race.hook_candidate(kart) >= 0
+			# Rarely worth it on someone right in front, and not on a player who was just hit.
+			var target := race.hook_candidate(kart)
+			fire = target >= 0 and not (race.helped and target == 0 and player.shield_time > 0.0)
 	# Show an item for a moment before using it on the player, so there's time to block.
-	var player := race.karts[0]
 	var gap_to_player := player.progress - kart.progress
-	if race.helped and fire and gap_to_player > 0.0 and gap_to_player < Race.HOOK_REACH and kind in [Race.Item.CONE, Race.Item.OIL, Race.Item.HOOK] and input.aim >= 0:
+	if race.helped and fire and gap_to_player > 0.0 and gap_to_player < Race.HOOK_REACH and kind in [Race.Item.CONE, Race.Item.OIL] and input.aim >= 0:
 		if kart.guard == 0:
 			input.raise = _hold <= 0.0
 			return
 		if kart.guard_time < Race.WIND_UP or player.shield_time > 0.0:
 			return
+	if not Race.GUARDS.has(kind):
+		if _hold <= 0.0 and fire:
+			input.raise = true
+			_hold = 0.8 if kart.item_count > 1 else float(level["wait"]) * _rng.randf_range(0.6, 1.6)
+		return
 	if _hold <= 0.0 and fire:
 		input.raise = kart.guard == 0
 		input.fire = true
 		_hold = 0.6 if kart.item_count + kart.guard_count > 1 else float(level["wait"]) * _rng.randf_range(0.6, 1.6)
 	elif _guards and kart.guard == 0:
-		var all_round: bool = kind == Race.Item.BUBBLE or kind == Race.Item.HONK
-		input.raise = close < 14.0 if all_round else rear < 45.0
+		input.raise = close < 14.0 if kind == Race.Item.BUBBLE else rear < 45.0

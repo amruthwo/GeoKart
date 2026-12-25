@@ -95,6 +95,18 @@ func _initialize() -> void:
 	GeoStore.mend(holed, flat, key, 4)
 	var fixed := holed.get_pixel(40, 40)
 	check(not GeoStore.has_holes(holed) and absf(fixed.r8 * 256.0 + fixed.g8 - 32768.0 - 900.0) < 2.0, "holes are filled from the coarser map")
-	check(Region.at(39.93, 32.85) == "anatolia" and Region.at(41.02, 28.97) == "anatolia" and Region.at(35.68, 139.7) == "eastasia" and Region.at(41.22, -111.97) == "mountainwest" and Region.at(51.5, -0.12) == "britain", "places get the right regional look")
+	check(Region.at(39.93, 32.85) == "ankara" and Region.at(41.02, 28.97) == "istanbul" and Region.at(35.68, 139.7) == "japan" and Region.at(41.22, -111.97) == "utah" and Region.at(51.5, -0.12) == "london", "places get the right regional look")
+	check(Region.at(36.06, -112.12) == "grandcanyon" and Region.at(35.2, -111.65) != "grandcanyon", "parks keep to their borders")
+	var broken := []
+	for name: String in Region.KITS.keys() + Region.PLACES.keys():
+		var kit := Region.kit(name)
+		for thing: String in kit["things"] + kit.get("fields", Region.FIELDS) + kit.get("roofs", []) + [kit["faith"]]:
+			var model := Roadside.make(thing, false)
+			if model.get_child_count() == 0 and not thing in broken:
+				broken.append(thing)
+			model.free()
+		for kind: int in kit["trees"]:
+			Roadside.tree(kind).free()
+	check(broken.is_empty(), "every style has all its models %s" % [broken])
 	check(GeoTile.loud("Beşiktaş", 0.58, 0.375) == "BEŞİKTAŞ", "Turkish capitals keep their dots")
 	quit(1 if failures else 0)

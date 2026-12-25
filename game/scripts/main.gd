@@ -9,9 +9,9 @@ enum View { STANDARD, FAR, COCKPIT, BUMPER }
 const VIEW_NAMES: Array[String] = ["STANDARD", "FAR", "COCKPIT", "BUMPER"]
 const STYLE_NAMES: Array[String] = ["POLISHED", "INK", "POP"]
 const BASE_FOV := 62.0
-const TRACKS: Array[String] = ["las_vegas", "test_loop", "san_francisco"]
-const TRACK_NAMES: Array[String] = ["LAS VEGAS", "TEST LOOP", "SAN FRANCISCO"]
-const LAPS: Array[int] = [2, 3, 3]
+const TRACKS: Array[String] = ["las_vegas", "test_loop", "san_francisco", "istanbul", "ankara"]
+const TRACK_NAMES: Array[String] = ["LAS VEGAS", "TEST LOOP", "SAN FRANCISCO", "ISTANBUL", "ANKARA"]
+const LAPS: Array[int] = [2, 3, 3, 2, 1]
 const MODE_NAMES: Array[String] = ["RACE", "TIME TRIAL"]
 const RIVALS := 7
 const RESULTS_WAIT := 2.2   ## seconds to enjoy the finish before the results appear
@@ -48,6 +48,7 @@ var _night := false
 var _smooth := false   ## up to 120 frames a second instead of 60
 var _music: Music
 var _music_level := 2
+var _station := 0
 var _sound_level := 2
 var _tips_left := 0    ## how many more times to explain items
 var _tip_time := 0.0
@@ -55,12 +56,14 @@ var _done_time := 0.0
 var _note_time := 0.0
 var _pickup_view: PickupView
 var _map := MiniMap.new()
-var _bank := 0      ## coins saved for upgrades, from every run
+var _showroom := Showroom.new()
+var _paid := false  ## this race's prize has been handed out
 var _banked := 0    ## how many of this run's coins are already in the bank
 var _camera := Camera3D.new()
 var _camera_yaw := 0.0
 var _camera_up := Vector3.UP
 var _camera_grade := 0.0
+var _jolt := 0.0
 var _coin_icon := CoinIcon.new()
 var _hud: Dictionary[String, Label] = {}
 var _seen_lap := 0
@@ -80,6 +83,7 @@ func _ready() -> void:
 	solo = bool(saved.get_value("race", "solo", false))
 	level = clampi(saved.get_value("race", "difficulty", 0), 0, CpuDriver.LEVELS.size() - 1)
 	_smooth = bool(saved.get_value("video", "smooth", false))
+	_station = clampi(saved.get_value("video", "station", 0), 0, Music.STATIONS.size() - 1)
 	_music_level = clampi(saved.get_value("video", "music", 2), 0, 3)
 	_sound_level = clampi(saved.get_value("video", "sound", 2), 0, 3)
 	Music.set_volume("Music", _music_level)
@@ -95,7 +99,7 @@ func _ready() -> void:
 	else:
 		_build_light(theme == "san_francisco" or look == "day")
 	_music = Music.shared(get_tree())
-	_music.play("night" if _night else "day")
+	_music.play("night" if _night else "day", _station)
 	var world: TrackView
 	match theme:
 		"las_vegas": world = CityView.new()
@@ -145,7 +149,7 @@ func _ready() -> void:
 	var config := ConfigFile.new()
 	if config.load(SAVE) == OK:
 		best = config.get_value("best_lap", _record_key(), 0.0)
-		_bank = config.get_value("coins", "bank", 0)
+	Shop.restore()
 	restart()
 	_set_phase(Phase.TITLE)
 	_menu.open(open_page)
@@ -172,11 +176,8 @@ func _save_coins() -> void:
 	if bot or phase == Phase.TITLE or fresh <= 0:
 		return
 	_banked = kart.collected
-	_bank += fresh
-	var config := ConfigFile.new()
-	config.load(SAVE)
-	config.set_value("coins", "bank", _bank)
-	config.save(SAVE)
+	Shop.bank += fresh
+	Shop.keep()
 
 
 func _notification(what: int) -> void:
@@ -227,7 +228,8 @@ func _set_quality() -> void:
 
 
 func _fill_menu() -> void:
-	_menu.bank = _bank
+	_menu.car = car
+	_menu.bank = Shop.bank
 	_menu.track_name = track.name.to_upper() if custom_id != "" else TRACK_NAMES[track_index]
 	_menu.custom = custom_id != ""
 	_menu.values = {
@@ -239,6 +241,7 @@ func _fill_menu() -> void:
 		"style": STYLE_NAMES[style],
 		"tilt": "TILT" if controls._touch_mode == Controls.Mode.TILT else "TOUCH",
 		"music": Music.LEVELS[_music_level],
+		"station": Music.STATIONS[_station]["name"],
 		"sound": Music.LEVELS[_sound_level],
 		"smooth": "120 (WARMER)" if _smooth else "60 (COOLER)",
 	}
@@ -267,6 +270,10 @@ func _change(key: String, by: int) -> void:
 			_music_level = posmod(_music_level + by, Music.LEVELS.size())
 			_save_setting("music", _music_level)
 			Music.set_volume("Music", _music_level)
+		"station":
+			_station = posmod(_station + by, Music.STATIONS.size())
+			_save_setting("station", _station)
+			_music.play("night" if _night else "day", _station)
 		"sound":
 			_sound_level = posmod(_sound_level + by, Music.LEVELS.size())
 			_save_setting("sound", _sound_level)
@@ -297,7 +304,7 @@ func restart() -> void:
 		var others: Array = range(Garage.CARS.size()).filter(func(i: int) -> bool: return i != car)
 		others.shuffle()
 		cars.append_array(others.slice(0, RIVALS))
-	race = Race.new(track, cars, 9999 if solo else laps(), randi())
+	race = Race.new(track, cars, 9999 if solo else laps(), randi(), Shop.outfit(car)["ups"])
 	if not solo:
 		race.help_player()
 	kart = race.karts[0]
@@ -318,9 +325,11 @@ func restart() -> void:
 	_alerts.race = race
 	_map.rival_colors.clear()
 	for i in cars:
-		_map.rival_colors.append(Garage.CARS[i]["color"])
+		_map.rival_colors.append(Shop.PAINTS[Shop.outfit(i)["paint"]].get("color", Garage.CARS[i]["color"]) if i == car else Garage.CARS[i]["color"])
 	countdown = 0.0 if phase == Phase.TITLE else 3.0
 	_done_time = 0.0
+	_paid = false
+	_menu.prize = 0
 	_note_time = 0.0
 	_tip_time = 0.0
 	_seen_lap = 0
@@ -329,12 +338,14 @@ func restart() -> void:
 
 ## Reuses the models unless the lineup changed.
 func _build_karts(cars: Array[int]) -> void:
-	if _views.map(func(v: KartView) -> int: return v.car) != Array(cars):
+	var look := Shop.outfit(car)
+	look.erase("ups")
+	if _views.map(func(v: KartView) -> int: return v.car) != Array(cars) or _views[0].look != look:
 		for old in _views:
 			old.queue_free()
 		_views.clear()
 		for i in cars.size():
-			var node := KartView.new(cars[i], i == 0)
+			var node := KartView.new(cars[i], i == 0, look if i == 0 else {})
 			add_child(node)
 			node.set_night(_night)
 			_views.append(node)
@@ -363,6 +374,13 @@ func _physics_process(dt: float) -> void:
 	for i in _views.size():
 		_views[i].show_kart(race.karts[i], dt)
 	_race_view.show_step(dt)
+	for e in race.events:
+		if e[0] == "bump" and (e[1] == 0 or e[2] == 0):
+			_jolt = maxf(_jolt, clampf(e[3] / 16.0, 0.0, 1.0))
+			if e[3] > 5.0 and not bot and controls.mode != Controls.Mode.PAD:
+				Input.vibrate_handheld(int(clampf(e[3] * 5.0, 25.0, 90.0)))
+		elif e[0] == "hit" and e[1] == 0:
+			_jolt = 1.0
 	_pickup_view.show_step(kart, dt)
 	_note_time -= dt
 	_tip_time -= dt
@@ -377,6 +395,11 @@ func _physics_process(dt: float) -> void:
 		return
 	if kart.finish_time > 0.0:
 		_done_time += dt
+		if not _paid and not solo and not bot:
+			_paid = true
+			_menu.prize = Shop.prize(kart.rank, level)
+			Shop.bank += _menu.prize
+			Shop.keep()
 		if phase == Phase.RACING and _done_time > RESULTS_WAIT:
 			_save_coins()
 			_set_phase(Phase.DONE)
@@ -427,6 +450,15 @@ func _process(dt: float) -> void:
 		var up := (Vector3.UP - kart.hit.right * kart.hit.bank * 0.6).normalized()
 		_camera_up = _camera_up.lerp(up, 1.0 - exp(-4.0 * dt)).normalized()
 		_camera.look_at(at - back * 5.0 + Vector3.UP * (1.0 + _camera_grade * 4.0), _camera_up)
+	if _jolt > 0.01:
+		# A short shake when something hits.
+		var t := Time.get_ticks_msec() * 0.001
+		_camera.h_offset = sin(t * 71.0) * 0.12 * _jolt
+		_camera.v_offset = sin(t * 83.0 + 1.0) * 0.12 * _jolt
+		_jolt *= exp(-7.0 * dt)
+	else:
+		_camera.h_offset = 0.0
+		_camera.v_offset = 0.0
 	_update_hud()
 
 
@@ -603,7 +635,14 @@ func _build_hud() -> void:
 	_alerts.camera = _camera
 	layer.add_child(_alerts)
 	layer.add_child(controls)
+	_showroom.visible = false
+	layer.add_child(_showroom)
 	layer.add_child(_menu)
+	_menu.opened.connect(func(page: Menu.Page) -> void:
+		# The race isn't drawn behind the showroom, which keeps the phone cool.
+		_showroom.visible = page == Menu.Page.GARAGE
+		get_viewport().disable_3d = _showroom.visible)
+	_menu.dressed.connect(func(look: Dictionary) -> void: _showroom.show_car(car, look))
 	_label(layer, "place", 92, Control.PRESET_TOP_LEFT, Vector2(56, 2))
 	_label(layer, "lap", 34, Control.PRESET_TOP_LEFT, Vector2(60, 106))
 	_label(layer, "coins", 40, Control.PRESET_TOP_LEFT, Vector2(112, 158))
@@ -626,6 +665,10 @@ func _build_hud() -> void:
 func _show_tip(item: int) -> void:
 	var pad := controls.mode == Controls.Mode.PAD
 	var tip := "HOLD LT TO RAISE IT AS A SHIELD, LET GO TO FIRE" if pad else "TAP TO RAISE IT AS A SHIELD, TAP AGAIN TO FIRE"
+	match item:
+		Race.Item.FUEL: tip = "A BURST OF SPEED. WORKS EVEN WITH SOMETHING ELSE RAISED"
+		Race.Item.HONK: tip = "SHOVES EVERYONE NEARBY AND CLEARS TRAPS"
+		Race.Item.HOOK: tip = "PULLS YOU PAST THE NEXT RACER AND STEALS WHAT THEY'RE HOLDING"
 	if item == Race.Item.CONE or item == Race.Item.OIL:
 		tip = "PUSH THE STICK UP OR DOWN TO AIM AHEAD OR BEHIND" if pad else "SWIPE THE LEFT SIDE UP OR DOWN TO AIM AHEAD OR BEHIND"
 	_hud["tip"].text = "%s\n%s" % [Race.ITEM_NAMES[item], tip]
@@ -644,7 +687,7 @@ static func ordinal(n: int) -> String:
 
 
 func _fill_results() -> void:
-	_menu.bank = _bank
+	_menu.bank = Shop.bank
 	_menu.results.clear()
 	for id in race.order:
 		var k := race.karts[id]
@@ -676,7 +719,7 @@ func _update_hud() -> void:
 	if track.open:
 		_hud["lap"].text = "%d M TO GO    %s" % [maxi(int(track.lap_length - kart.progress), 0), clock(race.time)]
 	_hud["coins"].text = "%d/%d" % [kart.coins, KartSim.MAX_COINS]
-	_hud["bank"].text = "BANK %d" % (_bank + kart.collected - _banked)
+	_hud["bank"].text = "BANK %d" % (Shop.bank + kart.collected - _banked)
 	_map.follow(kart)
 	_hud["coins"].modulate = Color(1.0, 0.85, 0.3) if kart.coins == KartSim.MAX_COINS else Color.WHITE
 	if _tip_time <= 0.0:

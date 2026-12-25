@@ -57,6 +57,15 @@ static func from_data(data: Dictionary) -> Track:
 		track.finish = track.length - 80.0
 		track.lap_length = track.finish - track.start
 	track.city = data.get("city", {})
+	var recipe: Dictionary = data.get("recipe", {})
+	var drawn: Array = recipe.get("stops", []) + recipe.get("line", [])
+	if not drawn.is_empty() and track.city.has("region"):
+		# Tracks made before there were local styles get theirs.
+		var lat := rad_to_deg(atan(sinh(PI * (1.0 - 2.0 * drawn[0][1]))))
+		var lon: float = drawn[0][0] * 360.0 - 180.0
+		track.city["region"] = Region.at(lat, lon)
+		if not track.city.has("place"):
+			track.city["place"] = [lat, lon]
 	for f in data.get("boost_pads", []):
 		track.pads.append(float(f) * track.length)
 	return track

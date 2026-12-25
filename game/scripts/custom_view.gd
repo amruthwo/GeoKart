@@ -6,11 +6,13 @@ var _kit := {}
 var _far := Node3D.new()       ## hills and clouds, which stay as far away as the horizon
 var _sky := Node3D.new()
 var _birds: Array[Node3D] = []
+var _roof_spots := {}          ## what stands on the roofs
+var _prop_paint: ShaderMaterial
 
 
 func build(source: Track) -> void:
-	_kit = Region.KITS[source.city.get("region", "europe")]
-	bays = source.city.get("region", "") == "pacificcoast"
+	_kit = Region.kit(source.city.get("region", "europe"))
+	bays = source.city.get("region", "") in ["pacificcoast", "bayarea"]
 	super.build(source)
 
 
@@ -18,6 +20,7 @@ func _build_extras() -> void:
 	super._build_extras()
 	_build_streets()
 	_build_props()
+	_build_details()
 	_build_spans()
 	_build_horizon()
 	_build_birds()
@@ -98,6 +101,19 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 		_block(st, along, across, c - size * 0.36, Vector2(1.7, 1.7), top, 1.5, (_kit["tiles"] as Color).lerp(Color(0.7, 0.75, 0.8), 0.5) * dark)
 	if b.has("n") and _kit["balcony"]:
 		_balconies(st, points, signf(area), b, dark)
+	if b.has("n"):
+		_dress_front(st, points, signf(area), b, dark)
+	var roofs: Array = _kit.get("roofs", [])
+	if not roofs.is_empty() and boxy and minf(size.x, size.y) > 6.0 and fmod(float(b["s"]) * 7.0, 1.0) < 0.7:
+		var tiled := style != "flat" and tall - float(b["b"]) < 21.0 and maxf(size.x, size.y) < 34.0
+		var spot := (low + high) / 2.0 + (Vector2.ZERO if tiled else Vector2(-size.x * 0.22, size.y * 0.2))
+		var p := along * spot.x + across * spot.y
+		var kind: String = roofs[int(float(b["s"]) * 991.0) % roofs.size()]
+		if not tiled or kind in ["solar", "dish"]:
+			var up := minf(minf(size.x, size.y) * (0.42 if style == "gable" else 0.28), 4.5) - 0.4 if tiled else 0.0
+			if not _roof_spots.has(kind):
+				_roof_spots[kind] = [] as Array[Transform3D]
+			_roof_spots[kind].append(Transform3D(Basis(Vector3.UP, atan2(along.x, along.y)), Vector3(p.x, top + up, p.y)))
 
 
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, up: Vector3, tone: Color, uv_a := Vector2.ZERO, uv_b := Vector2.ZERO, uv_c := Vector2.ZERO) -> void:
@@ -194,6 +210,86 @@ func _balconies(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dict
 			y += 2.8
 
 
+## Awnings and shop signs at street level, and whatever people here hang on their walls.
+func _dress_front(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
+	var middle := Vector2.ZERO
+	for p in points:
+		middle += p
+	middle /= points.size()
+	var road := middle
+	var best := INF
+	for q in _near:
+		if q.distance_squared_to(middle) < best:
+			best = q.distance_squared_to(middle)
+			road = q
+	var seed := int(float(b["s"]) * 997.0)
+	var bright: Array[Color] = [Color(0.85, 0.16, 0.14), Color(0.1, 0.5, 0.42), Color(0.95, 0.65, 0.12), Color(0.15, 0.35, 0.7), Color(0.7, 0.2, 0.5)]
+	var wall: String = _kit.get("wall", "")
+	var ground: float = float(b["y"]) + float(b["b"])
+	for i in points.size():
+		var a := points[i]
+		var c := points[(i + 1) % points.size()]
+		var run := a.distance_to(c)
+		var dir := (c - a) / maxf(run, 0.001)
+		var out := Vector2(dir.y, -dir.x) * way
+		if run < 5.0 or (road - (a + c) / 2.0).normalized().dot(out) < 0.6:
+			continue
+		var o := Vector3(out.x, 0, out.y)
+		var d := Vector3(dir.x, 0, dir.y)
+		var at := func(along: float, up: float, far: float) -> Vector3:
+			return Vector3(a.x, ground + up, a.y) + d * along + o * far
+		var plate := func(x: float, y: float, wide: float, tall: float, far: float, tone: Color) -> void:
+			_quad(st, at.call(x, y, far), at.call(x + wide, y, far), at.call(x + wide, y + tall, far), at.call(x, y + tall, far), o, tone)
+		var shops := int(run / 5.0)
+		for k in shops:
+			var pick := (seed + k * 3 + i) % 5
+			var x := (k + 0.5) * run / shops - 1.9
+			if pick < 3:
+				var tone: Color = bright[(seed + k) % 5] * dark
+				for j in 6:
+					var stripe: Color = tone if j % 2 else Color(0.96, 0.94, 0.9) * dark
+					_quad(st, at.call(x + j * 0.63, 2.7, 0.05), at.call(x + j * 0.63 + 0.63, 2.7, 0.05), at.call(x + j * 0.63 + 0.63, 2.2, 1.3), at.call(x + j * 0.63, 2.2, 1.3), (Vector3.UP + o * 0.4).normalized(), stripe)
+					_quad(st, at.call(x + j * 0.63, 2.2, 1.3), at.call(x + j * 0.63 + 0.63, 2.2, 1.3), at.call(x + j * 0.63 + 0.63, 1.95, 1.3), at.call(x + j * 0.63, 1.95, 1.3), o, stripe)
+			if pick != 1:
+				var sign: Color = bright[(seed + k + 2) % 5] * maxf(dark, 0.8)
+				plate.call(x + 0.2, 2.78, 3.4, 0.55, 0.12, sign)
+				for j in 4:
+					plate.call(x + 0.55 + j * 0.72, 2.93, 0.5 - 0.12 * ((seed + j) % 3), 0.24, 0.16, Color(0.98, 0.96, 0.9))
+		var level := 5.4
+		while wall != "" and level < float(b["h"]) - float(b["b"]) - 1.8:
+			for k in int(run / 3.6):
+				var x := (k + 0.5) * run / int(run / 3.6) - 0.9
+				var roll := (seed + k * 7 + int(level * 3.0) + i) % 6
+				match wall:
+					"laundry":
+						if roll < 2:
+							plate.call(x - 0.2, level + 0.62, 2.3, 0.04, 0.7, Color(0.3, 0.3, 0.32))
+							for j in 4:
+								plate.call(x + j * 0.52, level - 0.1 - 0.14 * (j % 2), 0.42, 0.72 + 0.14 * (j % 2), 0.7, ([Color(0.96, 0.96, 0.98), bright[0], Color(0.55, 0.75, 0.92), bright[2]][(j + roll) % 4] as Color) * dark)
+					"flowers":
+						if roll < 4:
+							plate.call(x, level - 0.75, 1.8, 0.3, 0.42, Color(0.5, 0.32, 0.2) * dark)
+							for j in 5:
+								plate.call(x + j * 0.36, level - 0.5, 0.34, 0.3 + 0.1 * (j % 2), 0.4, ([Color(0.92, 0.2, 0.25), Color(0.24, 0.52, 0.2), Color(0.98, 0.5, 0.72)][(j + roll) % 3] as Color) * dark)
+					"shutters":
+						for s: float in [-0.35, 1.65]:
+							plate.call(x + s, level - 0.7, 0.5, 1.5, 0.08, ([Color(0.2, 0.42, 0.36), Color(0.3, 0.5, 0.68), Color(0.45, 0.28, 0.2)][seed % 3] as Color) * dark)
+					"timber":
+						plate.call(x - 0.8, level - 1.05, 3.4, 0.2, 0.06, Color(0.28, 0.17, 0.12) * dark)
+						plate.call(x - 0.8, level - 1.05, 0.2, 2.6, 0.06, Color(0.28, 0.17, 0.12) * dark)
+					"neon":
+						if roll == 0:
+							var tone: Color = bright[(seed + k) % 5].lightened(0.15)
+							var from: Vector3 = at.call(x, level - 1.0, 0.1)
+							var to: Vector3 = at.call(x, level - 1.0, 1.2)
+							for s: float in [-1.0, 1.0]:
+								_quad(st, from + d * s * 0.1, to + d * s * 0.1, to + d * s * 0.1 + Vector3.UP * 3.0, from + d * s * 0.1 + Vector3.UP * 3.0, d * s, tone)
+								for j in 3:
+									_quad(st, from.lerp(to, 0.25) + d * s * 0.14 + Vector3.UP * (0.3 + j * 0.9), from.lerp(to, 0.75) + d * s * 0.14 + Vector3.UP * (0.3 + j * 0.9), from.lerp(to, 0.75) + d * s * 0.14 + Vector3.UP * (0.8 + j * 0.9), from.lerp(to, 0.25) + d * s * 0.14 + Vector3.UP * (0.8 + j * 0.9), d * s, Color(0.98, 0.97, 0.92))
+							_quad(st, to - d * 0.1, to + d * 0.1, to + d * 0.1 + Vector3.UP * 3.0, to - d * 0.1 + Vector3.UP * 3.0, o, tone)
+			level += 2.8
+
+
 # --- Trees
 func _build_trees() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -204,40 +300,8 @@ func _build_trees() -> void:
 		if not kinds.has(kind):
 			kinds[kind] = [] as Array[Transform3D]
 		kinds[kind].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.75, 1.3)), Vector3(p[0], p[2] - 0.5, p[1])))
-	var bark := Color(0.36, 0.25, 0.18)
 	for kind: int in kinds:
-		var parts: Array = []
-		match kind:
-			1: parts = [[_cone(0.25, 0.2, 2.0, bark), 1.0], [_cone(2.0, 0.6, 2.4, Color(0.14, 0.36, 0.2)), 2.7], [_cone(1.6, 0.35, 2.2, Color(0.17, 0.41, 0.22)), 4.3], [_cone(1.15, 0.0, 2.4, Color(0.2, 0.46, 0.25)), 6.0]]
-			2: parts = [[_cone(0.18, 0.15, 1.2, bark), 0.6], [_cone(0.95, 0.8, 3.0, Color(0.13, 0.33, 0.17)), 2.4], [_cone(0.8, 0.0, 4.0, Color(0.15, 0.38, 0.19)), 5.8]]
-			4: parts = [[_cone(0.42, 0.36, 4.2, Color(0.25, 0.5, 0.26)), 2.1]]
-			6: parts = [[_cone(0.24, 0.16, 3.6, bark), 1.8], [_blob(2.7, Color(0.42, 0.52, 0.2)), 4.4]]
-			7: parts = [[_cone(0.16, 0.12, 4.6, Color(0.92, 0.9, 0.86)), 2.3], [_blob(1.3, Color(0.5, 0.66, 0.26)), 4.6], [_blob(1.0, Color(0.58, 0.74, 0.3)), 6.1]]
-			3:
-				_multimesh(_cone(0.26, 0.17, 7.0, Color(0.52, 0.4, 0.28)), kinds[kind], Vector3(0, 3.5, 0))
-				_multimesh(_palm_crown(), kinds[kind], Vector3(0, 7.0, 0))
-				continue
-			_:
-				var pink := kind == 5
-				var leaf := Color(1.0, 0.66, 0.78) if pink else Color(0.24, 0.46, 0.2)
-				_multimesh(_cone(0.24, 0.15, 3.4, bark), kinds[kind], Vector3(0, 1.7, 0))
-				_multimesh(_blob(1.75, leaf), kinds[kind], Vector3(0, 4.2, 0))
-				_multimesh(_blob(1.25, leaf.lightened(0.14)), kinds[kind], Vector3(0.9, 5.1, 0.5))
-				_multimesh(_blob(1.1, leaf.lightened(0.07)), kinds[kind], Vector3(-0.8, 5.0, -0.6))
-				continue
-		for part: Array in parts:
-			var spots: Array[Transform3D] = kinds[kind]
-			if kind == 6 and part[0] is SphereMesh:
-				var wide: Array[Transform3D] = []
-				for t in spots:
-					wide.append(t.translated_local(Vector3(0, 4.6, 0)) * Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 0.36, 1.0)), Vector3.ZERO))
-				_multimesh(part[0], wide, Vector3.ZERO)
-			else:
-				_multimesh(part[0], spots, Vector3(0, part[1], 0))
-		if kind == 4:
-			for side: float in [-1.0, 1.0]:
-				_multimesh(_cone(0.24, 0.2, 1.5, Color(0.28, 0.54, 0.28)), kinds[kind], Vector3(side * 0.85, 2.9 + side * 0.4, 0))
-				_multimesh(_blob(0.36, Color(0.28, 0.54, 0.28)), kinds[kind], Vector3(side * 0.6, 2.2 + side * 0.4, 0))
+		_spread(Roadside.bake(Roadside.tree(kind), 0.0 if kind in [4, 9] else 0.012), kinds[kind], 420.0, true)
 
 
 func _cone(low: float, high: float, tall: float, color: Color) -> CylinderMesh:
@@ -252,23 +316,73 @@ func _cone(low: float, high: float, tall: float, color: Color) -> CylinderMesh:
 
 
 # --- Things beside the road
-## Draws every copy of a model in one go per part.
-func _stamp(model: Node3D, spots: Array[Transform3D], shadows := true) -> void:
-	for child in model.find_children("*", "MeshInstance3D", true, false):
-		var part := child as MeshInstance3D
-		var moved: Array[Transform3D] = []
-		for t in spots:
-			moved.append(t * part.transform)
-		var ball := part.mesh as SphereMesh
-		if ball:
-			ball.radial_segments = 14
-			ball.rings = 6
-		_multimesh(part.mesh, moved, Vector3.ZERO)
-		var node := get_child(get_child_count() - 1) as MultiMeshInstance3D
-		node.material_override = part.material_override
+## Draws every copy of a model with one call for each part of the map, and none for the parts far away.
+func _stamp(model: Node3D, spots: Array[Transform3D], shadows := true, reach := 0.0) -> void:
+	_spread(Roadside.bake(model), spots, reach, shadows)
+
+
+func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool, colors := PackedColorArray(), custom := PackedColorArray(), material: Material = null) -> void:
+	if _prop_paint == null:
+		_prop_paint = ShaderMaterial.new()
+		_prop_paint.shader = load("res://scripts/prop.gdshader")
+	var cells := {}
+	for i in spots.size():
+		var key := Vector2i((Vector2(spots[i].origin.x, spots[i].origin.z) / 160.0).floor()) if reach > 0.0 else Vector2i.ZERO
+		if not cells.has(key):
+			cells[key] = PackedInt32Array()
+		cells[key].append(i)
+	for ids: PackedInt32Array in cells.values():
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = not colors.is_empty()
+		mm.use_custom_data = not custom.is_empty()
+		mm.mesh = mesh
+		mm.instance_count = ids.size()
+		for k in ids.size():
+			mm.set_instance_transform(k, spots[ids[k]])
+			if mm.use_colors:
+				mm.set_instance_color(k, colors[ids[k]])
+			if mm.use_custom_data:
+				mm.set_instance_custom_data(k, custom[ids[k]])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.material_override = material if material else _prop_paint
+		if reach > 0.0:
+			node.visibility_range_end = reach + 110.0
 		if not shadows:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	model.free()
+		add_child(node)
+
+
+## Rock in bands of color where the kit has them, flat ground as it is.
+func _build_ground() -> void:
+	super._build_ground()
+	if not _kit.has("strata"):
+		return
+	var bands: Array = _kit["strata"].duplicate()
+	while bands.size() < 6:
+		bands.append(bands[bands.size() % _kit["strata"].size()])
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/strata.gdshader")
+	m.set_shader_parameter("bands", PackedColorArray(bands))
+	m.set_shader_parameter("night", 0.35 if _dark() else 1.0)
+	(get_child(get_child_count() - 1) as MeshInstance3D).material_override = m
+
+
+func _build_details() -> void:
+	var details := Details.make(track, _kit)
+	for kind: String in details.spots:
+		var small := kind in ["tuft", "wildflowers", "flock", "bin", "bollards", "rock", "bush", "streetsign"]
+		var large := kind in ["barn", "redbarn", "silo", "windpump", "farmhouse", "windmill", "pole", "butte", "arch", "sequoia", "chimney", "geyser", "hoodoo"]
+		var model := Roadside.bake(Roadside.make(kind, _dark()), 0.05 if kind in ["tuft", "wildflowers", "corn"] else 0.0)
+		_spread(model, details.spots[kind], 90.0 if small else (420.0 if large else 190.0), large)
+	var wire := BoxMesh.new()
+	wire.size = Vector3.ONE
+	if not details.wires.is_empty():
+		_spread(wire, details.wires, 150.0, false, PackedColorArray(), PackedColorArray(), _flat_material(Color(0.08, 0.08, 0.1)))
+	for kind: String in _roof_spots:
+		_stamp(Roadside.make(kind, _dark()), _roof_spots[kind], false, 220.0)
+	_people(details.walkers, false)
 
 
 func _build_props() -> void:
@@ -281,8 +395,8 @@ func _build_props() -> void:
 		match kind:
 			"crowd": _build_crowd(spots[kind])
 			"bunting": _build_bunting(spots[kind])
-			_: _stamp(Roadside.make(kind, _dark()), spots[kind], kind != "lamp")
-	if track.city.get("region", "") in ["anatolia", "savanna", "southwest"]:
+			_: _stamp(Roadside.make(kind, _dark()), spots[kind], kind != "lamp", 0.0 if Region.LANDMARKS.any(func(m: Array) -> bool: return m[0] == kind) or kind in ["stadium", "muslim", "christian"] else 300.0)
+	if Region.root(track.city.get("region", "")) in ["anatolia", "savanna", "southwest"]:
 		var high: Array[Transform3D] = []
 		for k in 5:
 			var c := track.point_at(track.length * (0.08 + k * 0.2))
@@ -313,33 +427,75 @@ func _colored(mesh: Mesh, spots: Array[Transform3D], colors: PackedColorArray, m
 func _build_crowd(groups: Array[Transform3D]) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 12
-	var bodies: Array[Transform3D] = []
-	var heads: Array[Transform3D] = []
-	var shirts := PackedColorArray()
-	var skins := PackedColorArray()
+	var all: Array[Transform3D] = []
 	for g in groups:
 		for k in 6:
-			var t := g.translated_local(Vector3(-2.6 + k * 1.05 + rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.9, 0.5)))
-			var size := rng.randf_range(0.85, 1.15)
-			bodies.append(t.translated_local(Vector3(0, 0.75 * size, 0)).scaled_local(Vector3.ONE * size))
-			heads.append(t.translated_local(Vector3(0, 1.62 * size, 0)).scaled_local(Vector3.ONE * size))
-			shirts.append(Color.from_hsv(rng.randf(), rng.randf_range(0.45, 0.85), rng.randf_range(0.75, 1.0)))
-			skins.append([Color(0.98, 0.82, 0.68), Color(0.86, 0.64, 0.46), Color(0.62, 0.42, 0.3), Color(0.42, 0.28, 0.2)][rng.randi() % 4])
+			all.append(g.translated_local(Vector3(-2.6 + k * 1.05 + rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.9, 0.5))))
+	_people(all, true)
+
+
+func _people(at: Array[Transform3D], cheering: bool) -> void:
+	if at.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	for flags in 2:
+		var spots: Array[Transform3D] = []
+		var shirts := PackedColorArray()
+		var looks := PackedColorArray()
+		for i in at.size():
+			if int(cheering and i % 5 == 2) != flags:
+				continue
+			spots.append(at[i].scaled_local(Vector3(1, 1, 1) * rng.randf_range(0.82, 1.14)))
+			shirts.append(Color.from_hsv(rng.randf(), rng.randf_range(0.45, 0.9), rng.randf_range(0.75, 1.0)))
+			looks.append(Color(rng.randf(), rng.randf(), rng.randf(), rng.randf_range(0.2, 1.0) if cheering else rng.randf() * 0.24))
+		if spots.is_empty():
+			continue
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scripts/crowd.gdshader")
+		_spread(_person(flags == 1), spots, 130.0, false, shirts, looks, m)
+
+
+## One spectator. The shader tells the parts apart by UV2.
+func _person(flag: bool) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var part := func(shape: PrimitiveMesh, place: Transform3D, kind: float, arm := 0.0) -> void:
+		var arrays := shape.get_mesh_arrays()
+		for i: int in arrays[Mesh.ARRAY_INDEX]:
+			st.set_uv2(Vector2(kind, arm))
+			st.set_normal((place.basis.inverse().transposed() * arrays[Mesh.ARRAY_NORMAL][i]).normalized())
+			st.add_vertex(place * arrays[Mesh.ARRAY_VERTEX][i])
+	var box := func(size: Vector3, at: Vector3, kind: float, arm := 0.0) -> void:
+		var shape := BoxMesh.new()
+		shape.size = size
+		part.call(shape, Transform3D(Basis.IDENTITY, at), kind, arm)
+	var ball := func(size: Vector3, at: Vector3, kind: float) -> void:
+		var shape := SphereMesh.new()
+		shape.radius = 0.5
+		shape.height = 1.0
+		shape.radial_segments = 8
+		shape.rings = 4
+		part.call(shape, Transform3D(Basis.IDENTITY.scaled(size), at), kind)
+	for s: float in [-1.0, 1.0]:
+		box.call(Vector3(0.18, 0.72, 0.2), Vector3(s * 0.12, 0.4, 0), 2.0)
+		box.call(Vector3(0.19, 0.12, 0.32), Vector3(s * 0.12, 0.06, 0.05), 5.0)
+		box.call(Vector3(0.15, 0.34, 0.16), Vector3(s * 0.29, 1.22, 0), 0.0, s)
+		box.call(Vector3(0.12, 0.38, 0.13), Vector3(s * 0.29, 0.9, 0), 1.0, s)
+		ball.call(Vector3(0.07, 0.1, 0.05), Vector3(s * 0.1, 1.72, 0.235), 5.0)
 	var body := CylinderMesh.new()
-	body.bottom_radius = 0.24
-	body.top_radius = 0.36
-	body.height = 1.4
-	body.radial_segments = 7
+	body.bottom_radius = 0.2
+	body.top_radius = 0.25
+	body.height = 0.68
+	body.radial_segments = 8
 	body.rings = 1
-	var head := SphereMesh.new()
-	head.radius = 0.27
-	head.height = 0.56
-	head.radial_segments = 8
-	head.rings = 4
-	var m := ShaderMaterial.new()
-	m.shader = load("res://scripts/crowd.gdshader")
-	_colored(body, bodies, shirts, m)
-	_colored(head, heads, skins, m)
+	part.call(body, Transform3D(Basis.IDENTITY.scaled(Vector3(1, 1, 0.75)), Vector3(0, 1.08, 0)), 0.0)
+	ball.call(Vector3(0.46, 0.5, 0.46), Vector3(0, 1.68, 0), 1.0)
+	ball.call(Vector3(0.52, 0.42, 0.5), Vector3(0, 1.8, -0.05), 3.0)
+	if flag:
+		box.call(Vector3(0.04, 1.3, 0.04), Vector3(0.29, 0.35, 0.05), 2.0, 1.0)
+		box.call(Vector3(0.03, 0.5, 0.75), Vector3(0.29, -0.1, 0.42), 4.0, 1.0)
+	return st.commit()
 
 
 ## Strings of little flags across the road.
@@ -494,26 +650,38 @@ func _build_spans() -> void:
 
 
 func _build_suspension(from: float, to: float) -> void:
-	var steel := _flat_material(Color(0.82, 0.84, 0.9), 0.1)
+	# Where on Earth the middle of the bridge is.
+	var place: Array = track.city.get("place", [0.0, 0.0])
+	var off := (track.point_at((from + to) / 2.0) - track.centers[0]) / TrackMaker.SCALE / 111320.0
+	var famous := Region.bridge(place[0] - off.z, place[1] + off.x / cos(deg_to_rad(place[0])))
+	if famous[1] < 1.0:
+		return
+	var steel := _flat_material(famous[0], 0.1)
+	var tall: float = famous[1]
 	var x := track.half_width + track.verge + 0.9
 	var towers := [lerpf(from, to, 0.22), lerpf(from, to, 0.78)]
-	const TALL := 34.0
 	for dist: float in towers:
 		var t := _on_road(dist)
 		var node := Node3D.new()
 		node.transform = t
 		add_child(node)
 		for side: float in [-1.0, 1.0]:
-			_box(node, Vector3(1.4, TALL + 24.0, 1.8), Vector3(side * x, TALL / 2.0 - 12.0, 0), steel)
-		for y: float in [9.5, 21.0, 32.0]:
-			_box(node, Vector3(x * 2.0, 1.4, 1.2), Vector3(0, y, 0), steel)
+			_box(node, Vector3(1.4, tall + 24.0, 1.8), Vector3(side * x, tall / 2.0 - 12.0, 0), steel)
+			# Stepped legs, slimmer toward the top.
+			_box(node, Vector3(2.3, tall * 0.35 + 24.0, 2.8), Vector3(side * x, tall * 0.175 - 12.0, 0), steel)
+			_box(node, Vector3(1.8, tall * 0.68 + 24.0, 2.3), Vector3(side * x, tall * 0.34 - 12.0, 0), steel)
+		for k in 4:
+			var y := lerpf(9.5, tall - 1.6, k / 3.0)
+			_box(node, Vector3(x * 2.0, 2.4 - k * 0.3, 1.3), Vector3(0, y, 0), steel)
+			for side: float in [-1.0, 1.0]:
+				_box(node, Vector3(2.6, 0.7, 1.3), Vector3(side * (x - 1.6), y - 1.6 + k * 0.15, 0), steel)
 	var high := func(d: float) -> float:
 		var mid: float = (towers[0] + towers[1]) / 2.0
 		var half: float = (towers[1] - towers[0]) / 2.0
 		var u := absf(d - mid) / half
 		if u <= 1.0:
-			return 3.0 + (TALL - 3.0) * u * u
-		return maxf(TALL * (1.0 - (absf(d - mid) - half) / (from + (to - from) * 0.22 - from)), 0.5)
+			return 3.0 + (tall - 3.0) * u * u
+		return maxf(tall * (1.0 - (absf(d - mid) - half) / (from + (to - from) * 0.22 - from)), 0.5)
 	var ropes: Array[Transform3D] = []
 	var dist := from
 	while dist < to - 8.0:

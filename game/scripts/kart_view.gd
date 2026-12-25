@@ -10,6 +10,7 @@ const NOSE := Vector3(0, 0.75, -2.15) * KartSim.SIZE
 const PIVOT := Vector3(0, 0.8, 0) * KartSim.SIZE
 
 var car := 0
+var look := {}       ## paint, rims and graphics from the shop
 var player := true   ## the player's kart gets the detailed sound, lights and lettering
 var _rpms: Array = []
 var _rival_engine: AudioStreamPlayer3D
@@ -21,6 +22,10 @@ var _front: Array[Node3D] = []
 var _wheels: Array[Node3D] = []
 var _spin := 0.0
 var _lean := 0.0
+var _lean_speed := 0.0
+var _dive := 0.0
+var _dive_speed := 0.0
+var _last_speed := 0.0
 var _slide := 0.0
 var _pitch := 0.0
 var _bank := 0.0
@@ -50,7 +55,8 @@ var _hits := 0
 var _first_person := false
 
 
-func _init(which := 0, is_player := true) -> void:
+func _init(which := 0, is_player := true, wearing := {}) -> void:
+	look = wearing
 	car = which
 	player = is_player
 
@@ -106,13 +112,10 @@ func _ready() -> void:
 
 
 func _setup_lights_and_paint() -> void:
+	Shop.dress(_model, car, look)
 	var mesh := (_body as MeshInstance3D).mesh
 	for i in mesh.get_surface_count():
 		var m := mesh.surface_get_material(i)
-		if m.resource_name == "Paint":
-			var coat: StandardMaterial3D = m.duplicate()
-			coat.albedo_color = Garage.CARS[car]["color"]
-			(_body as MeshInstance3D).set_surface_override_material(i, coat)
 		if m.resource_name == "TailLamp":
 			_tail = m.duplicate()
 			_tail.albedo_color = Color(0.45, 0.01, 0.01)
@@ -228,7 +231,14 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	rotation = Vector3(_pitch, kart.yaw, _bank)
 
 	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
-	_lean = lerpf(_lean, kart.steer * pace * (0.13 if kart.drift_dir else 0.07), 1.0 - exp(-9.0 * dt))
+	# Body roll, nose dive and squat, on springs. Heavy cars move further and settle more slowly.
+	var gain := clampf((kart.speed - _last_speed) / dt, -60.0, 40.0)
+	_last_speed = kart.speed
+	var knock := kart.shove.dot(kart.hit.right) * 0.02
+	_lean_speed += ((kart.steer * pace * (0.15 if kart.drift_dir else 0.10) * (0.7 + 0.3 * kart.weight) + knock - _lean) * 130.0 / kart.weight - _lean_speed * 13.0 / sqrt(kart.weight)) * dt
+	_lean = clampf(_lean + _lean_speed * dt, -0.35, 0.35)
+	_dive_speed += ((gain * 0.0026 - _dive) * 130.0 / kart.weight - _dive_speed * 12.0 / sqrt(kart.weight)) * dt
+	_dive = clampf(_dive + _dive_speed * dt, -0.16, 0.12)
 	_slide = lerpf(_slide, -0.32 * kart.drift_dir, 1.0 - exp(-8.0 * dt))
 	# Springy squash on takeoff and landing.
 	if kart.grounded != _was_grounded:
@@ -238,7 +248,7 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	_squash_speed += (-_squash * 420.0 - _squash_speed * 17.0) * dt
 	_squash = clampf(_squash + _squash_speed * dt, -0.3, 0.25)
 	var stretch := 1.0 + (0.0 if _first_person else _squash)
-	var pose := Basis.from_euler(Vector3(0, 0 if _first_person else _slide, _lean * (0.4 if _first_person else 1.0)))
+	var pose := Basis.from_euler(Vector3(_dive * (0.4 if _first_person else 1.0), 0 if _first_person else _slide, _lean * (0.4 if _first_person else 1.0)))
 	if kart.stunt_time > 0.0 and not _first_person:
 		var done := 1.0 - kart.stunt_time / KartSim.STUNT_LENGTH
 		var turn := _stunt_angle(done)

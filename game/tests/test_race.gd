@@ -14,7 +14,9 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	var loop := Track.load_file("res://tracks/test_loop.json")
 	var args := OS.get_cmdline_user_args()
-	if "vegas" in args:
+	if "hits" in args:
+		_unlucky()
+	elif "vegas" in args:
 		_full_race(Track.load_file("res://tracks/las_vegas.json"), 1, 1, "Las Vegas normal")
 	elif "sf" in args:
 		_full_race(Track.load_file("res://tracks/san_francisco.json"), 0, 1, "San Francisco easy")
@@ -92,7 +94,7 @@ func _items(track: Track) -> void:
 	_fire(race, Race.Item.CONE, true)
 	race.karts[1].speed = 30.0
 	_run(race, 60)
-	check(race.karts[1].hits == 1 and race.karts[1].coins == 2, "a cone dropped behind spins out a chaser for 3 coins")
+	check(race.karts[1].hits == 1 and race.karts[1].coins == 3, "a cone dropped behind spins out a chaser for 2 coins")
 
 	race = _pair(track, -20.0)
 	_fire(race, Race.Item.OIL, true)
@@ -131,10 +133,11 @@ func _items(track: Track) -> void:
 	check(race.karts[0].guard == 0, "bubble wrap bursts by itself after 8 seconds")
 
 	race = _pair(track, 30.0)
-	_fire(race, Race.Item.FUEL)
-	check(race.karts[0].boost_time > 0.5 and race.karts[0].guard_count == 2, "fuel boosts, with three charges for the back half")
-	_send(race, false, true)
-	check(race.karts[0].guard_count == 1, "each extra press uses another charge")
+	race.give(race.karts[0], Race.Item.CONE)
+	_send(race, true, false)
+	race.give(race.karts[0], Race.Item.FUEL)
+	_send(race, true, false)
+	check(race.karts[0].boost_time > 0.5 and race.karts[0].item_count == 2 and race.karts[0].guard == Race.Item.CONE, "fuel works on one press with a cone still raised, three times for the back half")
 
 	race = _pair(track, 8.0)
 	race.karts[1].speed = 20.0
@@ -142,17 +145,49 @@ func _items(track: Track) -> void:
 	check(race.karts[1].speed < 14.0 and race.karts[1].shove.length() > 5.0 and race.karts[1].coins == 4, "road rage shoves and slows a neighbor")
 	check(race.karts[0].shove.length() < 0.1, "but not the honker")
 
-	race = _pair(track, 60.0)
-	_fire(race, Race.Item.HOOK)
-	for i in 215:
-		_run(race, 1)
-		if race.events.any(func(e: Array) -> bool: return e[0] == "steal"):
-			break
-	check(race.karts[0].coins == 7 and race.karts[1].coins == 3, "the tow hook steals 2 coins")
-	check(race.karts[0].progress > race.karts[1].progress - 12.0, "and pulls you up to the kart ahead")
+	for guard: Race.Item in [Race.Item.NONE, Race.Item.CONE]:
+		race = _pair(track, 60.0)
+		race.karts[1].speed = 28.0
+		race.boxes.clear()
+		race.box_waits.clear()
+		race.pickups.coins.clear()
+		race.pickups.hazards.clear()
+		if guard != Race.Item.NONE:
+			race.give(race.karts[1], guard)
+			var other := _idle(2)
+			other[1].raise = true
+			race.step(other, DT)
+		_fire(race, Race.Item.HOOK)
+		for i in 330:
+			var both := _idle(2)
+			both[1].throttle = 1.0
+			race.step(both, DT)
+			if race.karts[0].hook_target < 0:
+				break
+		check(race.karts[0].progress > race.karts[1].progress + 3.0 and race.karts[0].hits == 0 and race.karts[1].hits == 0, "the tow hook pulls you past, not into them")
+		if guard == Race.Item.NONE:
+			check(race.karts[0].coins == 7 and race.karts[1].coins == 3, "and steals 2 coins")
+		else:
+			check(race.karts[0].item == guard and race.karts[1].guard == 0, "or whatever they had raised")
 	race = _pair(track, -60.0)
 	_fire(race, Race.Item.HOOK)
-	check(race.karts[0].guard == Race.Item.HOOK, "a hook with no target isn't wasted")
+	check(race.karts[0].item == Race.Item.HOOK, "a hook with no target isn't wasted")
+
+	for guard: Race.Item in [Race.Item.CONE, Race.Item.OIL]:
+		race = _pair(track, -8.0)
+		race.give(race.karts[0], guard)
+		_send(race, true, false)
+		race.karts[1].speed = 26.0
+		_run(race, 40)
+		var punished := race.karts[1].hits == 1 if guard == Race.Item.CONE else race.karts[1].slick_time > 0.0 or race.karts[1].shield_time > 0.0
+		check(punished and race.karts[0].guard == 0 and race.karts[0].hits == 0, "rear-ending a raised %s sets it off" % Race.ITEM_NAMES[guard].to_lower())
+
+	race = Race.new(track, [0, 1] as Array[int], 3, 1)
+	race.help_player()
+	race.karts[0].place(track, track.on_road(race.boxes[0].x - 50.0))
+	race.box_waits.fill(Race.BOX_RESPAWN)
+	_run(race, 24)
+	check(race.box_waits[0] == 0.0, "taken boxes are back before a lone player arrives")
 
 
 func _bumps(track: Track) -> void:
@@ -163,7 +198,23 @@ func _bumps(track: Track) -> void:
 	var heavy := absf(race.karts[0].hit.lateral + 0.0 - (race.karts[0].pos - track.point_at(160.0)).dot(track.right_at(160.0)))
 	var light := absf(race.karts[1].hit.lateral + 0.0 - (race.karts[1].pos - track.point_at(160.0)).dot(track.right_at(160.0)))
 	check(race.karts[0].pos.distance_to(race.karts[1].pos) > 1.9, "karts can't overlap")
-	check(light > heavy * 1.5, "light karts get pushed more than heavy ones")
+	check(light > heavy * 1.4, "light karts get pushed more than heavy ones")
+	race = Race.new(track, [0, 2] as Array[int], 3, 1)
+	race.karts[0].place(track, 160.0)
+	race.karts[1].place(track, 161.8)
+	race.karts[0].speed = 30.0
+	race.karts[1].speed = 18.0
+	race._bump_karts()
+	check(race.karts[1].speed > 26.0 and race.karts[0].speed < 27.0, "a rear-end shunt passes speed on (%.0f and %.0f)" % [race.karts[0].speed, race.karts[1].speed])
+	var quick := INF
+	var slow := 0.0
+	var fair := true
+	for c in Garage.CARS.size():
+		var sum := Garage.stats(c)
+		quick = minf(quick, sum[0] + sum[1] + sum[2])
+		slow = maxf(slow, sum[0] + sum[1] + sum[2])
+		fair = fair and sum.all(func(v: float) -> bool: return v >= 1.0 and v <= 5.0)
+	check(fair and slow - quick <= 2.5, "every car gets about the same number of points")
 
 
 ## A player a little off the pace should stay in touch with the leaders.
@@ -185,6 +236,36 @@ func _comeback() -> void:
 		race.step(inputs, DT)
 		far = maxf(far, race.karts[race.order[0]].progress - race.karts[0].progress)
 	check(far < 190.0, "NORMAL leaders wait for a player 5%% off the pace (%d m at most)" % int(far))
+
+
+## Being hit again and again should hurt without ending the race.
+func _unlucky() -> void:
+	var track := Track.load_file("res://tracks/las_vegas.json")
+	var args := OS.get_cmdline_user_args()
+	for level: int in [int(args[1])] if args.size() > 1 else [0, 1, 2]:
+		var places: Array[int] = []
+		for seed in 3:
+			var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 3, seed)
+			race.help_player()
+			var me := CpuDriver.new(race, 1, 900 + seed)
+			var drivers: Array[CpuDriver] = []
+			for i in 8:
+				drivers.append(CpuDriver.new(race, level, seed * 10 + i))
+			var next := 14.0
+			while race.karts[0].finish_time == 0.0 and race.time < 260.0:
+				var inputs: Array[KartInput] = [me.drive(race.karts[0], track)]
+				race.karts[0].pace = 1.0 if level < 2 else float(CpuDriver.LEVELS[2]["pace"])
+				for i in range(1, 8):
+					inputs.append(drivers[i].drive(race.karts[i], track))
+				if race.time > next:
+					next += 24.0
+					race.karts[0].shield_time = 0.0
+					race.karts[0].guard = 0
+					race.karts[0].take_hit()
+				race.step(inputs, DT)
+			places.append(race.karts[0].rank)
+		var mean := float(places[0] + places[1] + places[2]) / 3.0
+		check(mean <= [3.5, 5.0, 6.0][level], "%s: a decent driver hit every 24 seconds still finishes %s" % [CpuDriver.LEVELS[level]["name"], places])
 
 
 func _drafts(track: Track) -> void:

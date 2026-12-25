@@ -14,6 +14,7 @@ const RUN_UP := 50.0        ## road before the start line and after the finish o
 const RUN_OUT := 80.0
 const LIFT := 8.5           ## how far a flyover clears the road below
 const REACH := 230.0
+const SIGHT := 420.0        ## how close famous buildings must be to show up
 const SHORTEST := 450.0
 const LONGEST := 9000.0
 const VERSION := 2          ## tracks made by older versions are rebuilt when opened
@@ -36,6 +37,7 @@ var _rng := RandomNumberGenerator.new()
 var _photos := {}
 var _horizon := {}
 var _kit := {}
+var _sights: Array[Array] = []   ## [model, spot, size, nearest point of the path]
 var _busy := {}             ## 6 m squares that something already stands on
 var _ground := {}
 var _spans: Array[Array] = []   ## [first, last, kind] along the path
@@ -363,6 +365,10 @@ func _dress(title: String, look: String) -> Dictionary:
 		high = high.max(p)
 	low -= Vector2.ONE * REACH
 	high += Vector2.ONE * REACH
+	_sights = _find_sights()
+	for s: Array in _sights:
+		low = low.min(s[1] - Vector2.ONE * 75.0)
+		high = high.max(s[1] + Vector2.ONE * 75.0)
 	var cell := clampf(sqrt((high.x - low.x) * (high.y - low.y) / 70000.0), 10.0, 22.0)
 	var cols := int((high.x - low.x) / cell) + 1
 	var rows := int((high.y - low.y) / cell) + 1
@@ -402,12 +408,21 @@ func _dress(title: String, look: String) -> Dictionary:
 						queue.append(other)
 					away[other] = d
 					nearest[other] = nearest[id]
+	# Land reaches out to the sights as well.
+	for s: Array in _sights:
+		var from: Vector2 = _path[s[3]]
+		for id in away.size():
+			if away[id] > REACH - 1.0:
+				var at := low + Vector2(id % cols, id / cols) * cell
+				if Geometry2D.get_closest_point_to_segment(at, from, s[1]).distance_to(at) < 65.0:
+					away[id] = REACH - 1.0
+					nearest[id] = s[3]
 	progress = 0.5
 
 	# Paint parks and water onto the patches: 0 ground, 1 grass, 2 water, 3 nothing there.
 	var cover := PackedByteArray()
 	cover.resize(cols * rows)
-	_kit = Region.KITS[Region.at(_latitude(), _longitude())]
+	_kit = Region.kit(Region.at(_latitude(), _longitude()))
 	for layer: String in ["landcover", "park", "water"]:
 		for key: Vector2i in _tiles:
 			for f: Array in _tiles[key].layers.get(layer, []):
@@ -462,14 +477,16 @@ func _dress(title: String, look: String) -> Dictionary:
 	_ground = {"low": low, "cell": cell, "cols": cols, "h": ground, "cover": cover, "away": away}
 	var streets := _streets()
 	progress = 0.76
-	var props := _landmarks()
+	var props := _famous()
+	props.append_array(_landmarks())
 	for p: Array in props:
 		clear.append([Vector2(p[1], p[3]), p[5]])
 	var buildings := _buildings(low, cell, cols, away, nearest, clear)
 	progress = 0.88
 	for s: Array in clear:
 		_claim(s[0], s[1])
-	_fill_in(buildings, streets, long)
+	if not _kit.has("wild"):
+		_fill_in(buildings, streets, long)
 	progress = 0.94
 	props.append_array(_roadside(long))
 	var trees := _trees(low, cell, cols, away, cover, clear, long)
@@ -479,7 +496,7 @@ func _dress(title: String, look: String) -> Dictionary:
 		points.append([snappedf(_path[i].x, 0.01), snappedf(_tall[i], 0.01), snappedf(_path[i].y, 0.01)])
 	var city := {
 		"theme": "custom", "look": look, "buildings": buildings, "signs": signs, "landmarks": [], "trees": trees, "flowers": [],
-		"region": Region.at(_latitude(), _longitude()), "streets": streets, "props": props, "horizon": _skyline(), "spans": _span_list(),
+		"region": Region.at(_latitude(), _longitude()), "place": [snappedf(_latitude(), 0.001), snappedf(_longitude(), 0.001)], "streets": streets, "props": props, "horizon": _skyline(), "spans": _span_list(),
 		"flyovers": _crossings.size(),
 		"ground": {"x": snappedf(low.x, 0.1), "z": snappedf(low.y, 0.1), "cell": snappedf(cell, 0.0001), "cols": cols, "h": ground, "g": cover_out, "tint": Marshalls.raw_to_base64(tints)},
 	}
@@ -963,6 +980,41 @@ func _span_list() -> Array:
 
 
 ## Real places near the road: [kind, x, y, z, turn, size].
+## Well-known buildings near the race, in their real places, or a step back if the road runs through them.
+func _find_sights() -> Array[Array]:
+	var out: Array[Array] = []
+	var n := float(1 << RoadNet.ZOOM)
+	for mark in Region.LANDMARKS:
+		var lat := deg_to_rad(float(mark[1]))
+		var world := Vector2((float(mark[2]) + 180.0) / 360.0, (1.0 - asinh(tan(lat)) / PI) / 2.0) * n
+		var at := (world - Vector2(_net.origin)) * _net.tile_size * SCALE
+		var size: float = mark[3]
+		var closest := INF
+		var road := 0
+		for i in _path.size():
+			if _path[i].distance_squared_to(at) < closest:
+				closest = _path[i].distance_squared_to(at)
+				road = i
+		closest = sqrt(closest)
+		if closest > SIGHT:
+			continue
+		if closest < SHOULDER + size + 2.0:
+			at = _path[road] + (at - _path[road]).normalized() * (SHOULDER + size + 2.0)
+			if Array(_path).any(func(p: Vector2) -> bool: return p.distance_to(at) < SHOULDER + size):
+				continue
+		out.append([mark[0], at, size, road])
+	return out
+
+
+func _famous() -> Array:
+	var out := []
+	for s: Array in _sights:
+		var at: Vector2 = s[1]
+		_claim(at, s[2])
+		out.append([s[0], snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(_toward_road(at), 0.01), s[2]])
+	return out
+
+
 func _landmarks() -> Array:
 	var out := []
 	var count := {}
@@ -1109,7 +1161,7 @@ func _roadside(long: float) -> Array:
 			var at := _beside(dist, -side, 3.2)
 			if _gap(at) > SHOULDER + 2.4 and absf(_land(at) - _tall[i]) < 2.0 and not _taken(at, 2.0):
 				_claim(at, 2.5)
-				out.append([_kit["thing"] if k % 10 == 4 else _kit["extra"], snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(inward.call(-side), 0.01), 2.0])
+				out.append([_kit["things"][(k / 5) % _kit["things"].size()], snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(inward.call(-side), 0.01), 2.0])
 		if ground and k % 22 == 9 and not _crossings.any(func(c: Vector2i) -> bool: return absi(c.x - i) < 14 or absi(c.y - i) < 14):
 			var at := _path[i]
 			out.append(["bunting", snappedf(at.x, 0.1), snappedf(_tall[i], 0.1), snappedf(at.y, 0.1), snappedf(atan2(forward.x, forward.y), 0.01), SHOULDER * 2.0 + 1.2])

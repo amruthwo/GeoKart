@@ -39,16 +39,14 @@ func _run() -> void:
 	await ticks(240)
 	for item in [1, 2, 3, 4, 5, 6]:
 		m.race.give(m.kart, item)
-		m.kart.guard = item
-		m.kart.guard_count = m.kart.item_count
+		if Race.GUARDS.has(item):
+			m.kart.guard = item
+			m.kart.guard_count = m.kart.item_count
 		m.kart.shield_time = 0.0
 		await ticks(24)
 		await snap("guard_%d" % item)
 	m._change("camera", 0)
 	m.race.give(m.kart, 5)
-	m.kart.guard = 5
-	m.kart.guard_count = 1
-	m.race._fire(m.kart, false)
 	m.race.events.append(["use", 0, 5])
 	m._race_view._react(["use", 0, 5])
 	await ticks(12)

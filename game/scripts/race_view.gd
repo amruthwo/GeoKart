@@ -4,7 +4,7 @@ extends Node3D
 
 const WORDS := {
 	"hit": ["BONK!", Color(1.0, 0.3, 0.25)], "block": ["BLOCKED!", Color(0.35, 0.9, 1.0)],
-	"steal": ["YOINK!", Color(0.4, 1.0, 0.5)], "honk": ["HOOONK!", Color(1.0, 0.8, 0.15)], "pop": ["POP!", Color(0.6, 0.9, 1.0)],
+	"steal": ["YOINK!", Color(0.4, 1.0, 0.5)], "bump": ["WHAM!", Color(1.0, 0.65, 0.2)], "honk": ["HOOONK!", Color(1.0, 0.8, 0.15)], "pop": ["POP!", Color(0.6, 0.9, 1.0)],
 }
 const HEAR := 75.0
 
@@ -12,6 +12,7 @@ var race: Race
 var _boxes := MultiMesh.new()
 var _box_shown := PackedByteArray()
 var _traps := {}
+var _sparks: CPUParticles3D
 var _cables: Array[MeshInstance3D] = []
 var _callouts: Array[Label3D] = []
 var _callout_ages := PackedFloat32Array()
@@ -66,6 +67,23 @@ func build(source: Race) -> void:
 	torus.material = SetPieces.paint(Color(1.0, 0.8, 0.2), 2.0)
 	_ring = SetPieces.add(self, torus, Vector3.ZERO)
 	_ring.visible = false
+	var bit := BoxMesh.new()
+	bit.size = Vector3(0.09, 0.09, 0.3)
+	bit.material = SetPieces.paint(Color(1.0, 0.75, 0.2), 3.0)
+	_sparks = CPUParticles3D.new()
+	_sparks.mesh = bit
+	_sparks.emitting = false
+	_sparks.one_shot = true
+	_sparks.explosiveness = 1.0
+	_sparks.lifetime = 0.45
+	_sparks.amount = 18
+	_sparks.direction = Vector3.UP
+	_sparks.spread = 80.0
+	_sparks.initial_velocity_min = 4.0
+	_sparks.initial_velocity_max = 10.0
+	_sparks.gravity = Vector3(0, -22, 0)
+	_sparks.particle_flag_align_y = true
+	add_child(_sparks)
 	for sound: String in ["box", "honk", "pop", "hit"]:
 		var player := AudioStreamPlayer.new()
 		player.stream = load("res://sounds/%s.wav" % sound)
@@ -150,14 +168,15 @@ func _react(e: Array) -> void:
 		"block":
 			_say("block", at)
 			_play("pop", at, -2.0)
-			if e[2] == Race.Item.HONK:
-				_honk(at)
-		"steal":
+		"steal", "snatch":
 			_say("steal", at)
 			_play("pop", at, -4.0, 1.3)
 		"bump":
-			if (e[1] == 0 or e[2] == 0) and e[3] > 3.0:
-				_play("hit", at, -16.0, 1.5)
+			if e[3] > 2.0:
+				_play("hit", at, lerpf(-20.0, -7.0, clampf(e[3] / 14.0, 0.0, 1.0)), 1.35 - 0.4 * clampf(e[3] / 14.0, 0.0, 1.0))
+				_spark((at + race.karts[e[2]].pos) / 2.0 + Vector3.UP * 0.5, e[3])
+			if e[3] > 9.0:
+				_say("bump", at)
 		"use":
 			match e[2]:
 				Race.Item.HONK:
@@ -168,6 +187,16 @@ func _react(e: Array) -> void:
 					_play("pop", at, -2.0)
 				Race.Item.CONE, Race.Item.OIL, Race.Item.HOOK:
 					_play("pop", at, -10.0, 0.7)
+
+
+## A puff of sparks where two karts meet.
+func _spark(at: Vector3, force: float) -> void:
+	if at.distance_to(race.karts[0].pos) > HEAR:
+		return
+	_sparks.position = at
+	_sparks.reset_physics_interpolation()
+	_sparks.initial_velocity_max = 5.0 + minf(force, 14.0) * 0.6
+	_sparks.restart()
 
 
 func _honk(at: Vector3) -> void:

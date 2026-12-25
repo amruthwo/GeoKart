@@ -8,6 +8,8 @@ signal quit_pressed
 signal make_pressed
 signal track_picked(id: String)
 signal changed(key: String, by: int)
+signal opened(page: Page)
+signal dressed(look: Dictionary)
 
 enum Page { HOME, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE }
 const RED := Color(0.95, 0.25, 0.4)
@@ -15,7 +17,7 @@ const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
 const ORANGE := Color(0.96, 0.52, 0.1)
 const PURPLE := Color(0.27, 0.18, 0.52)
-const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE", "music": "MUSIC", "sound": "SOUNDS"}
+const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
 const PER_PAGE := 5
 
 var page := Page.HOME
@@ -23,6 +25,8 @@ var values := {}
 var track_name := ""
 var custom := false                ## racing one of the player's own tracks
 var bank := 0
+var car := 0
+var prize := 0                     ## coins won in the last race
 var results: Array[Array] = []     ## [place, name, time, is player]
 var logo: Texture2D = preload("res://logo.png")
 var _rows := {}
@@ -87,15 +91,16 @@ func open(value: Page) -> void:
 		Page.GARAGE: _garage()
 		Page.SETTINGS:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-			_add_rows(["music", "sound", "camera", "style", "tilt", "smooth"], 176)
+			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth"], 176)
 		Page.PAUSE:
-			_add_rows(["music", "sound", "camera", "style", "tilt", "smooth"], 176)
+			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth"], 176)
 			_add("RESTART", Rect2(74, size.y - 120, 220, 64), ORANGE, restart_pressed.emit, 38)
 			_add("LEAVE", Rect2(334, size.y - 120, 220, 64), RED, quit_pressed.emit, 38)
 			_add_go("RESUME", 56)
 		Page.DONE:
 			_add("MENU", Rect2(74, size.y - 120, 220, 64), PURPLE, quit_pressed.emit, 38)
 			_add_go("AGAIN!", 56)
+	opened.emit(page)
 	refresh()
 	if InkButton.show_focus and get_child_count() > 0:
 		for child in get_children():
@@ -158,7 +163,14 @@ func _setup() -> void:
 
 func _garage() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-	_add_rows(["car"], 230)
+	var here := GaragePage.make(car)
+	here.car_turned.connect(func(by: int) -> void:
+		changed.emit("car", by)
+		here.set_car(car))
+	here.dressed.connect(dressed.emit)
+	here.bought.connect(func() -> void: bank = Shop.bank)
+	add_child(here)
+	move_child(here, 0)
 
 
 func _maps() -> void:
@@ -189,7 +201,11 @@ func _maps() -> void:
 
 # --- Drawing
 func _draw() -> void:
-	if page == Page.HOME:
+	if page == Page.GARAGE:
+		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(774, 0), Vector2(654, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.9))
+		draw_line(Vector2(774, 0), Vector2(654, size.y), Color(1.0, 0.3, 0.4), 8, true)
+		Ink.text(self, "GARAGE", Vector2(420, 110), 60, Color(1.0, 0.85, 0.25))
+	elif page == Page.HOME:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.5))
 		var beat := 1.0 + 0.012 * sin(Time.get_ticks_msec() * 0.004)
 		var tall := (size.y - 412.0 - 24.0) * beat
@@ -209,7 +225,6 @@ func _draw() -> void:
 			if TrackShelf.all().is_empty():
 				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)
 		Page.MULTI: _lines(["RACE FRIENDS ON THE SAME WI-FI OR HOTSPOT", "JOIN WITH A CODE, A QR CODE OR A LINK", "COMING SOON"], 260)
-		Page.GARAGE: _lines(["PAINT, WHEELS, GRAPHICS AND UPGRADES", "ARE ON THE WAY. KEEP SAVING COINS!"], 350)
 	if page != Page.PAUSE:
 		Ink.text(self, "%d COINS" % bank, Vector2(size.x - 130, size.y - 55 if page == Page.HOME else 48.0), 34, Color(1.0, 0.85, 0.25))
 	for i in results.size():
@@ -217,6 +232,8 @@ func _draw() -> void:
 		var rect := Rect2(74, 142 + i * 54, 560, 42)
 		Ink.plate(self, rect, RED if line[3] else Color(0.17, 0.11, 0.36), 8)
 		var y := rect.get_center().y + 10
+		if line[3] and prize > 0:
+			Ink.text(self, "+%d COINS" % prize, Vector2(size.x - 190, 250), 54, Color(1.0, 0.85, 0.25))
 		draw_string(Ink.FONT, Vector2(rect.position.x + 16, y), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1.0, 0.85, 0.25))
 		draw_string(Ink.FONT, Vector2(rect.position.x + 100, y), line[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
 		draw_string(Ink.FONT, Vector2(rect.position.x, y), line[2], HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x - 16, 30)

@@ -13,6 +13,7 @@ var words := ""
 var value := ""                  ## rows show this between arrows; cards show it as a caption
 var color := Color(0.27, 0.18, 0.52)
 var font_size := 34
+var ring := Color.TRANSPARENT     ## marks a choice
 var art := Callable()            ## cards: draws a picture, given (canvas, center)
 var _press_x := 0.0
 
@@ -58,6 +59,8 @@ func _draw() -> void:
 	var mid := size / 2.0
 	match look:
 		Look.PLATE:
+			if ring.a > 0.0:
+				Ink.plate(self, Rect2(Vector2.ZERO, size).grow(6), ring, 10)
 			Ink.plate(self, Rect2(Vector2.ZERO, size), tint, 10)
 			Ink.text(self, words, mid, font_size, Color.WHITE, 10, 0.0, 0.5 if disabled else 1.0)
 		Look.ROW:

@@ -15,9 +15,10 @@ const DRIFT_NEUTRAL := 0.62
 const DRIFT_IN := 1.65
 const STUNT_LENGTH := 0.62
 const MAX_COINS := 10        ## the most that affect performance
-const COIN_BONUS := 0.02     ## speed, acceleration and steering per coin
-const HIT_COINS := 3
-const HIT_TIME := 0.9
+const COIN_BONUS := 0.011    ## speed, acceleration and steering per coin
+const HIT_COINS := 2
+const RECOVERY := 1.8        ## extra acceleration while getting going again
+const HIT_TIME := 1.2
 const HIT_SHIELD := 2.4
 const STUNT_BOOST := 0.7
 const SIZE := 0.66           ## kart size compared with the models
@@ -70,6 +71,7 @@ var slick_time := 0.0
 var shove := Vector3.ZERO
 var hook_target := -1
 var hook_time := 0.0
+var hook_robbed := false
 var draft_time := 0.0  ## how long this kart has followed another closely
 var drafting := false
 var grace := 1.0       ## stretches the safe time after a hit, for players racing CPUs
@@ -183,12 +185,8 @@ func blocked(from_behind := false) -> bool:
 	guard_broke = guard
 	guard_breaks += 1
 	shield_time = maxf(shield_time, 0.6)
-	match guard:
-		Race.Item.BUBBLE: boost_time = maxf(boost_time, 0.9)
-		Race.Item.FUEL: boost_time = maxf(boost_time, 0.6)
-		Race.Item.HOOK:
-			add_coin()
-			add_coin()
+	if guard == Race.Item.BUBBLE:
+		boost_time = maxf(boost_time, 0.9)
 	spend_guard()
 	return true
 
@@ -200,25 +198,30 @@ func spend_guard() -> void:
 	guard_time = 0.0
 
 
+## Nothing sticks just after a hit, or while a tow hook pulls.
+func safe() -> bool:
+	return shield_time > 0.0 or pass_time > 0.0 or hook_target >= 0
+
+
 ## A slippery patch: the kart keeps sliding the way it was going.
 func slip(from_behind := false) -> void:
-	if shield_time > 0.0 or slick_time > 0.0 or blocked(from_behind):
+	if safe() or slick_time > 0.0 or blocked(from_behind):
 		return
-	slick_time = 1.1
-	shield_time = 1.8
+	slick_time = 1.3
+	shield_time = 2.0
 	drift_dir = 0
 	drift_time = 0.0
 	boost_time = 0.0
-	speed *= 0.75
+	speed *= 0.55
 
 
 ## Hazards and attacks that spin a kart out.
 func take_hit(from_behind := false) -> bool:
-	if shield_time > 0.0 or blocked(from_behind):
+	if safe() or blocked(from_behind):
 		return false
 	hits += 1
 	coins = maxi(coins - HIT_COINS, 0)
-	speed *= 0.35
+	speed *= 0.12
 	hit_time = HIT_TIME
 	shield_time = HIT_SHIELD * grace
 	boost_time = 0.0
@@ -290,7 +293,7 @@ func _update_speed(input: KartInput, dt: float) -> void:
 	if speed > limit:
 		speed = move_toward(speed, limit, (26.0 if on_grass else 14.0) * dt)
 	elif input.throttle > 0.0 and input.brake <= 0.0:
-		speed = move_toward(speed, limit * input.throttle, accel * power() * (1.15 - speed / (top_speed * power())) * dt)
+		speed = move_toward(speed, limit * input.throttle, accel * (RECOVERY if shield_time > 0.0 and hits > 0 else 1.0) * power() * (1.15 - speed / (top_speed * power())) * dt)
 	if input.brake > 0.0:
 		speed = move_toward(speed, -8.0, (38.0 if speed > 0 else 10.0) * input.brake * dt)
 	elif input.throttle <= 0.0:

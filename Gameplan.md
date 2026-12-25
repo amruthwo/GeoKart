@@ -69,33 +69,36 @@ Players can also pick a style kit and add their own landmarks or colors in the t
 
 ## Coins and hazards
 
-- Each coin adds 2% to speed, acceleration and steering. The performance meter holds 10.
-- Every coin collected, including those past 10, also goes into a bank that hits can't touch. The bank will pay for vehicle upgrades between races.
-- Prices and upgrades are drafted under "Coin shop" below.
-- Hitting a hazard, or being hit by another racer, takes 3 coins off the meter and causes a spin-out, followed by a short grace period.
+- Each coin adds 1.1% to speed, acceleration and steering. The performance meter holds 10.
+- Every coin collected, including those past 10, also goes into a bank that hits can't touch. The bank pays for everything in the garage.
+- Hitting a hazard, or being hit by another racer, takes 2 coins off the meter and causes a heavy spin-out. A short grace period follows, with quicker acceleration to get back in the race.
 
 ## Power-ups
 
-One item is held at a time, from item boxes. Racers further back get stronger items. Every item is both a shield and a weapon, with one rule: **raise it to guard, let go to attack.**
+One item is held at a time, from item boxes. Racers further back get stronger items. Three items can be raised: **raise it to guard, let go to attack.** The other three work the moment they're used, even with something raised.
 
 - **Touch:** tap the item to raise it, tap again to fire. Swipe the steering side up or down to aim ahead or behind, up to about a second before tapping or just after. A swipe and one tap fires straight away. Tilt steering uses the same swipe area.
 - **Gamepad:** hold the left trigger or bumper to raise, let go to fire, and push the stick up or down to aim.
 - **Spare slot:** raising an item frees its slot, so another can be collected while guarding.
 
-| Item | Raised | Fired |
+| Item | Raised | Used |
 |---|---|---|
-| Traffic Cone | Blocks one hit from behind | Thrown ahead, or dropped behind. Spins karts out |
-| Oil Change | Blocks one hit from behind and spills a slick | Splashes ahead or behind. Karts lose grip |
-| Premium Fuel | Blocks one hit from behind with a small boost | One big boost, or three small ones for the back half |
-| Tow Hook | Blocks one hit from the front and gains 2 coins | Reels in the racer ahead, steals 2 coins and slingshots past |
+| Traffic Cone | Blocks one hit from behind. Anyone who rear-ends it spins out | Thrown ahead, or dropped behind. Spins karts out |
+| Oil Change | Blocks one hit from behind. Anyone who rear-ends it spins out | Splashes ahead or behind. Karts lose grip |
 | Bubble Wrap | Blocks one hit from any side and bounces karts away, for 8 seconds | Bursts, shoving neighbors, with a small boost |
-| Road Rage | Blocks one hit from any side and honks back, for 5 seconds | A shockwave that shoves neighbors and clears traps |
+| Premium Fuel | Can't be raised | One big boost, or three small ones for the back half |
+| Tow Hook | Can't be raised | Pulls alongside the racer ahead and slings past. Steals the item they have raised, or 2 coins |
+| Road Rage | Can't be raised | A shockwave that slows neighbors and clears traps |
 
-**Ideas for later:** Runaway Tire (bounces off walls), Pothole (stays for the lap), Speed Trap (tickets fast racers 3 coins), Car Wash (clears effects), Rush Hour (traffic for the leaders) and Detour (scrambles the road signs). Each needs a guard as well as an attack.
+Item boxes come back after 2.5 seconds, or almost at once when a lone player is about to reach empty ones.
+
+**Ideas for later:** Runaway Tire (bounces off walls), Pothole (stays for the lap), Speed Trap (tickets fast racers 3 coins), Car Wash (clears effects), Rush Hour (traffic for the leaders) and Detour (scrambles the road signs).
 
 ## CPU racers
 
-Seven rivals drive with the same controls and rules as players. Difficulty changes their speed, how fast they react, how often they guard and how gently they keep the pack together. In a race, heavier vehicles are harder to shove and lighter ones accelerate faster.
+Seven rivals drive with the same controls and rules as players. Difficulty changes their speed, how fast they react, how often they guard and how gently they keep the pack together. After the player takes a hit, rivals ease off for up to 13 seconds.
+
+Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, acceleration, steering and weight from 0 to 5. `tests/balance.gd` races them all against each other, and all 11 lap within about 1% of the same time.
 
 ## Handling
 
@@ -123,8 +126,8 @@ Every car has its own body, built by `tools/make_cars.py`. Each exaggerates what
 
 ## Music and sound
 
-- Two original lo-fi tunes, one for day and one for night, made by `tools/make_music.py`.
-- Each is recorded at five tempos, from 74 to 98 beats a minute. The music speeds up a notch with each third of the race, on reaching the top three, and in the lead. It changes on a bar line and never rises in pitch.
+- Four radio stations, each with an original day and night tune: **Turbo FM** (electro funk), **Pixel 8-Bit** (chiptune), **Surf Rock** and **Lo-Fi**. Made by `tools/make_radio.py` and `tools/make_music.py`.
+- Every tune is recorded at five tempos. The music speeds up a notch with each third of the race, on reaching the top three, and in the lead. It changes on a bar line and never rises in pitch.
 - Pausing makes it sound like it's in the next room.
 - Engines and tires stay in the background. Music and sounds have separate volumes.
 
@@ -136,32 +139,33 @@ Everything happens on the phone, with no GeoKart server. Streets, water, parks a
 - **Stops:** tap up to 12 places, and the game finds a loop through them. It avoids using the same street twice.
 - **Draw:** drag a finger along the streets. Ending near the start makes a loop, otherwise it's A to B.
 
-Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Tracks can be up to 9 km and raced by day, at sunset or at night. Still to come: sharing tracks with friends, famous landmarks, and signs with more jokes.
+Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Tracks can be up to 9 km and raced by day, at sunset or at night. Still to come: sharing tracks with friends, and signs with more jokes.
 
 - **Bridges and tunnels:** the map says which roads are bridges, tunnels and ramps, and how they stack. The race climbs over, dives under, and passes below other streets. Long bridges over water get towers and cables.
 - **No cliffs:** some elevation tiles are blank. They're filled in from coarser ones, and the road has a maximum steepness whatever the data says.
-- **Regional looks:** 17 kits, chosen by location, set the roofs, balconies, building heights, trees and roadside things. Turkey gets hipped tile roofs, balconies, simit carts, and hot-air balloons.
+- **Regional looks:** 121 local styles, 18 of them national parks and other wild places, built on 17 base kits. The closest one to the track sets the roofs, colors, balconies, trees, farmland, street life and what hangs on the walls. Adding one is a single line in `region.gd`. `tests/shot_themes.gd` takes pictures of any style.
+- **Landmarks:** famous buildings stand in their real places when a track passes within about 500 m, and well-known bridges get their own color and towers. Each is a simple model that reads at a glance at racing speed.
+- **Still missing:** land is only drawn about 290 m either side of the road, so there's no view down into the Grand Canyon. That needs a second, coarser layer of real terrain out to several kilometers.
 - **Layers of scenery:** crowds, lamps and bunting by the road, then houses, then side streets with parked cars, then hills shaped by the real horizon. Generated houses fill gaps where the map has none.
 - **Satellite view:** only colors the ground. At 10 m per pixel it can't show buildings or signs.
 - **Older tracks** saved with their route are rebuilt when the track maker improves.
 
-## Coin shop (draft)
+## Garage and coin shop
 
-A race earns very roughly 20 to 60 coins, to be checked against real play.
+The garage shows each car on a turntable, with bars for its stats. Anything can be tried on before buying.
 
 | Kind | Price | Notes |
 |---|---|---|
-| Paint | 150 | First few colors free |
-| Wheels | 300 to 600 | |
-| Graphics, such as stripes, flames and plates | 250 to 800 | |
-| New cars | 1,000 to 2,500 | A few available from the start |
-| Acceleration, steering or top speed | 400, 1,000, 2,200, 4,500 | Four levels, each worth about 1.5% |
+| Paint | 100 to 1,200 | Four are free. Works on every car |
+| Rims | 300 to 800 | Works on every car |
+| Graphics, such as stripes and flames | 250 to 800 | Works on every car |
+| Speed, acceleration or steering | 150, 400, 900, 1,800 | Four levels of half a point each, for one car |
 
-Fully upgrading one car costs 24,300 coins, so it's a long-term goal. Upgrades should give an edge without deciding races, and multiplayer hosts can switch them off.
+Finishing pays 40 coins for first place down to 5 for eighth, with 25% more on Normal and 50% more on Hard. Fully upgrading one car costs 9,750 coins and adds about 2.4% to its top speed. Multiplayer hosts will be able to switch upgrades off.
 
 ## The ten cups (draft)
 
-Four races each. Two are finished: Las Vegas and San Francisco. The rest are ideas chosen for variety in hills, water, streets and look.
+Four races each. Four are finished: Las Vegas, San Francisco, Istanbul and Ankara. The rest are ideas chosen for variety in hills, water, streets and look.
 
 | Cup | Race 1 | Race 2 | Race 3 | Race 4 |
 |---|---|---|---|---|

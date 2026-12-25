@@ -6,29 +6,32 @@ extends RefCounted
 enum Item { NONE, CONE, OIL, BUBBLE, FUEL, HONK, HOOK }
 
 const ITEM_NAMES: Array[String] = ["", "TRAFFIC CONE", "OIL CHANGE", "BUBBLE WRAP", "PREMIUM FUEL", "ROAD RAGE", "TOW HOOK"]
-## Every item can guard or attack. Raised, it blocks one hit: [from the front, from behind, seconds it lasts].
-## The two that cover every side go off by themselves when their time runs out.
+## These can be raised first. Raised, one blocks a hit: [from the front, from behind, seconds it lasts].
+## Bubble wrap covers every side but bursts when its time runs out. Whoever drives into a raised item gets
+## it too. Everything else works the moment it's pressed.
 const GUARDS := {
 	Item.CONE: [false, true, INF],
 	Item.OIL: [false, true, INF],
 	Item.BUBBLE: [true, true, 8.0],
-	Item.FUEL: [false, true, INF],
-	Item.HONK: [true, true, 5.0],
-	Item.HOOK: [true, false, INF],
 }
 const BURST_REACH := 9.0
 ## Chance of each item for the leader and for last place. Everyone else is in between.
 const ODDS_FIRST: Array[float] = [0, 3.0, 3.0, 3.0, 0.6, 1.2, 0.0]
 const ODDS_LAST: Array[float] = [0, 1.0, 0.4, 1.0, 4.0, 2.0, 3.5]
 const BOX_REACH := 1.7
-const BOX_RESPAWN := 5.0
+const BOX_RESPAWN := 2.5
+const BOX_AHEAD := 60.0    ## a lone player this close to an empty box gets it back at once
 const SHUFFLE_TIME := 1.1
 const HONK_REACH := 17.0
 const HOOK_REACH := 110.0
-const HOOK_TIME := 3.6
+const HOOK_TIME := 4.0
+const HOOK_PAST := 4.5     ## the cable lets go this far in front of whoever it grabbed
+const HOOK_ASIDE := 2.6
 const WIND_UP := 0.9       ## how long CPUs show an item before throwing it at the player
 const TRAP_LIFE := 24.0
+const MERCY_TIME := 13.0
 const LOB_TIME := 0.85
+const BOUNCE := 0.45       ## how springy bumps are
 const KART_RADIUS := 0.98
 # Slipstream: stay close behind another kart for a moment to earn a boost.
 const DRAFT_NEAR := 2.5
@@ -61,6 +64,7 @@ var box_waits := PackedFloat32Array()
 var traps: Array[Trap] = []
 var order: Array[int] = []          ## kart ids, first place first
 var events: Array[Array] = []       ## things that just happened, for sounds and effects
+var mercy := 0.0      ## counts down after a lone player is hit, while rivals ahead ease off
 var helped := false   ## a lone player against CPUs gets the benefit of the doubt
 var _rng := RandomNumberGenerator.new()
 var _next_trap := 0
@@ -68,7 +72,7 @@ var _breaks := PackedInt32Array()
 var _hits := PackedInt32Array()
 
 
-func _init(source: Track, cars: Array[int], lap_count: int, seed: int) -> void:
+func _init(source: Track, cars: Array[int], lap_count: int, seed: int, upgrades := []) -> void:
 	track = source
 	laps = lap_count
 	_rng.seed = seed
@@ -76,7 +80,7 @@ func _init(source: Track, cars: Array[int], lap_count: int, seed: int) -> void:
 	for i in cars.size():
 		var kart := KartSim.new()
 		kart.id = i
-		Garage.tune(kart, cars[i])
+		Garage.tune(kart, cars[i], upgrades if i == 0 else [])
 		# The player lines up near the back, with a few karts to chase and a couple behind.
 		var slot := i
 		if cars.size() > 1:
@@ -122,9 +126,14 @@ func ahead_of(from: float, to: float) -> float:
 func step(inputs: Array[KartInput], dt: float) -> void:
 	events.clear()
 	time += dt
+	mercy = maxf(mercy - dt, 0.0)
 	pickups.tick(dt)
 	for i in box_waits.size():
 		box_waits[i] = maxf(box_waits[i] - dt, 0.0)
+		if helped and box_waits[i] > 0.3:
+			var gap := ahead_of(karts[0].hit.dist, boxes[i].x)
+			if gap > 0.0 and gap < BOX_AHEAD:
+				box_waits[i] = 0.3
 	for i in karts.size():
 		var kart := karts[i]
 		_update_hook(kart, dt)
@@ -141,6 +150,8 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 	for kart in karts:
 		if kart.hits > _hits[kart.id]:
 			events.append(["hit", kart.id])
+			if helped and kart.id == 0:
+				mercy = MERCY_TIME
 		_hits[kart.id] = kart.hits
 		if kart.guard_breaks > _breaks[kart.id]:
 			_breaks[kart.id] = kart.guard_breaks
@@ -148,8 +159,6 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 			# These two hit back when something runs into them.
 			if kart.guard_broke == Item.OIL:
 				_drop(kart, Item.OIL, -3.4)
-			elif kart.guard_broke == Item.HONK:
-				_honk(kart)
 	_rank()
 
 
@@ -194,13 +203,17 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 		if kart.item_wait <= 0.0:
 			# A little luck for the player: items as if one or two places further back.
 			give(kart, roll_item(mini(kart.rank + 2, karts.size()) if helped and kart.id == 0 else kart.rank))
-	if input.raise and kart.guard == Item.NONE and kart.item != Item.NONE:
-		kart.guard = kart.item
-		kart.guard_count = kart.item_count
-		kart.guard_time = 0.0
-		kart.item = Item.NONE
-		kart.item_count = 0
-		events.append(["guard", kart.id, kart.guard])
+	if input.raise and kart.item != Item.NONE and kart.hit_time <= 0.0:
+		if not GUARDS.has(kart.item):
+			_use(kart)
+			return
+		if kart.guard == Item.NONE:
+			kart.guard = kart.item
+			kart.guard_count = kart.item_count
+			kart.guard_time = 0.0
+			kart.item = Item.NONE
+			kart.item_count = 0
+			events.append(["guard", kart.id, kart.guard])
 	if kart.guard == Item.NONE:
 		return
 	kart.guard_time += dt
@@ -215,17 +228,10 @@ func give(kart: KartSim, item: Item) -> void:
 	events.append(["item", kart.id, item])
 
 
-func _fire(kart: KartSim, backward: bool) -> void:
-	var item := kart.guard as Item
+## Items that can't be raised.
+func _use(kart: KartSim) -> void:
+	var item := kart.item as Item
 	match item:
-		Item.CONE, Item.OIL:
-			var trap := _drop(kart, item, -3.4)
-			if not backward:
-				trap.dist = track.on_road(kart.hit.dist + 2.0)
-				trap.speed = maxf(kart.speed, 12.0) + 24.0
-		Item.BUBBLE:
-			kart.boost_time = maxf(kart.boost_time, 0.8)
-			_shove_nearby(kart, BURST_REACH, 13.0, 0.8, 0)
 		Item.FUEL:
 			kart.boost_time = maxf(kart.boost_time, 1.0 if kart.rank * 2 > karts.size() else 1.5)
 		Item.HONK:
@@ -237,6 +243,22 @@ func _fire(kart: KartSim, backward: bool) -> void:
 				return   # Nobody in range, so keep the hook.
 			kart.hook_target = target
 			kart.hook_time = HOOK_TIME
+	events.append(["use", kart.id, item])
+	kart.item_count -= 1
+	if kart.item_count <= 0:
+		kart.item = Item.NONE
+
+
+func _fire(kart: KartSim, backward: bool) -> void:
+	var item := kart.guard as Item
+	if item == Item.BUBBLE:
+		kart.boost_time = maxf(kart.boost_time, 0.8)
+		_shove_nearby(kart, BURST_REACH, 13.0, 0.6, 0)
+	else:
+		var trap := _drop(kart, item, -3.4)
+		if not backward:
+			trap.dist = track.on_road(kart.hit.dist + 2.0)
+			trap.speed = maxf(kart.speed, 12.0) + 24.0
 	events.append(["use", kart.id, item])
 	kart.spend_guard()
 
@@ -254,7 +276,7 @@ func _drop(kart: KartSim, kind: Item, offset: float) -> Trap:
 
 
 func _honk(kart: KartSim) -> void:
-	_shove_nearby(kart, HONK_REACH, 17.0, 0.6, 1)
+	_shove_nearby(kart, HONK_REACH, 17.0, 0.4, 1)
 	for i in range(traps.size() - 1, -1, -1):
 		if absf(ahead_of(kart.hit.dist, traps[i].dist)) < HONK_REACH and traps[i].owner != kart.id:
 			traps.remove_at(i)
@@ -262,7 +284,7 @@ func _honk(kart: KartSim) -> void:
 
 func _shove_nearby(kart: KartSim, reach: float, push: float, slow: float, coins: int) -> void:
 	for other in karts:
-		if other == kart or other.pos.distance_to(kart.pos) > reach or other.shield_time > 0.0:
+		if other == kart or other.pos.distance_to(kart.pos) > reach or other.safe():
 			continue
 		if other.blocked(other.progress > kart.progress):
 			continue
@@ -290,34 +312,51 @@ func hook_candidate(kart: KartSim) -> int:
 	return best
 
 
+## Reels a kart in beside its target, robs it on the way by, and lets go once it's past.
 func _update_hook(kart: KartSim, dt: float) -> void:
 	if kart.hook_target < 0:
 		return
 	var target := karts[kart.hook_target]
 	var gap := target.progress - kart.progress
 	kart.hook_time -= dt
-	if gap < 3.2:
-		if not target.blocked(true):
-			var stolen := mini(target.coins, 2)
-			target.coins -= stolen
-			for i in stolen:
-				kart.add_coin()
-			target.speed *= 0.8
-			events.append(["steal", kart.id])
-		kart.boost_time = maxf(kart.boost_time, 1.1)
-		kart.pass_time = 0.7
-		# Swing out to the side with more room, to pass instead of ramming.
-		kart.shove += kart.hit.right * (-9.0 if target.hit.lateral > 0.0 else 9.0)
+	if gap < 2.0 and not kart.hook_robbed:
+		kart.hook_robbed = true
+		_rob(kart, target)
+	if gap < -HOOK_PAST or kart.hook_time <= 0.0:
+		if kart.hook_robbed:
+			kart.boost_time = maxf(kart.boost_time, 0.7)
+		kart.pass_time = 0.6
 		kart.hook_target = -1
-	elif kart.hook_time <= 0.0 or kart.hit_time > 0.0:
-		kart.hook_target = -1
+		kart.hook_robbed = false
+		return
+	kart.speed = move_toward(kart.speed, clampf(target.speed + 24.0, 34.0, 60.0), 90.0 * dt)
+	# Aim beside the target, on whichever side has more road. The cable follows the road too, so it
+	# never drags anyone through a wall.
+	var side := -1.0 if target.hit.lateral > 0.0 else 1.0
+	var beside := clampf(target.hit.lateral + side * HOOK_ASIDE, -track.half_width, track.half_width)
+	var to := track.surface_at(kart.hit.dist + 12.0, beside) - kart.pos
+	var heading := atan2(-to.x, -to.z)
+	kart.yaw = lerp_angle(kart.yaw, heading, 1.0 - exp(-9.0 * dt))
+	kart.travel = lerp_angle(kart.travel, heading, 1.0 - exp(-9.0 * dt))
+
+
+## Takes the target's raised item, or 2 coins if there isn't one.
+func _rob(kart: KartSim, target: KartSim) -> void:
+	if target.guard != Item.NONE:
+		var item := target.guard as Item
+		target.spend_guard()
+		if kart.item == Item.NONE:
+			kart.item_wait = 0.0
+			kart.item = item
+			kart.item_count = 1
+		events.append(["snatch", kart.id, item])
 	else:
-		kart.speed = move_toward(kart.speed, clampf(target.speed + 24.0, 34.0, 60.0), 90.0 * dt)
-		# The cable steers too, following the road so it never drags anyone through a wall.
-		var to := track.surface_at(kart.hit.dist + 12.0, target.hit.lateral) - kart.pos
-		var heading := atan2(-to.x, -to.z)
-		kart.yaw = lerp_angle(kart.yaw, heading, 1.0 - exp(-9.0 * dt))
-		kart.travel = lerp_angle(kart.travel, heading, 1.0 - exp(-9.0 * dt))
+		var stolen := mini(target.coins, 2)
+		target.coins -= stolen
+		for i in stolen:
+			kart.add_coin()
+		events.append(["steal", kart.id])
+	target.speed *= 0.8
 
 
 func _update_traps(dt: float) -> void:
@@ -386,8 +425,6 @@ func threats(kart: KartSim) -> Array[Array]:
 			found.append([Item.HOOK, back, aside, true])
 		elif back > 1.0 and back < 38.0 and (other.guard == Item.CONE or other.guard == Item.OIL):
 			found.append([other.guard, back, aside, false])
-		elif back > -3.0 and back < HONK_REACH + 4.0 and other.guard == Item.HONK:
-			found.append([Item.HONK, maxf(back, 0.0), aside, false])
 		elif back > 1.0 and back < 22.0 and other.speed > kart.speed + 2.5:
 			found.append([Item.NONE, back, aside, false])
 	found.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1] if a[3] == b[3] else a[3])
@@ -401,7 +438,7 @@ func _bump_karts() -> void:
 		for j in range(i + 1, karts.size()):
 			var a := karts[i]
 			var b := karts[j]
-			if a.hook_target == j or b.hook_target == i or a.pass_time > 0.0 or b.pass_time > 0.0:
+			if a.hook_target >= 0 or b.hook_target >= 0 or a.pass_time > 0.0 or b.pass_time > 0.0:
 				continue
 			var apart := b.pos - a.pos
 			if absf(apart.y) > 1.5:
@@ -415,12 +452,15 @@ func _bump_karts() -> void:
 			var overlap := KART_RADIUS * 2.0 - gap
 			a.pos -= n * overlap * share
 			b.pos += n * overlap * (1.0 - share)
-			var closing := (a.velocity() - b.velocity()).dot(n)
+			if _touch_guard(a, b) or _touch_guard(b, a):
+				continue
+			var closing := (a.velocity() + a.shove - b.velocity() - b.shove).dot(n)
 			if closing <= 0.0:
 				continue
-			var push := minf(closing, 12.0) * 0.7 + 1.5
-			a.shove -= n * push * share * (0.2 if a.guard == Item.BUBBLE else 1.0)
-			b.shove += n * push * (1.0 - share) * (0.2 if b.guard == Item.BUBBLE else 1.0)
+			# The two swap momentum: a heavy kart barely notices, a light one goes flying.
+			var punch := closing * (1.0 + BOUNCE) + 2.0
+			_knock(a, -n * punch * share * (0.2 if a.guard == Item.BUBBLE else 1.0))
+			_knock(b, n * punch * (1.0 - share) * (0.2 if b.guard == Item.BUBBLE else 1.0))
 			# Bubble Wrap turns a nudge into a big bounce. A boosting ram shakes a coin loose.
 			for pair: Array in [[a, b, 1.0], [b, a, -1.0]]:
 				var hitter: KartSim = pair[0]
@@ -429,9 +469,41 @@ func _bump_karts() -> void:
 					continue
 				if hitter.guard == Item.BUBBLE:
 					other.shove += n * float(pair[2]) * 9.0 / other.weight
-					other.speed *= 0.85
+					other.speed *= 0.7
 					other.shield_time = 0.5
 				elif hitter.boost_time > 0.0 and other.boost_time <= 0.0 and closing > 6.0:
 					other.coins = maxi(other.coins - 1, 0)
 					other.shield_time = 0.8
 			events.append(["bump", i, j, closing])
+
+
+## Changes a kart's motion by this much: along its nose as speed, sideways as a slide.
+func _knock(kart: KartSim, change: Vector3) -> void:
+	var nose := Vector3(-sin(kart.travel), 0, -cos(kart.travel))
+	var along := change.dot(nose)
+	var aside := change - nose * along
+	kart.speed = clampf(kart.speed + along, -6.0, kart.boost_speed * 1.15)
+	kart.shove += aside * 1.3
+	# A hard knock to the side breaks a drift and twists the nose.
+	if aside.length() > 4.0:
+		kart.drift_dir = 0
+		kart.drift_time = 0.0
+		kart.yaw += clampf(-aside.dot(kart.hit.right) * 0.035, -0.3, 0.3)
+
+
+## Driving into the back of someone holding a cone or an oil can means getting it in the face.
+func _touch_guard(holder: KartSim, other: KartSim) -> bool:
+	if holder.guard != Item.CONE and holder.guard != Item.OIL:
+		return false
+	if track.ahead(other.hit.dist, holder.hit.dist) < KART_RADIUS * 0.8 or other.safe():
+		return false
+	var item := holder.guard as Item
+	holder.guard_broke = item
+	holder.guard_breaks += 1
+	holder.spend_guard()
+	holder.shield_time = maxf(holder.shield_time, 0.4)
+	if item == Item.CONE:
+		other.take_hit()
+	else:
+		other.slip()
+	return true

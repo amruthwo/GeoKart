@@ -93,7 +93,7 @@ func _draw_slipstream(kart: KartSim) -> void:
 
 
 func _draw_hook(kart: KartSim) -> void:
-	if kart.item != Race.Item.HOOK and kart.guard != Race.Item.HOOK:
+	if kart.item != Race.Item.HOOK:
 		return
 	var label := Vector2(size.x - 385, size.y - 372)
 	var target := race.hook_candidate(kart)

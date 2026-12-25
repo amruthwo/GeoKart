@@ -176,7 +176,7 @@ def render(job):
     peak = np.abs(mix).max()
     mix = np.where(np.abs(mix) > 0.6, np.sign(mix) * (0.6 + 0.35 * np.tanh((np.abs(mix) - 0.6) / 0.35)), mix)
     raw = (mix.T * 32767).astype("<i2").tobytes()
-    path = Path(folder) / f"{name}_{bpm}.ogg"
+    path = Path(folder) / f"lofi_{name}_{bpm}.ogg"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", "1", str(path)], input=raw, check=True)
     return f"{path.name}: {total / RATE:.2f} s, peak {peak:.2f}, {path.stat().st_size // 1024} KB"
 

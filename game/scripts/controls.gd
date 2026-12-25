@@ -36,6 +36,7 @@ var _aim_shown := 0        ## when the current aim was picked
 var _swipe_from := Vector2.ZERO
 var _swipe_time := 0
 var _item_finger := -1
+var _used := false         ## this press used an item, so letting go shouldn't fire the raised one
 var _guard_held := false   ## gamepad or keyboard guard button
 var _wheel_turn := 0.0
 var _dial := 0.0
@@ -111,11 +112,17 @@ func read() -> KartInput:
 	return input
 
 
+## True when the next press uses an item straight away, even with something else raised.
+func _instant() -> bool:
+	return kart != null and kart.item != 0 and not Race.GUARDS.has(kart.item)
+
+
 ## Buttons: hold to raise, let go to fire.
 func _hold_guard(down: bool) -> void:
 	if down and not _guard_held:
 		_raise = true
-	elif _guard_held and not down:
+		_used = _instant()
+	elif _guard_held and not down and not _used:
 		_shoot()
 	_guard_held = down
 
@@ -144,7 +151,9 @@ func _shoot() -> void:
 func _press_item() -> void:
 	if kart == null:
 		return
-	if aim_now() != 0 or kart.guard != 0:
+	if _instant():
+		_raise = true
+	elif aim_now() != 0 or kart.guard != 0:
 		_raise = true
 		_shoot()
 	else:
@@ -374,7 +383,8 @@ func _draw_aim(at: Vector2) -> void:
 
 ## The big button shows what the next press will use. A second item waits beside it.
 func _draw_item(at: Vector2) -> void:
-	var up := kart.guard != 0
+	var now := _instant()
+	var up := kart.guard != 0 and not now
 	var kind := kart.guard if up else kart.item
 	var count := kart.guard_count if up else kart.item_count
 	var shuffle := 1 + int(kart.item_wait * 14.0) % 6
@@ -387,6 +397,12 @@ func _draw_item(at: Vector2) -> void:
 			ItemArt.icon(self, kart.item if kart.item != 0 else shuffle, spare, 23)
 	elif kart.item_wait > 0.0:
 		kind = shuffle
+	if now and kart.guard != 0:
+		# What's raised stays up while this one is used.
+		var raised := at + Vector2(-112, -34)
+		draw_circle(raised, 46 + 3 * sin(Time.get_ticks_msec() * 0.012), Color(1, 1, 1, 0.22))
+		Ink.glass(self, 32, raised, 36)
+		ItemArt.icon(self, kart.guard, raised, 23)
 	Ink.glass(self, 40, at, 74, _item_finger != -1)
 	if kind == 0:
 		return
@@ -398,7 +414,9 @@ func _draw_item(at: Vector2) -> void:
 	var aim := aim_now()
 	var throws: bool = kind == Race.Item.CONE or kind == Race.Item.OIL
 	var hint := "TAP TO RAISE"
-	if mode == Mode.PAD:
+	if now:
+		hint = "PRESS LT TO USE" if mode == Mode.PAD else "TAP TO USE"
+	elif mode == Mode.PAD:
 		hint = "LET GO TO FIRE" if up else "HOLD LT TO RAISE"
 	elif up or aim != 0:
 		hint = "TAP TO FIRE"

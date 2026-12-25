@@ -260,9 +260,9 @@ func _test_coins(track: Track) -> void:
 	var full := KartSim.new()
 	for i in 15:
 		full.add_coin()
-	check(full.coins == 10 and full.collected == 15 and is_equal_approx(full.power(), 1.2), "ten coins fill the meter for 20%, and extras still count")
+	check(full.coins == 10 and full.collected == 15 and is_equal_approx(full.power(), 1.0 + 10 * KartSim.COIN_BONUS), "ten coins fill the meter for 11%, and extras still count")
 	full.take_hit()
-	check(full.coins == 7 and full.collected == 15, "a hit lowers the meter but not the coins earned")
+	check(full.coins == 10 - KartSim.HIT_COINS and full.collected == 15, "a hit lowers the meter but not the coins earned")
 	var speeds: Array[float] = []
 	for coins: int in [0, 10]:
 		var kart := KartSim.new()
@@ -273,7 +273,7 @@ func _test_coins(track: Track) -> void:
 		for i in 200:
 			kart.step(bot.drive(kart, track), track, 1.0 / 60)
 		speeds.append(kart.speed)
-	check(absf(speeds[1] / speeds[0] - 1.2) < 0.02, "coins raise top speed (%.1f to %.1f m/s)" % speeds)
+	check(absf(speeds[1] / speeds[0] - (1.0 + 10 * KartSim.COIN_BONUS)) < 0.02, "coins raise top speed (%.1f to %.1f m/s)" % speeds)
 	var pickups := Pickups.new(track)
 	var kart := KartSim.new()
 	kart.place(track, pickups.coins[0].x, pickups.coins[0].y)
@@ -293,7 +293,7 @@ func _test_hazards(track: Track) -> void:
 	kart.speed = 30.0
 	pickups.step(kart, 1.0 / 60)
 	pickups.step(kart, 1.0 / 60)
-	check(kart.coins == 4 and kart.hits == 1 and kart.speed < 15.0, "a hazard costs three coins, once")
+	check(kart.coins == 7 - KartSim.HIT_COINS and kart.hits == 1 and kart.speed < 15.0, "a hazard costs two coins, once")
 	var fair := true
 	for name: String in ["test_loop", "las_vegas", "san_francisco"]:
 		var t := Track.load_file("res://tracks/%s.json" % name)
