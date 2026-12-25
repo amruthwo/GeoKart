@@ -13,7 +13,12 @@ const TIER_BOOSTS: Array[float] = [0.6, 1.2, 2.0]
 const DRIFT_OUT := 0.06
 const DRIFT_NEUTRAL := 0.62
 const DRIFT_IN := 1.65
-const STUNT_LENGTH := 0.5
+const STUNT_LENGTH := 0.62
+const MAX_COINS := 10
+const COIN_BONUS := 0.02     ## speed, acceleration and steering per coin
+const HIT_COINS := 3
+const HIT_TIME := 0.9
+const HIT_SHIELD := 2.4
 const STUNT_BOOST := 0.7
 const BODY := 1.1
 
@@ -40,7 +45,12 @@ var on_grass := false
 var wall_hits := 0
 var braking := false
 var stunt_time := 0.0  ## counts down while a stunt plays
-var stunt_kind := 0    ## -1 roll left, 0 flip, 1 roll right
+var stunt_kind := 0    ## 0 flip, 1 roll, 2 flat spin
+var stunt_dir := 1     ## which way rolls and spins go
+var coins := 0
+var hit_time := 0.0    ## counts down while spinning out
+var shield_time := 0.0 ## can't be hit again until this runs out
+var hits := 0
 var stunts := 0
 var hit: Track.Hit
 
@@ -80,6 +90,10 @@ func drift_tier() -> int:
 
 func step(input: KartInput, track: Track, dt: float) -> void:
 	lap_time += dt
+	shield_time = maxf(shield_time - dt, 0.0)
+	if hit_time > 0.0:
+		hit_time = maxf(hit_time - dt, 0.0)
+		input = KartInput.new()
 	steer = move_toward(steer, clampf(input.steer, -1, 1), 9.0 * dt)
 	braking = input.brake > 0.0
 	_update_drift(input, dt)
@@ -90,7 +104,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 		# Steering out of the drift holds a nearly straight slide; steering in hooks around tight corners.
 		rate = -drift_dir * drift_rate * drift_turn()
 	var speed_factor := clampf(absf(speed) / 9.0, 0.0, 1.0) * signf(speed)
-	yaw += rate * speed_factor * (1.0 if grounded else 0.35) * dt
+	yaw += rate * power() * speed_factor * (1.0 if grounded else 0.35) * dt
 	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1)
 	travel = lerp_angle(travel, yaw, 1.0 - exp(-hold * dt))
 
@@ -107,7 +121,34 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 			boost_time = maxf(boost_time, 1.0)
 			_pad_window = 0.25
 	if _pad_window > 0.0 and _press_window > 0.0 and not _stunt_pending:
-		_start_stunt(6.5)
+		_start_stunt(8.8)
+
+
+## Every coin makes the kart a little better at everything.
+func power() -> float:
+	return 1.0 + COIN_BONUS * coins
+
+
+func add_coin() -> bool:
+	if coins >= MAX_COINS:
+		return false
+	coins += 1
+	return true
+
+
+## Called for hazards now, and for other racers' items and bumps later.
+func take_hit() -> bool:
+	if shield_time > 0.0:
+		return false
+	hits += 1
+	coins = maxi(coins - HIT_COINS, 0)
+	speed *= 0.35
+	hit_time = HIT_TIME
+	shield_time = HIT_SHIELD
+	boost_time = 0.0
+	drift_dir = 0
+	drift_time = 0.0
+	return true
 
 
 ## Turn strength of the current drift, from DRIFT_OUT to DRIFT_IN.
@@ -117,7 +158,10 @@ func drift_turn() -> float:
 
 
 func _start_stunt(launch: float) -> void:
-	stunt_kind = 0 if absf(steer) < 0.3 else (1 if steer > 0 else -1)
+	# Looks random to players but follows from the race itself, so networked games stay in step.
+	var roll := hash(Vector3i((pos * 8.0).round()) + Vector3i(stunts, 0, 0))
+	stunt_kind = (stunt_kind + 1 + roll % 2) % 3
+	stunt_dir = int(signf(steer)) if absf(steer) > 0.3 else (1 if (roll >> 4) % 2 else -1)
 	stunt_time = STUNT_LENGTH
 	stunts += 1
 	_stunt_pending = true
@@ -137,7 +181,7 @@ func _update_drift(input: KartInput, dt: float) -> void:
 	_pad_window = maxf(_pad_window - dt, 0.0)
 	_press_window = 0.25 if pressed else maxf(_press_window - dt, 0.0)
 	if pressed and not grounded and not _hopping and not _stunt_pending:
-		_start_stunt(4.5)
+		_start_stunt(7.0)
 	elif pressed and grounded and _pad_window <= 0.0:
 		vertical = 3.2
 		pos.y += 0.13
@@ -163,13 +207,13 @@ func _update_drift(input: KartInput, dt: float) -> void:
 func _update_speed(input: KartInput, dt: float) -> void:
 	boost_time = maxf(boost_time - dt, 0.0)
 	if boost_time > 0.0:
-		speed = move_toward(speed, boost_speed * (GRASS_BOOST if on_grass else 1.0), 45.0 * dt)
+		speed = move_toward(speed, boost_speed * power() * (GRASS_BOOST if on_grass else 1.0), 45.0 * dt)
 		return
-	var limit := top_speed * (GRASS_LIMIT if on_grass else 1.0)
+	var limit := top_speed * power() * (GRASS_LIMIT if on_grass else 1.0)
 	if speed > limit:
 		speed = move_toward(speed, limit, (26.0 if on_grass else 14.0) * dt)
 	elif input.throttle > 0.0 and input.brake <= 0.0:
-		speed = move_toward(speed, limit * input.throttle, accel * (1.15 - speed / top_speed) * dt)
+		speed = move_toward(speed, limit * input.throttle, accel * power() * (1.15 - speed / (top_speed * power())) * dt)
 	if input.brake > 0.0:
 		speed = move_toward(speed, -8.0, (38.0 if speed > 0 else 10.0) * input.brake * dt)
 	elif input.throttle <= 0.0:

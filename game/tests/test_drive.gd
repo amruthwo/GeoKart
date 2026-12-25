@@ -30,6 +30,9 @@ func _initialize() -> void:
 	_test_boost_control()
 	_test_grass(track)
 	_test_las_vegas()
+	_test_coins(track)
+	_test_hazards(track)
+	_test_stunt_variety(track)
 	quit(1 if failures else 0)
 
 
@@ -230,3 +233,76 @@ func _test_las_vegas() -> void:
 			var gap := Vector2(p.x, p.z).distance_to(Vector2(vegas.point_at(hit.dist).x, vegas.point_at(hit.dist).z))
 			clear = clear and gap > vegas.half_width + vegas.verge
 	check(clear, "no building stands on the road")
+	var clash := 0
+	var shapes: Array[PackedVector2Array] = []
+	for b: Dictionary in vegas.city["buildings"]:
+		var shape := PackedVector2Array()
+		for i in range(0, b["p"].size(), 2):
+			shape.append(Vector2(b["p"][i], b["p"][i + 1]))
+		shapes.append(shape)
+	for s: Dictionary in vegas.city["signs"]:
+		var at: float = s["at"] * vegas.length
+		var right := vegas.right_at(at)
+		var back := Vector3(-right.z, 0, right.x)
+		var c: Vector3 = vegas.point_at(at) + right * float(s["side"]) * (vegas.half_width + vegas.verge + 1.2 + s["wide"] * 0.45)
+		var facing: Vector3 = (back - right * float(s["side"]) * 0.45).normalized()
+		var across: Vector3 = Vector3.UP.cross(facing) * float(s["wide"]) * 0.5
+		var line := PackedVector2Array([Vector2(c.x - across.x, c.z - across.z), Vector2(c.x + across.x, c.z + across.z)])
+		for shape in shapes:
+			if not Geometry2D.intersect_polyline_with_polygon(line, shape).is_empty():
+				clash += 1
+	check(clash == 0, "no sign cuts into a building (%d)" % clash)
+
+
+func _test_coins(track: Track) -> void:
+	var full := KartSim.new()
+	for i in 15:
+		full.add_coin()
+	check(full.coins == 10 and is_equal_approx(full.power(), 1.2), "ten coins is the limit, worth 20%")
+	var speeds: Array[float] = []
+	for coins: int in [0, 10]:
+		var kart := KartSim.new()
+		kart.place(track, 0.0)
+		kart.coins = coins
+		var bot := AutoDriver.new()
+		bot.drifts = false
+		for i in 200:
+			kart.step(bot.drive(kart, track), track, 1.0 / 60)
+		speeds.append(kart.speed)
+	check(absf(speeds[1] / speeds[0] - 1.2) < 0.02, "coins raise top speed (%.1f to %.1f m/s)" % speeds)
+	var pickups := Pickups.new(track)
+	var kart := KartSim.new()
+	kart.place(track, pickups.coins[0].x, pickups.coins[0].y)
+	pickups.step(kart, 1.0 / 60)
+	check(kart.coins == 1 and pickups.waits[0] > 0.0, "driving over a coin collects it")
+	kart.place(track, 0.0)
+	for i in int(60 * (Pickups.COIN_RESPAWN + 1)):
+		pickups.step(kart, 1.0 / 60)
+	check(pickups.waits[0] == 0.0, "coins come back")
+
+
+func _test_hazards(track: Track) -> void:
+	var pickups := Pickups.new(track)
+	var kart := KartSim.new()
+	kart.coins = 7
+	kart.place(track, pickups.hazards[0].x, pickups.hazards[0].y)
+	kart.speed = 30.0
+	pickups.step(kart, 1.0 / 60)
+	pickups.step(kart, 1.0 / 60)
+	check(kart.coins == 4 and kart.hits == 1 and kart.speed < 15.0, "a hazard costs three coins, once")
+	var fair := true
+	for name: String in ["test_loop", "las_vegas"]:
+		var t := Track.load_file("res://tracks/%s.json" % name)
+		for h in Pickups.new(t).hazards:
+			fair = fair and absf(h.y) + Pickups.HAZARD_REACH < t.half_width + 0.5 and absf(h.y) > Pickups.HAZARD_REACH
+	check(fair, "hazards always leave the middle of the road open")
+
+
+func _test_stunt_variety(track: Track) -> void:
+	var seen := {}
+	var kart := KartSim.new()
+	for i in 24:
+		kart.place(track, 40.0 * i)
+		kart._start_stunt(7.0)
+		seen[kart.stunt_kind] = seen.get(kart.stunt_kind, 0) + 1
+	check(seen.size() == 3, "stunts mix flips, rolls and spins %s" % seen)

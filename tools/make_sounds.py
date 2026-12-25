@@ -93,3 +93,21 @@ for k in range(12):
     part = np.fft.irfft(np.fft.rfft(noise) * resonances(f, [(c, c * 0.18, 1)]) ** 2, n)
     sweep += part / part.std() * np.exp(-(((t - 0.05 - 0.028 * k) / 0.16) ** 2)) * 0.9 ** k
 save("boost", sweep * np.exp(-2.2 * t) * np.minimum(t / 0.02, 1) * np.minimum((1.1 - t) / 0.2, 1), 0.75)
+
+# Coin: two quick bell notes.
+n = int(RATE * 0.55)
+t = np.arange(n) / RATE
+ring = np.zeros(n)
+for start, pitch in ((0.0, 1318.5), (0.07, 1975.5)):
+    u = np.clip(t - start, 0, None)
+    for h, a in ((1, 1.0), (2.0, 0.35), (3.01, 0.18), (5.4, 0.08)):
+        ring += a * np.sin(2 * np.pi * pitch * h * u) * np.exp(-u * (7 + 5 * h)) * (t >= start)
+save("coin", ring * np.minimum((0.55 - t) / 0.05, 1), 0.5)
+
+# Hit: a low thump with a rattle.
+n = int(RATE * 0.5)
+t = np.arange(n) / RATE
+thump = np.sin(2 * np.pi * (55 * t + 60 * (1 - np.exp(-t * 18)) / 18)) * np.exp(-t * 11)
+f = np.fft.rfftfreq(n, 1 / RATE)
+crash = np.fft.irfft(np.fft.rfft(rng.normal(0, 1, n)) * resonances(f, [(420, 120, 1), (1300, 260, 0.6), (2900, 500, 0.3)]), n)
+save("hit", thump + 0.35 * crash / crash.std() * np.exp(-t * 14) * (0.6 + 0.4 * np.sign(np.sin(2 * np.pi * 23 * t))), 0.8)

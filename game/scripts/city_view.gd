@@ -16,14 +16,23 @@ func build(source: Track) -> void:
 	_build_lamps()
 	_build_palms()
 	_build_signs()
+	_build_bridges()
+	_build_props()
 	for mark: Dictionary in track.city["landmarks"]:
 		var node := Node3D.new()
 		node.position = Vector3(mark["x"], mark["y"], mark["z"])
+		node.rotation.y = mark["yaw"]
 		add_child(node)
 		match mark["kind"]:
 			"orb": _build_orb(node, mark["r"])
 			"wheel": _build_wheel(node)
 			"tower": _build_tower(node)
+			"fountain": SetPieces.fountain(node, mark["r"])
+			"temple": SetPieces.temple(node)
+			"campanile": SetPieces.campanile(node)
+			"ship": SetPieces.ship(node)
+			"flamingo": SetPieces.flamingo(node, 1.7)
+			"balloon": SetPieces.balloon(node)
 
 
 func _process(dt: float) -> void:
@@ -90,6 +99,13 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 		area += points[i].cross(points[(i + 1) % points.size()])
 	var seed: float = b["s"]
 	var tone := TONES[int(seed * 997) % TONES.size()]
+	if b.has("c"):
+		tone = Color(b["c"][0], b["c"][1], b["c"][2])
+	if b["h"] > 70.0 and int(seed * 1000) % 3 == 0:
+		var roof := Node3D.new()
+		roof.position = Vector3(points[0].x, b["y"] + b["h"], points[0].y)
+		add_child(roof)
+		SetPieces.beam(roof, NEON[int(seed * 1000) % NEON.size()].lerp(Color.WHITE, 0.4), Vector3(0.25 * sin(seed * 40.0), 0, 0.25 * cos(seed * 40.0)))
 	var tall: float = b["h"] + 2.0
 	st.set_color(Color(tone.r, tone.g, tone.b, seed))
 	st.set_uv2(Vector2(tall, 0))
@@ -140,18 +156,12 @@ func _build_lamps() -> void:
 
 
 func _build_palms() -> void:
-	var span: Array = track.city["palms"]
 	var spots: Array[Transform3D] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
-	var x := track.half_width + track.verge + 2.2
-	var dist: float = span[0] * track.length
-	while dist < span[1] * track.length:
-		for side: float in [-1.0, 1.0]:
-			var at := _on_road(dist + rng.randf_range(-3, 3))
-			var size := rng.randf_range(0.8, 1.25)
-			spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size), at.origin + at.basis.x * side * x - Vector3.UP * 0.8))
-		dist += 15.0
+	for p: Array in track.city["palms"]:
+		var size := rng.randf_range(0.8, 1.25)
+		spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * size), Vector3(p[0], p[2] - 0.8, p[1])))
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = 0.17
 	trunk.bottom_radius = 0.27
@@ -189,32 +199,62 @@ func _palm_crown() -> Mesh:
 
 
 func _build_signs() -> void:
-	var font: Font = load("res://fonts/Bangers-Regular.ttf")
 	for sign_data: Dictionary in track.city["signs"]:
-		var text: String = sign_data["text"]
-		var color := NEON[int(sign_data["color"])]
 		var side: float = sign_data["side"]
+		var wide: float = sign_data["wide"]
+		var color := NEON[int(sign_data["color"])]
 		var road := _on_road(sign_data["at"] * track.length)
 		var node := Node3D.new()
 		# Angled toward oncoming racers.
-		var facing := (road.basis.z - road.basis.x * side * 0.45).normalized()
-		facing = Vector3(facing.x, 0, facing.z).normalized()
-		node.basis = Basis(Vector3.UP.cross(facing), Vector3.UP, facing)
-		var wide := maxf(text.length() * 0.95, 8.0)
+		node.basis = _facing(road.basis.z - road.basis.x * side * 0.45)
 		node.position = road.origin + road.basis.x * side * (track.half_width + track.verge + 1.2 + wide * 0.45)
 		add_child(node)
-		_box(node, Vector3(wide + 0.8, 3.6, 0.5), Vector3(0, 8.2, 0), _flat_material(color, 1.4))
-		_box(node, Vector3(wide + 0.3, 3.1, 0.6), Vector3(0, 8.2, 0), _flat_material(Color(0.05, 0.03, 0.14)))
-		_box(node, Vector3(0.7, 7.4, 0.5), Vector3(0, 2.9, -0.1), _flat_material(Color(0.22, 0.16, 0.34)))
-		var label := Label3D.new()
-		label.text = text
-		label.font = font
-		label.font_size = 200
-		label.pixel_size = minf(0.0125, wide / (font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 200).x + 1.0) * 0.92)
-		label.outline_size = 0
-		label.modulate = color.lerp(Color.WHITE, 0.35)
-		label.position = Vector3(0, 8.2, 0.33)
-		node.add_child(label)
+		var seed := fmod(sign_data["at"] * 37.0, 1.0)
+		match sign_data["style"]:
+			"pylon": SetPieces.pylon(node, sign_data["text"], color, seed)
+			"welcome": SetPieces.welcome(node, color)
+			_: SetPieces.board(node, sign_data["text"], color, wide, seed)
+
+
+static func _facing(dir: Vector3) -> Basis:
+	var flat := Vector3(dir.x, 0, dir.z).normalized()
+	return Basis(Vector3.UP.cross(flat), Vector3.UP, flat)
+
+
+func _build_props() -> void:
+	var i := 0
+	for data: Dictionary in track.city["props"]:
+		var side: float = data["side"]
+		var road := _on_road(data["at"] * track.length)
+		var node := Node3D.new()
+		node.basis = _facing(road.basis.z - road.basis.x * side * 0.8)
+		node.position = road.origin + road.basis.x * side * (track.half_width + track.verge + 2.6) - Vector3.UP * 0.6
+		add_child(node)
+		SetPieces.prop(node, data["kind"], i)
+		i += 1
+
+
+## Footbridges over the boulevard, with an LED banner for approaching racers.
+func _build_bridges() -> void:
+	var jokes := ["LOOSE SLOTS, LOOSER LUG NUTS", "ALL-YOU-CAN-DRIFT BUFFET", "NO REFUNDS PAST THIS POINT", "WHAT HAPPENS HERE GETS LAPPED"]
+	var reach := track.half_width + track.verge + 3.5
+	var stone := SetPieces.paint(Color(0.85, 0.76, 0.62), 0.4)
+	var i := 0
+	for at: float in track.city["bridges"]:
+		var road := _on_road(at * track.length)
+		var node := Node3D.new()
+		node.basis = _facing(road.basis.z)
+		node.position = road.origin
+		add_child(node)
+		SetPieces.box(node, Vector3(reach * 2, 1.0, 4.6), Vector3(0, 8.4, 0), stone)
+		for z: float in [-2.2, 2.2]:
+			SetPieces.box(node, Vector3(reach * 2, 1.1, 0.25), Vector3(0, 9.4, z), stone)
+		for x: float in [-reach, reach]:
+			SetPieces.box(node, Vector3(4.6, 14.5, 5.4), Vector3(x, 5.6, 0), stone)
+			SetPieces.box(node, Vector3(5.2, 0.7, 6.0), Vector3(x, 13.0, 0), SetPieces.paint(SetPieces.GOLD, 1.2))
+		SetPieces.screen(node, Vector2(19, 2.4), Vector3(0, 9.2, 2.45), NEON[i % NEON.size()], false)
+		SetPieces.words(node, jokes[i % jokes.size()], Vector3(0, 9.2, 2.6), 17.2, 1.5, Color(1.0, 0.95, 0.7))
+		i += 1
 
 
 func _box(parent: Node3D, size: Vector3, at: Vector3, material: Material) -> MeshInstance3D:

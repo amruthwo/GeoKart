@@ -25,6 +25,7 @@ func build(source: Track) -> void:
 	_build_ground()
 	_build_pads()
 	_build_arch()
+	_build_arrows()
 
 
 func _shader(path: String) -> ShaderMaterial:
@@ -226,3 +227,28 @@ func _build_arch() -> void:
 	label.modulate = Color(1.0, 0.83, 0.25)
 	label.position = Vector3(0, 7.6, 0.3)
 	arch.add_child(label)
+
+
+## Animated arrows on the outside of tight corners.
+func _build_arrows() -> void:
+	var spots := {1.0: [] as Array[Transform3D], -1.0: [] as Array[Transform3D]}
+	var step := 7.0
+	var dist := 0.0
+	while dist < track.length:
+		var turn := track.right_at(dist - 6.0).signed_angle_to(track.right_at(dist + 6.0), Vector3.UP)
+		if absf(turn) > 12.0 / 42.0:
+			# Turning left (positive) means the outside wall is on the right.
+			var outside := signf(turn)
+			var road := _on_road(dist)
+			var inward := -road.basis.x * outside
+			var basis := Basis(Vector3.UP.cross(inward), Vector3.UP, inward)
+			spots[outside].append(Transform3D(basis, road.origin + road.basis.x * outside * (track.half_width + track.verge + 0.1) + Vector3.UP * 2.0))
+		dist += step
+	for outside: float in spots:
+		var quad := QuadMesh.new()
+		quad.size = Vector2(6.2, 1.8)
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scripts/chevron.gdshader")
+		m.set_shader_parameter("way", outside)
+		quad.material = m
+		_multimesh(quad, spots[outside], Vector3.ZERO)

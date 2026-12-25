@@ -37,10 +37,66 @@ Open street-level photos of the Las Vegas Strip vary a lot: dashboard reflection
 
 The prototype has three looks to compare: **Polished**, **Ink** (outlines and flat shading) and **Pop** (bolder colors and halftone dots). Ink is the favorite so far, to be confirmed on the Las Vegas night track.
 
+## Turning real places into game style, automatically
+
+A script does this, with no AI involved (`tools/sample_facades.py`, then `tools/make_las_vegas.py`):
+
+1. **Find:** gather open street photos near the route, with their position and compass heading.
+2. **Aim:** work out which mapped building each part of a photo shows.
+3. **Clean:** correct the color cast using the asphalt, then drop sky, plants, shadows and the street-level area where cars and people are.
+4. **Vote:** combine photos to pick each building's main color.
+5. **Stylize:** exaggerate that color and feed it to the facade generator, which draws windows, lights and signs.
+6. **Dress:** place signs, props and trees by rule, always checking for clear space.
+
+Photos never ship with the game, only the colors learned from them. Next steps are window spacing and sign colors, which need better photo coverage (Mapillary, with a free access token). Built-in tracks also get hand-picked landmarks and jokes.
+
+### Places with few or no photos
+
+Each layer falls back to the next, so every road is playable:
+
+| Need | Best source | Fallback |
+|---|---|---|
+| Building shapes | OpenStreetMap | Open building footprints, then plausible houses along the road |
+| Heights | OpenStreetMap | USGS lidar, then a guess from building type and size |
+| Wall colors | Street photos | A regional palette (desert stucco, brick, painted wood) |
+| Roof, lawn and driveway colors | USGS aerial photos, which cover the lower 48 states | Regional palette |
+| Trees | OpenStreetMap | Green areas in aerial photos, with species chosen by climate |
+| Character | Map tags such as school, church, diner or park | A neighborhood kit: mailboxes, fences, porch lights, basketball hoops |
+
+Players can also pick a style kit and add their own landmarks or colors in the track maker. Any photo they take is processed on their phone and never uploaded.
+
+## Coins and hazards
+
+- Each coin adds 2% to speed, acceleration and steering, up to 10 coins.
+- Hitting a hazard, or being hit by another racer, costs 3 coins and a spin-out, followed by a short grace period.
+
+## Power-ups (draft)
+
+One item is held at a time, from item boxes. Racers further back get stronger items.
+
+| Item | Type | What it does |
+|---|---|---|
+| Traffic Cone | Attack | Drop behind, or lob forward |
+| Road Rage | Attack | Honk a shockwave that shoves nearby racers |
+| Tow Hook | Attack | Latch onto the racer ahead, slingshot past and steal 2 coins |
+| Runaway Tire | Attack | Bounces off walls until it hits someone |
+| Pothole | Trap | Opens a hole that stays for the lap |
+| Oil Change | Trap | A slick that sends racers into a forced drift |
+| Speed Trap | Trap | Radar that tickets the next fast racer 3 coins |
+| Airbag | Defense | Absorbs one hit |
+| Full Coverage | Defense | Insurance: the next hit pays you coins instead |
+| Mud Flaps | Defense | Bounces back anything from behind for a few seconds |
+| Premium Fuel | Boost | One big boost, or three small ones |
+| Car Wash | Boost | Clears effects and briefly makes you too slippery to hit |
+| Detour | Rare | Swaps everyone's left and right arrows and road signs for a few seconds |
+| Rush Hour | Rare | Sends a wave of traffic at the leaders |
+
+Weight matters: heavy vehicles spin out for less time, light ones recover speed faster. First to build: Traffic Cone, Oil Change, Airbag, Premium Fuel, Road Rage and Tow Hook.
+
 ## Handling
 
 - **Drift:** steering out of a drift holds a nearly straight slide, and steering in hooks around tight corners. Boost builds through three levels, faster in tighter drifts. A comic "SKRRRT" grows from the sliding wheel, gaining letters and color with the charge.
-- **Stunts:** press drift in the air, or on a boost strip, for a stunt and a short boost on landing.
+- **Stunts:** press drift in the air, or on a boost strip, for a random flip, roll or spin and a short boost on landing.
 - **Limits:** drifts need about 38 mph to start, and going off the road slows karts below that.
 - **Steering curve:** precise near the center, stronger toward full lock.
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.

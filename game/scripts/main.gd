@@ -16,12 +16,14 @@ static var track_index := -1  ## survives reloading the scene; tools can set it 
 
 var track: Track
 var kart := KartSim.new()
+var pickups: Pickups
 var controls := Controls.new()
 var bot: AutoDriver   ## set by tools to drive without a player
 var countdown := 3.0
 var best := 0.0
 
 var _view := KartView.new()
+var _pickup_view: PickupView
 var _camera := Camera3D.new()
 var _camera_yaw := 0.0
 var _hud: Dictionary[String, Label] = {}
@@ -45,6 +47,10 @@ func _ready() -> void:
 	var world := CityView.new() if night else TrackView.new()
 	add_child(world)
 	world.build(track)
+	pickups = Pickups.new(track)
+	_pickup_view = PickupView.new()
+	add_child(_pickup_view)
+	_pickup_view.build(pickups, night)
 	add_child(_view)
 	_view.set_night(night)
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -73,6 +79,9 @@ func restart() -> void:
 	kart.place(track, track.length - START_BACK)
 	# The start is just behind the line, so lap 1 begins when the kart crosses it.
 	kart.progress = -START_BACK
+	pickups = Pickups.new(track)
+	_pickup_view.pickups = pickups
+	_pickup_view.refresh()
 	countdown = 3.0
 	_seen_lap = 0
 	_view.show_kart(kart, 1.0)
@@ -85,7 +94,9 @@ func _physics_process(dt: float) -> void:
 		countdown -= dt
 		return
 	kart.step(bot.drive(kart, track) if bot else controls.read(), track, dt)
+	pickups.step(kart, dt)
 	_view.show_kart(kart, dt)
+	_pickup_view.show_step(kart, dt)
 	if kart.lap > _seen_lap:
 		_seen_lap = kart.lap
 		if not bot and (best == 0.0 or kart.last_lap < best):
@@ -237,6 +248,10 @@ func _build_hud() -> void:
 	layer.add_child(controls)
 	_label(layer, "lap", 34, Control.PRESET_TOP_LEFT, Vector2(60, 16))
 	_label(layer, "times", 24, Control.PRESET_TOP_LEFT, Vector2(60, 62))
+	_label(layer, "coins", 40, Control.PRESET_TOP_LEFT, Vector2(112, 172))
+	var icon := CoinIcon.new()
+	icon.position = Vector2(82, 200)
+	layer.add_child(icon)
 	_label(layer, "speed", 54, Control.PRESET_CENTER_BOTTOM, Vector2(-100, -90))
 	_label(layer, "count", 150, Control.PRESET_CENTER, Vector2(-200, -200))
 
@@ -259,6 +274,8 @@ func _label(parent: Node, key: String, font_size: int, preset: Control.LayoutPre
 func _update_hud() -> void:
 	_hud["lap"].text = "LAP %d" % (kart.lap + 1)
 	_hud["times"].text = "%s\nLast %s\nBest %s" % [clock(kart.lap_time), clock(kart.last_lap), clock(best)]
+	_hud["coins"].text = "%d" % kart.coins
+	_hud["coins"].modulate = Color(1.0, 0.85, 0.3) if kart.coins == KartSim.MAX_COINS else Color.WHITE
 	_hud["speed"].text = "%d mph" % roundi(absf(kart.speed) * 2.237)
 	_hud["count"].text = str(ceili(countdown)) if countdown > 0 else ("GO!" if kart.lap == 0 and kart.lap_time < 0.8 else "")
 

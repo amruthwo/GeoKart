@@ -3,7 +3,10 @@
 python3 tools/make_las_vegas.py <cache folder> game/tracks/las_vegas.json
 
 Raw downloads are kept in the cache folder, so rerunning doesn't hit the servers again.
+
+Run tools/sample_facades.py on the same cache first to give buildings colors sampled from street photos.
 """
+import colorsys
 import json
 import math
 import sys
@@ -15,7 +18,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, map_coordinates
-from shapely.geometry import LinearRing, Point, Polygon
+from shapely.geometry import LinearRing, LineString, Point, Polygon
+from shapely.ops import unary_union
 
 CACHE, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 BBOX = (36.103, -115.178, 36.127, -115.156)
@@ -134,40 +138,187 @@ for i in np.argsort(-score, kind="stable"):
 # --- Buildings
 shoulder = WIDTH / 2 + VERGE
 corridor = ring.buffer(shoulder + 5.0)
+# Real place: parody name, neon color, sign shape.
 SIGNS = {
-    "Caesars Palace Hotel and Casino": ("SALAD PALACE", 0), "Venetian Expo": ("THE VENUSIAN", 1),
-    "The Palazzo": ("THE PLAZZ-OH", 3), "Treasure Island Hotel and Casino": ("LEISURE ISLAND", 2),
-    "Harrah's Las Vegas": ("HURRAH'S", 4), "The LINQ Hotel + Experience": ("THE BLINQ", 1),
-    "Flamingo Las Vegas": ("FLAMIN' GO", 0), "Paris Las Vegas": ("PLASTER OF PARIS", 3),
-    "The Cosmopolitan Boulevard Tower": ("COSMIC POLITAN", 4), "Miracle Mile Shops and Planet Hollywood Self Parking": ("PLANET JOLLYWOOD", 1),
-    "Wynn Employee Parking": ("THE WINN-ISH", 3), "Best Western Plus Casino Royale-Center Strip": ("CASINO ROYAL-TEA", 0),
-    "Horseshoe Las Vegas Hotel & Casino - A Caesars Rewards Destination": ("HORSE SHOO", 2),
-    "Bellagio Las Vegas": ("BELLY-JOE'S", 2), "Ellis Island Hotel": ("JELLY'S ISLAND", 4),
-    "Fashion Show Mall": ("FASHION WOE MALL", 0), "Hard Rock Las Vegas": ("SOFT ROCK", 3),
-    "The Westin Las Vegas Hotel": ("THE EASTIN", 1), "Grand Prix Plaza": ("GRAND PRIZE PLAZA", 2),
+    "Caesars Palace Hotel and Casino": ("SALAD PALACE", 2, "board"), "Venetian Expo": ("THE VENUSIAN", 1, "board"),
+    "The Palazzo": ("PLAZZ-OH", 3, "pylon"), "Treasure Island Hotel and Casino": ("LEISURE ISLAND", 2, "board"),
+    "Harrah's Las Vegas": ("HURRAH'S", 4, "pylon"), "The LINQ Hotel + Experience": ("BLINQ", 1, "pylon"),
+    "Flamingo Las Vegas": ("FLAMIN' GO", 0, "pylon"), "Paris Las Vegas": ("PLASTER OF PARIS", 3, "board"),
+    "The Cosmopolitan Boulevard Tower": ("COSMIC", 4, "pylon"), "Miracle Mile Shops and Planet Hollywood Self Parking": ("PLANET JOLLYWOOD", 1, "board"),
+    "Wynn Employee Parking": ("WINN-ISH", 3, "pylon"), "Best Western Plus Casino Royale-Center Strip": ("CASINO ROYAL-TEA", 0, "board"),
+    "Horseshoe Las Vegas Hotel & Casino - A Caesars Rewards Destination": ("HORSE SHOO", 2, "pylon"),
+    "Bellagio Las Vegas": ("BELLY-JOE'S", 2, "board"), "Ellis Island Hotel": ("JELLY'S ISLAND", 4, "board"),
+    "Fashion Show Mall": ("FASHION WOE MALL", 0, "board"), "Hard Rock Las Vegas": ("SOFT ROCK", 3, "pylon"),
+    "The Westin Las Vegas Hotel": ("THE EASTIN", 1, "pylon"), "Grand Prix Plaza": ("GRAND PRIZE PLAZA", 2, "board"),
 }
-buildings, signs, orb = [], [], None
+# Hand-picked set pieces: kind, latitude, longitude, radius of clear ground they need.
+HEROES = [
+    ("wheel", 36.11757, -115.16817, 14.0), ("tower", 36.11253, -115.17215, 19.0), ("fountain", 36.1128, -115.1747, 34.0),
+    ("temple", 36.1158, -115.1741, 13.0), ("campanile", 36.1214, -115.1708, 8.0), ("ship", 36.1240, -115.1714, 14.0),
+    ("flamingo", 36.1164, -115.1722, 7.0), ("balloon", 36.1136, -115.1722, 9.0),
+]
+LAMP_SPACING = 34.0  # matches city_view.gd
+L = ring.length
+taken = []           # (x, z, radius) of everything already standing beside the road
+
+
+def frame(at):
+    """Road position plus forward and right directions at a distance along the lap."""
+    p, q = ring.interpolate(at % L), ring.interpolate((at + 1) % L)
+    f = np.array([q.x - p.x, q.y - p.y]) / max(p.distance(q), 1e-6)
+    return np.array([p.x, p.y]), f, np.array([-f[1], f[0]])
+
+
+def beside(at, side, out):
+    p, _, right = frame(at)
+    return p + right * side * (shoulder + out)
+
+
+def is_free(at, side, out, radius):
+    x, z = beside(at, side, out)
+    if ring.distance(Point(x, z)) < shoulder + min(out, radius) - 0.5:
+        return False    # the road curls back around this spot
+    slot = int(at / LAMP_SPACING)
+    for k in (slot - 1, slot, slot + 1):
+        if (1 if k % 2 else -1) == side and abs((k + 0.5) * LAMP_SPACING - at) < radius + 1:
+            return False
+    return all(math.hypot(x - a, z - b) > radius + c for a, b, c in taken)
+
+
+def claim(at, side, out, radius, reach=60.0):
+    """Finds the nearest free spot along the road and reserves it."""
+    for shift in sorted(np.arange(-reach, reach + 1, 3.0), key=abs):
+        if is_free((at + shift) % L, side, out, radius):
+            at = (at + shift) % L
+            x, z = beside(at, side, out)
+            taken.append((x, z, radius))
+            return at
+    return None
+
+
+raw, orb = [], None
 for e in overpass("buildings.json", f"[out:json][timeout:60][bbox:{','.join(map(str, BBOX))}];way[\"building\"];out tags geom;"):
-    t = e["tags"]
-    if t["building"] in ("roof", "carport", "bridge", "construction") or len(e["geometry"]) < 4:
+    if len(e["geometry"]) < 4:
         continue
     poly = Polygon([to_local(p["lat"], p["lon"]) for p in e["geometry"]]).buffer(0)
-    name = t.get("name", "")
-    if name == "Sphere":
+    if e["tags"].get("name") == "Sphere":
         orb = poly.centroid
-        continue
-    if name in SIGNS:
+    else:
+        raw.append((str(e["id"]), e["tags"], poly))
+
+
+def landmark(kind, lat, lon, radius):
+    x, z = to_local(lat, lon)
+    p = Point(x, z)
+    near = ring.interpolate(ring.project(p))
+    if p.distance(near) < radius + shoulder + 3:
+        # Slide straight away from the road until it fits.
+        k = (radius + shoulder + 3) / max(p.distance(near), 0.01)
+        x, z = near.x + (x - near.x) * k, near.y + (z - near.y) * k
+    near = ring.interpolate(ring.project(Point(x, z)))
+    taken.append((x, z, radius))
+    return {"kind": kind, "x": round(x, 1), "z": round(z, 1), "y": round(height(x, z), 1), "r": radius,
+            "yaw": round(math.atan2(near.x - x, near.y - z), 3)}
+
+
+orb_r = round(min(78 * SCALE, ring.distance(orb) - shoulder - 4), 1)
+landmarks = [{"kind": "orb", "x": round(orb.x, 1), "z": round(orb.y, 1), "y": round(height(orb.x, orb.y), 1), "r": orb_r, "yaw": 0}]
+taken.append((orb.x, orb.y, orb_r))
+landmarks += [landmark(*h) for h in HEROES]
+heroes = [Point(m["x"], m["z"]).buffer(m["r"] + 1.5) for m in landmarks]
+# Open a view from the road to everything except the tall landmarks, which show over rooftops anyway.
+views = []
+for m in landmarks:
+    if m["kind"] not in ("orb", "wheel", "tower"):
+        spot = Point(m["x"], m["z"])
+        views.append(LineString([spot, ring.interpolate(ring.project(spot))]).buffer(m["r"] * 0.9))
+
+# Pedestrian bridges, where the map has them.
+bridges = []
+spans = [p.centroid for _, t, p in raw if t["building"] == "bridge"]
+# Known crossings on the Strip, in case the map query has none: Flamingo Road, the Venusian, Spring Mountain Road.
+spans += [Point(to_local(*c)) for c in ((36.1149, -115.1730), (36.1217, -115.1719), (36.1102, -115.1731))]
+extras = CACHE / "extras.json"
+if extras.exists():
+    for e in json.loads(extras.read_text())["elements"]:
+        if "bridge" in e["tags"] and len(e["geometry"]) > 1:
+            path_line = LineString([to_local(p["lat"], p["lon"]) for p in e["geometry"]])
+            if path_line.intersects(ring):
+                spans.append(path_line.intersection(ring).centroid)
+for c in spans:
+    at = ring.project(c)
+    if ring.distance(c) < 25 and radii(path)[int(at / L * len(path)) % len(path)] > 120 and all(min(abs(at - b), L - abs(at - b)) > 70 for b in bridges):
+        if is_free(at, 1, 3.5, 3.5) and is_free(at, -1, 3.5, 3.5):
+            bridges.append(at)
+            for side in (1, -1):
+                x, z = beside(at, side, 3.5)
+                taken.append((x, z, 3.5))
+
+signs, pads_for_signs = [], []
+
+
+def add_sign(text, color, style, at, side):
+    wide = max(len(text) * 0.95, 8.0) if style != "pylon" else 5.4
+    out = 1.2 + wide * 0.45
+    at = claim(at, side, out, wide / 2 + 0.8)
+    if at is None:
+        print("no room for", text)
+        return
+    signs.append({"text": text, "color": color, "style": style, "at": round(at / L, 5), "side": side, "wide": round(wide, 2)})
+    x, z = beside(at, side, out)
+    pads_for_signs.append(Point(x, z).buffer(wide / 2 + 1.2))
+
+
+add_sign("WELCOME TO FABULOUS-ISH LOST WAGES", 0, "welcome", 60.0, 1)
+for key, t, poly in raw:
+    if t.get("name") in SIGNS:
         near = ring.project(poly.centroid)
-        p, q = ring.interpolate(near), ring.interpolate((near + 2) % ring.length)
-        cross = (q.x - p.x) * (poly.centroid.y - p.y) - (q.y - p.y) * (poly.centroid.x - p.x)
-        signs.append({"text": SIGNS[name][0], "color": SIGNS[name][1], "at": near / ring.length, "side": 1 if cross > 0 else -1})
-    poly = poly.difference(corridor)
+        p, _, right = frame(near)
+        side = 1 if np.dot(np.array([poly.centroid.x, poly.centroid.y]) - p, right) > 0 else -1
+        add_sign(*SIGNS[t["name"]], near, side)
+
+# Curbside oversized casino props in whatever gaps are left.
+props = []
+kinds = ["dice", "chips", "flamingo", "slot", "cards"]
+for i in range(int(L / 62)):
+    side = 1 if i % 2 else -1
+    at = claim(i * 62.0 + 25, side, 2.6, 2.1, 20.0)
+    if at is not None:
+        props.append({"kind": kinds[i % len(kinds)], "at": round(at / L, 5), "side": side})
+
+# Palms line the boulevard itself, the long western stretch.
+palms = []
+for i in range(int(L / 15)):
+    for side in (1, -1):
+        at = i * 15.0
+        if frame(at)[0][0] < to_local(0, -115.1692)[0] and is_free(at, side, 2.2, 0.7):
+            x, z = beside(at, side, 2.2)
+            palms.append([round(float(x), 1), round(float(z), 1), round(float(height(x, z)), 1)])
+
+# --- Buildings, with room cut out for everything above
+tones = json.loads((CACHE / "tones.json").read_text()) if (CACHE / "tones.json").exists() else {}
+
+
+def stylize(rgb):
+    """Keeps a sampled color's hue but pushes it to a bold, evenly lit version."""
+    h, l, s = colorsys.rgb_to_hls(*rgb)
+    return [round(v, 3) for v in colorsys.hls_to_rgb(h, min(max(l, 0.42), 0.6), min(s * 2.4 + 0.08, 0.75))]
+
+
+keep_clear = unary_union([corridor, *heroes, *views, *pads_for_signs])
+buildings = []
+for key, t, poly in raw:
+    if t["building"] in ("roof", "carport", "bridge", "construction"):
+        continue
+    poly = poly.difference(keep_clear)
     if poly.geom_type != "Polygon":
         poly = max(getattr(poly, "geoms", []), key=lambda g: g.area, default=None)
     if poly is None or poly.area < 40:
         continue
-    poly = Polygon(poly.simplify(0.6).exterior)
-    seed = zlib.crc32(str(e["id"]).encode()) % 1000 / 1000
+    poly = Polygon(poly.simplify(0.6).exterior).buffer(0)
+    if poly.geom_type != "Polygon" or poly.intersects(unary_union([*heroes, *pads_for_signs]).buffer(-1.0)):
+        continue
+    seed = zlib.crc32(key.encode()) % 1000 / 1000
     try:
         tall = float(t["height"].split()[0])
     except (KeyError, ValueError):
@@ -179,19 +330,13 @@ for e in overpass("buildings.json", f"[out:json][timeout:60][bbox:{','.join(map(
         else:
             tall = (2 + 3 * seed) * FLOOR
     c = poly.representative_point()
-    buildings.append({
+    b = {
         "p": [round(v, 1) for xy in list(poly.exterior.coords)[:-1] for v in xy],
         "h": round(tall * SCALE, 1), "y": round(height(c.x, c.y) - 2, 1), "s": round(seed, 3),
-    })
-
-# Keep signs readable: at least 45 m apart on the same side.
-signs.sort(key=lambda s: s["at"])
-kept = []
-for s in signs:
-    while any(k["side"] == s["side"] and abs(k["at"] - s["at"]) * ring.length < 45 for k in kept):
-        s["at"] = (s["at"] + 15 / ring.length) % 1
-    s["at"] = round(s["at"], 4)
-    kept.append(s)
+    }
+    if key in tones:
+        b["c"] = stylize(tones[key]["rgb"])
+    buildings.append(b)
 
 # --- Ground, sunk a little under the road
 CELL = 14.0
@@ -208,37 +353,15 @@ for r in range(nrows):
         ground.append(round(h, 1))
 
 
-def landmark(kind, lat, lon, radius):
-    x, z = to_local(lat, lon)
-    p = Point(x, z)
-    room = ring.distance(p) - shoulder - 3
-    if room < radius:
-        # Slide straight away from the road until it fits.
-        n = ring.interpolate(ring.project(p))
-        k = (radius + shoulder + 3) / max(p.distance(n), 0.01)
-        x, z = n.x + (x - n.x) * k, n.y + (z - n.y) * k
-    return {"kind": kind, "x": round(x, 1), "z": round(z, 1), "y": round(height(x, z), 1), "r": radius}
-
-
-orb_r = round(min(78 * SCALE, ring.distance(orb) - shoulder - 4), 1)
-landmarks = [
-    {"kind": "orb", "x": round(orb.x, 1), "z": round(orb.y, 1), "y": round(height(orb.x, orb.y), 1), "r": orb_r},
-    landmark("wheel", 36.11757, -115.16817, 14.0),
-    landmark("tower", 36.11253, -115.17215, 19.0),
-]
-boxes = [Point(m["x"], m["z"]).buffer(m["r"] * 0.9) for m in landmarks]
-buildings = [b for b in buildings if not any(Polygon(np.reshape(b["p"], (-1, 2))).buffer(0).intersects(k) for k in boxes)]
-
-# Palms line the boulevard itself, the long western stretch.
-strip = [round(i / len(path), 4) for i in range(len(path)) if path[i][0] < to_local(0, -115.1692)[0]]
 OUT.write_text(json.dumps({
     "name": "Las Vegas", "width": WIDTH, "verge": VERGE, "points": points,
     "boost_pads": sorted(round(p, 4) for p in pads),
     "source": "Roads and buildings (c) OpenStreetMap contributors, ODbL 1.0. Elevation: Terrain Tiles, USGS.",
     "city": {
-        "buildings": buildings, "signs": kept, "landmarks": landmarks, "palms": [strip[0], strip[-1]],
+        "buildings": buildings, "signs": signs, "landmarks": landmarks, "palms": palms,
+        "bridges": [round(b / L, 5) for b in bridges], "props": props,
         "ground": {"x": round(float(lo[0]), 1), "z": round(float(lo[1]), 1), "cell": CELL, "cols": cols, "h": ground},
     },
 }, separators=(",", ":")))
 print(f"lap {ring.length:.0f} m, tightest {radii(path).min():.0f} m, climb {max(ys) - min(ys):.1f} m, {len(buildings)} buildings, "
-      f"tallest {max(b['h'] for b in buildings)} m, {len(kept)} signs, orb r {orb_r}, simple {ring.is_simple}, {OUT.stat().st_size // 1024} KB")
+      f"tallest {max(b['h'] for b in buildings)} m, {sum("c" in b for b in buildings)} with sampled colors, {len(signs)} signs, {len(bridges)} bridges, {len(props)} props, {len(palms)} palms, orb r {orb_r}, simple {ring.is_simple}, {OUT.stat().st_size // 1024} KB")
