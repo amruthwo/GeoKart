@@ -22,7 +22,7 @@ var _ring: MeshInstance3D
 var _ring_age := 9.0
 var _sounds := {}
 var _lights: Array[Node3D] = []    ## a red light over each kart it holds up
-var _chasers := {}                 ## Race.Chaser: Node3D
+var _chasers := {}                 ## Race.Chaser id: Node3D
 
 
 func build(source: Race) -> void:
@@ -108,7 +108,7 @@ func _show_box(i: int, on: bool) -> void:
 
 ## Plays a sound quieter the farther it is from the player.
 func _play(sound: String, at: Vector3, db := -6.0, pitch := 1.0) -> void:
-	var gap := at.distance_to(race.karts[0].pos)
+	var gap := at.distance_to(race.karts[race.me].pos)
 	if gap > HEAR:
 		return
 	var player: AudioStreamPlayer = _sounds[sound]
@@ -118,7 +118,7 @@ func _play(sound: String, at: Vector3, db := -6.0, pitch := 1.0) -> void:
 
 
 func _say(key: String, at: Vector3) -> void:
-	if at.distance_to(race.karts[0].pos) > HEAR:
+	if at.distance_to(race.karts[race.me].pos) > HEAR:
 		return
 	var word := _callouts[_next]
 	word.text = WORDS[key][0]
@@ -142,7 +142,7 @@ func show_step(dt: float) -> void:
 	for i in race.karts.size():
 		var kart := race.karts[i]
 		# The player has a warning on screen instead of a light in the way.
-		var held := kart.red_time > 0.0 and i > 0
+		var held := kart.red_time > 0.0 and i != race.me
 		_lights[i].position = kart.pos + Vector3.UP * 1.5
 		_lights[i].rotation.y = kart.yaw
 		if held and not _lights[i].visible:
@@ -175,11 +175,11 @@ func _react(e: Array) -> void:
 	var at := race.karts[e[1]].pos
 	match e[0]:
 		"box":
-			if e[1] == 0:
+			if e[1] == race.me:
 				_play("box", at)
 		"hit":
 			_say("hit", at)
-			if e[1] != 0:
+			if e[1] != race.me:
 				_play("hit", at, -10.0)
 		"block":
 			_say("block", at)
@@ -217,7 +217,7 @@ func _react(e: Array) -> void:
 
 ## A puff of sparks where two karts meet.
 func _spark(at: Vector3, force: float) -> void:
-	if at.distance_to(race.karts[0].pos) > HEAR:
+	if at.distance_to(race.karts[race.me].pos) > HEAR:
 		return
 	_sparks.position = at
 	_sparks.reset_physics_interpolation()
@@ -227,19 +227,21 @@ func _spark(at: Vector3, force: float) -> void:
 
 func _honk(at: Vector3) -> void:
 	_play("honk", at, -3.0)
-	if at.distance_to(race.karts[0].pos) < HEAR:
+	if at.distance_to(race.karts[race.me].pos) < HEAR:
 		_ring.position = at + Vector3.UP * 0.7
 		_ring.reset_physics_interpolation()
 		_ring_age = 0.0
 
 
 func _show_chasers() -> void:
+	var seen := {}
 	for chaser in race.chasers:
-		var fresh := not _chasers.has(chaser)
+		seen[chaser.id] = true
+		var fresh := not _chasers.has(chaser.id)
 		if fresh:
-			_chasers[chaser] = ItemArt.model(chaser.kind)
-			add_child(_chasers[chaser])
-		var node: Node3D = _chasers[chaser]
+			_chasers[chaser.id] = ItemArt.model(chaser.kind)
+			add_child(_chasers[chaser.id])
+		var node: Node3D = _chasers[chaser.id]
 		var right := race.track.right_at(chaser.dist)
 		node.position = race.track.surface_at(chaser.dist, chaser.lateral) + Vector3.UP * chaser.height
 		if chaser.kind == Race.Item.DRONE:
@@ -249,10 +251,10 @@ func _show_chasers() -> void:
 			node.rotation = Vector3(0.03 * sin(chaser.age * 40.0), atan2(-right.z, right.x) + 0.1 * sin(chaser.age * 9.0), 0)
 		if fresh:
 			node.reset_physics_interpolation()
-	for chaser: Race.Chaser in _chasers.keys():
-		if chaser not in race.chasers:
-			_chasers[chaser].queue_free()
-			_chasers.erase(chaser)
+	for id: int in _chasers.keys():
+		if not seen.has(id):
+			_chasers[id].queue_free()
+			_chasers.erase(id)
 
 
 func _show_traps(dt: float) -> void:
@@ -261,6 +263,10 @@ func _show_traps(dt: float) -> void:
 		seen[trap.id] = true
 		var flying := trap.speed > 0.0
 		var node: Node3D = _traps.get(trap.id)
+		# A guest can guess wrong about what was dropped.
+		if node and node.get_meta("kind") != trap.kind:
+			node.queue_free()
+			node = null
 		# Oil flies as a can and lands as a puddle.
 		if node and trap.kind == Race.Item.OIL and not flying and node.get_meta("flying"):
 			node.queue_free()
@@ -268,6 +274,7 @@ func _show_traps(dt: float) -> void:
 		if node == null:
 			node = ItemArt.slick() if trap.kind == Race.Item.OIL and not flying else ItemArt.model(trap.kind)
 			node.set_meta("flying", flying)
+			node.set_meta("kind", trap.kind)
 			add_child(node)
 			_traps[trap.id] = node
 		var road := race.track.surface_at(trap.dist, trap.lateral)

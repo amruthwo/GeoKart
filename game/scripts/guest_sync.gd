@@ -1,0 +1,181 @@
+class_name GuestSync
+extends RefCounted
+## A guest's half of a networked race. The guest runs the race slightly ahead of the host, so its own
+## steering is instant. Each snapshot from the host replaces its copy of the past, and the ticks since
+## then are played again on top. Karts slide to their corrected places instead of jumping.
+
+const INPUT_SIZE := 4
+const REPEAT := 12         ## inputs in each message, so losing a few messages costs nothing
+const SPARE := 2           ## ticks of input the host should have in hand at the worst moments
+const PATIENCE := 45       ## ticks to run on without news from the host
+const SNAP := 7.0          ## meters. A correction this large is shown at once
+
+var race: Race
+var me := 0
+var tick := 0
+var host_tick := 0
+var events: Array[Array] = []
+var nudges := PackedVector3Array()   ## where to draw each kart, relative to where it is
+var turns := PackedFloat32Array()
+var corrections := PackedFloat32Array()   ## size of recent corrections to our own kart, for tests
+var _mine := {}            ## tick: KartInput
+var _others: Array[KartInput] = []
+var _fresh := PackedByteArray()
+var _margins: Array[int] = []
+var _settle := 0
+
+
+func _init(source: Race, seat: int) -> void:
+	race = source
+	race.follows = true
+	me = seat
+	nudges.resize(race.karts.size())
+	turns.resize(race.karts.size())
+	for kart in race.karts:
+		_others.append(KartInput.new())
+
+
+# --- Inputs on the wire
+
+static func pack(input: KartInput) -> PackedByteArray:
+	var out := PackedByteArray([0, 0, 0, 0])
+	out.encode_s8(0, roundi(clampf(input.steer, -1.0, 1.0) * 127.0))
+	out[1] = roundi(clampf(input.throttle, 0.0, 1.0) * 255.0)
+	out[2] = roundi(clampf(input.brake, 0.0, 1.0) * 255.0)
+	out[3] = int(input.drift) | int(input.raise) << 1 | int(input.fire) << 2 | (signi(input.aim) + 1) << 3
+	return out
+
+
+static func unpack(bytes: PackedByteArray, at := 0) -> KartInput:
+	var input := KartInput.new()
+	input.steer = maxf(bytes.decode_s8(at) / 127.0, -1.0)
+	input.throttle = bytes[at + 1] / 255.0
+	input.brake = bytes[at + 2] / 255.0
+	input.drift = bool(bytes[at + 3] & 1)
+	input.raise = bool(bytes[at + 3] & 2)
+	input.fire = bool(bytes[at + 3] & 4)
+	input.aim = clampi((bytes[at + 3] >> 3 & 3) - 1, -1, 1)
+	return input
+
+
+## The same input without its button presses, which only count once.
+static func held(input: KartInput) -> KartInput:
+	var out := KartInput.new()
+	out.steer = input.steer
+	out.throttle = input.throttle
+	out.brake = input.brake
+	out.drift = input.drift
+	return out
+
+
+func message() -> PackedByteArray:
+	var out := PackedByteArray([0, 0, 0, 0, 0])
+	out.encode_u32(0, tick)
+	for i in REPEAT:
+		if not _mine.has(tick - i):
+			break
+		out.append_array(pack(_mine[tick - i]))
+		out[4] += 1
+	return out
+
+
+# --- Running
+
+## Keeps the newest snapshot until the next step.
+func take(bytes: PackedByteArray) -> void:
+	if bytes.size() < 12 or bytes.size() > 40000:
+		return
+	if bytes.decode_u32(0) <= host_tick and host_tick > 0:
+		return
+	var body := bytes.slice(8).decompress(bytes.decode_u16(6), FileAccess.COMPRESSION_ZSTD)
+	if body.size() < race.karts.size() * INPUT_SIZE or body.size() % 4 != 0:
+		return
+	host_tick = bytes.decode_u32(0)
+	_margins.append(bytes.decode_s16(4))
+	_fresh = body
+
+
+## Runs this frame's ticks. Returns how many there were: usually one, but now and then none or several to
+## stay the right distance ahead of the host.
+func step(input: KartInput, dt: float) -> int:
+	events.clear()
+	for i in nudges.size():
+		nudges[i] *= exp(-9.0 * dt)
+		turns[i] *= exp(-9.0 * dt)
+	var before := race.pickups.waits.duplicate()
+	var count := 1 + _drift()
+	if not _fresh.is_empty():
+		_correct(dt)
+	if tick - host_tick > PATIENCE + SPARE:
+		count = 0
+	# What was sent is what counts, so use exactly that here too.
+	var sent := unpack(pack(input))
+	for i in count:
+		tick += 1
+		_mine[tick] = sent
+		_mine.erase(tick - 200)
+		_run(dt)
+		events.append_array(race.events.duplicate(true))
+		sent = held(sent)
+	race.pickups.changed.clear()
+	for i in before.size():
+		if (before[i] > 0.0) != (race.pickups.waits[i] > 0.0):
+			race.pickups.changed.append(i)
+	return count
+
+
+func _run(dt: float) -> void:
+	var inputs := _others.duplicate()
+	if race.karts[me].finish_time <= 0.0:
+		inputs[me] = _mine.get(tick, _others[me])
+	race.step(inputs, dt)
+
+
+## Ticks to add or drop. Only looks at the worst of several snapshots, because one late message is normal.
+func _drift() -> int:
+	_settle -= 1
+	if _settle > 0 or _margins.size() < 4:
+		if _settle > 0:
+			_margins.clear()
+		return 0
+	var worst: int = _margins.min()
+	if worst < SPARE:
+		_margins.clear()
+		_settle = 20
+		return mini(SPARE + 1 - worst, 12)
+	if _margins.size() >= 16:
+		_margins.clear()
+		if worst > SPARE + 2:
+			_settle = 20
+			return -1
+	return 0
+
+
+func _correct(dt: float) -> void:
+	var shown: Array[Vector3] = []
+	var facing := PackedFloat32Array()
+	for i in race.karts.size():
+		shown.append(race.karts[i].pos + nudges[i])
+		facing.append(race.karts[i].yaw + turns[i])
+	var ours := race.karts[me].pos
+	var inputs := race.karts.size() * INPUT_SIZE
+	var ok := RaceState.read(race, _fresh.slice(inputs).to_float32_array())
+	if ok:
+		for i in race.karts.size():
+			_others[i] = held(unpack(_fresh, i * INPUT_SIZE))
+		var until := tick
+		tick = host_tick
+		while tick < until:
+			tick += 1
+			_run(dt)
+		if until >= host_tick:
+			corrections.append(ours.distance_to(race.karts[me].pos))
+			if corrections.size() > 600:
+				corrections = corrections.slice(300)
+		for i in race.karts.size():
+			nudges[i] = shown[i] - race.karts[i].pos
+			turns[i] = wrapf(facing[i] - race.karts[i].yaw, -PI, PI)
+			if nudges[i].length() > SNAP:
+				nudges[i] = Vector3.ZERO
+				turns[i] = 0.0
+	_fresh = PackedByteArray()

@@ -20,6 +20,7 @@ static var track_index := -1  ## survives reloading the scene; tools can set it 
 static var custom_id := ""    ## one of the player's own tracks instead
 static var open_page := Menu.Page.HOME
 static var start_now := false ## go straight to the starting grid after loading
+static var share_index := 0   ## which track the lobby shows
 
 var track: Track
 var race: Race
@@ -55,6 +56,16 @@ var _tip_time := 0.0
 var _done_time := 0.0
 var _note_time := 0.0
 var _pickup_view: PickupView
+var _net: Net
+var _online := false     ## in a networked race
+var _here := ""          ## the track this scene was built from, as the network names it
+var _borrowed := false   ## built from the host's choice instead of the player's own
+var _waiting := false    ## on the grid until everyone has loaded
+var _host: HostSync
+var _guest: GuestSync
+var _heard: Array[Array] = []   ## events for guests, or from the host
+var _finish_wait := 0.0
+var _name := ""
 var _map := MiniMap.new()
 var _showroom := Showroom.new()
 var _paid := false  ## this race's prize has been handed out
@@ -79,8 +90,20 @@ func _ready() -> void:
 		track_index = clampi(saved.get_value("video", "track", 0), 0, TRACKS.size() - 1)
 	if custom_id != "" and not FileAccess.file_exists(TrackShelf.path(custom_id)):
 		custom_id = ""
-	track = Track.load_file(TrackShelf.path(custom_id) if custom_id != "" else "res://tracks/%s.json" % TRACKS[track_index])
+	_net = Net.shared(get_tree())
+	_here = TRACKS[track_index] if custom_id == "" else ""
+	var path := TrackShelf.path(custom_id) if custom_id != "" else "res://tracks/%s.json" % TRACKS[track_index]
+	if _net.racing:
+		var key: String = _net.race["track"]
+		_borrowed = key != _here
+		_here = key
+		path = Net.shared_path(key) if key.begins_with("shared:") else "res://tracks/%s.json" % key
+	track = Track.load_file(path)
 	solo = bool(saved.get_value("race", "solo", false))
+	_name = Net.clean_name(saved.get_value("race", "name", ""))
+	if _name == "":
+		_name = Net.random_name()
+		_save_setting("name", _name, "race")
 	level = clampi(saved.get_value("race", "difficulty", 0), 0, CpuDriver.LEVELS.size() - 1)
 	_smooth = bool(saved.get_value("video", "smooth", false))
 	Units.imperial = bool(saved.get_value("video", "imperial", Units.usual()))
@@ -132,6 +155,9 @@ func _ready() -> void:
 	_menu.make_pressed.connect(func() -> void: _open_maker())
 	_menu.quit_pressed.connect(func() -> void:
 		_save_coins()
+		if _online:
+			_net.leave()
+			return
 		phase = Phase.TITLE
 		restart()
 		_set_phase(Phase.TITLE))
@@ -139,6 +165,10 @@ func _ready() -> void:
 		restart()
 		_set_phase(Phase.RACING))
 	_menu.go_pressed.connect(func() -> void:
+		if _online and phase == Phase.DONE:
+			if _menu.unfinished == 0:
+				_net.finish()
+			return
 		if phase != Phase.PAUSED:
 			phase = Phase.RACING
 			restart()
@@ -151,6 +181,10 @@ func _ready() -> void:
 	if config.load(SAVE) == OK:
 		best = config.get_value("best_lap", _record_key(), 0.0)
 	Shop.restore()
+	_connect_net()
+	if _net.racing:
+		_join_grid()
+		return
 	restart()
 	_set_phase(Phase.TITLE)
 	_menu.open(open_page)
@@ -164,6 +198,8 @@ func _record_key() -> String:
 
 
 func laps() -> int:
+	if _online:
+		return _net.race["laps"]
 	if custom_id == "":
 		return LAPS[track_index]
 	return 1 if track.open else clampi(roundi(6000.0 / track.length), 1, 5)
@@ -225,10 +261,12 @@ func _set_quality() -> void:
 	var tall := float(get_window().size.y)
 	get_viewport().scaling_3d_scale = clampf(1080.0 / maxf(tall, 1.0), 0.5, 1.0)
 	Music.muffle(phase == Phase.PAUSED)
-	Engine.max_fps = 30 if phase == Phase.PAUSED else (120 if _smooth else 60)
+	Engine.max_fps = 30 if phase == Phase.PAUSED and not _online else (120 if _smooth else 60)
 
 
 func _fill_menu() -> void:
+	_menu.online = _online
+	_menu.player_name = _name
 	_menu.car = car
 	_menu.bank = Shop.bank
 	_menu.track_name = track.name.to_upper() if custom_id != "" else TRACK_NAMES[track_index]
@@ -297,12 +335,17 @@ func _change(key: String, by: int) -> void:
 		phase = Phase.TITLE
 		restart()
 		_set_phase(Phase.TITLE)
+	if key == "car" and _net.role != Net.Role.OFF:
+		_net.update_me(_profile())
 	_fill_menu()
 
 
 func restart() -> void:
 	_save_coins()
 	_banked = 0
+	if _online:
+		_restart_online()
+		return
 	var cars: Array[int] = [car]
 	if not solo:
 		# Seven rivals, picked at random from the rest of the garage.
@@ -312,7 +355,17 @@ func restart() -> void:
 	race = Race.new(track, cars, 9999 if solo else laps(), randi(), Shop.outfit(car)["ups"])
 	if not solo:
 		race.help_player()
-	kart = race.karts[0]
+	var look := Shop.outfit(car)
+	look.erase("ups")
+	var looks: Array[Dictionary] = [look]
+	for i in cars.size() - 1:
+		looks.append({})
+	_set_up(cars, looks)
+
+
+## Points everything on screen at a new race.
+func _set_up(cars: Array[int], looks: Array[Dictionary]) -> void:
+	kart = race.karts[race.me]
 	pickups = race.pickups
 	_drivers.clear()
 	for i in cars.size():
@@ -324,13 +377,13 @@ func restart() -> void:
 	_race_view = RaceView.new()
 	add_child(_race_view)
 	_race_view.build(race)
-	_build_karts(cars)
+	_build_karts(cars, looks)
 	controls.kart = kart
 	_map.rivals = race.karts
 	_alerts.race = race
 	_map.rival_colors.clear()
-	for i in cars:
-		_map.rival_colors.append(Shop.PAINTS[Shop.outfit(i)["paint"]].get("color", Garage.CARS[i]["color"]) if i == car else Garage.CARS[i]["color"])
+	for i in cars.size():
+		_map.rival_colors.append(Shop.PAINTS[looks[i].get("paint", 0)].get("color", Garage.CARS[cars[i]]["color"]))
 	countdown = 0.0 if phase == Phase.TITLE else 3.0
 	_done_time = 0.0
 	_paid = false
@@ -342,32 +395,43 @@ func restart() -> void:
 
 
 ## Reuses the models unless the lineup changed.
-func _build_karts(cars: Array[int]) -> void:
-	var look := Shop.outfit(car)
-	look.erase("ups")
-	if _views.map(func(v: KartView) -> int: return v.car) != Array(cars) or _views[0].look != look:
+func _build_karts(cars: Array[int], looks: Array[Dictionary]) -> void:
+	if _views.map(func(v: KartView) -> Array: return [v.car, v.look]) != range(cars.size()).map(func(i: int) -> Array: return [cars[i], looks[i]]) or not _views[race.me].player:
 		for old in _views:
 			old.queue_free()
 		_views.clear()
 		for i in cars.size():
-			var node := KartView.new(cars[i], i == 0, look if i == 0 else {})
+			var node := KartView.new(cars[i], i == race.me, looks[i])
 			add_child(node)
 			node.set_night(_night)
 			_views.append(node)
-		_view = _views[0]
+		_view = _views[race.me]
 		set_view(view)
 	for i in _views.size():
+		_views[i].set_tag(_net.race["names"][i] if _online and i != race.me and i < race.humans else "")
+		_views[i].nudge = Vector3.ZERO
+		_views[i].turned = 0.0
 		_views[i].show_kart(race.karts[i], 1.0)
 		_views[i].reset_physics_interpolation()
 
 
 func _physics_process(dt: float) -> void:
+	if _waiting:
+		return
 	if countdown > 0.0:
-		if phase != Phase.PAUSED:
+		if phase != Phase.PAUSED or _online:
 			countdown -= dt
 		return
-	if phase == Phase.PAUSED:
+	if phase == Phase.PAUSED and not _online:
 		return
+	if _online:
+		_step_online(dt)
+	else:
+		_step_alone(dt)
+	_show_step(dt)
+
+
+func _step_alone(dt: float) -> void:
 	var inputs: Array[KartInput] = []
 	for i in race.karts.size():
 		if i > 0 or phase != Phase.RACING or kart.finish_time > 0.0:
@@ -376,31 +440,35 @@ func _physics_process(dt: float) -> void:
 			kart.pace = 1.0
 			inputs.append(bot.drive(kart, track) if bot else controls.read())
 	race.step(inputs, dt)
+
+
+func _show_step(dt: float) -> void:
 	for i in _views.size():
 		_views[i].show_kart(race.karts[i], dt)
 	_race_view.show_step(dt)
 	for e in race.events:
-		if e[0] == "bump" and (e[1] == 0 or e[2] == 0):
+		if e[0] == "bump" and (e[1] == race.me or e[2] == race.me):
 			_jolt = maxf(_jolt, clampf(e[3] / 16.0, 0.0, 1.0))
 			if e[3] > 5.0 and not bot and controls.mode != Controls.Mode.PAD:
 				Input.vibrate_handheld(int(clampf(e[3] * 5.0, 25.0, 90.0)))
-		elif e[0] == "hit" and e[1] == 0:
+		elif e[0] == "hit" and e[1] == race.me:
 			_jolt = 1.0
 	_pickup_view.show_step(kart, dt)
 	_note_time -= dt
 	_tip_time -= dt
 	if phase == Phase.RACING:
 		for e in race.events:
-			if e[0] == "item" and e[1] == 0 and _tips_left > 0 and not bot:
+			if e[0] == "item" and e[1] == race.me and _tips_left > 0 and not bot:
 				_show_tip(e[2])
-			if e[0] == "draft" and e[1] == 0:
+			if e[0] == "draft" and e[1] == race.me:
 				_note("SLIPSTREAM!", 0.8)
 	_music.want = _music_pace()
 	if phase == Phase.TITLE:
 		return
 	if kart.finish_time > 0.0:
 		_done_time += dt
-		if not _paid and not solo and not bot:
+		# A guest gives the host a moment to confirm the order.
+		if not _paid and not solo and not bot and (_guest == null or _done_time > 1.0):
 			_paid = true
 			_menu.prize = Shop.prize(kart.rank, level)
 			Shop.bank += _menu.prize
@@ -699,7 +767,7 @@ func _fill_results() -> void:
 	_menu.results.clear()
 	for id in race.order:
 		var k := race.karts[id]
-		_menu.results.append([ordinal(k.rank), Garage.CARS[_views[id].car]["name"], clock(k.finish_time), id == 0])
+		_menu.results.append([ordinal(k.rank), _net.race["names"][id] if _online else Garage.CARS[_views[id].car]["name"], clock(k.finish_time), id == race.me])
 
 
 func _label(parent: Node, key: String, font_size: int, preset: Control.LayoutPreset, offset: Vector2) -> void:
@@ -730,9 +798,15 @@ func _update_hud() -> void:
 	_hud["bank"].text = "BANK %d" % (Shop.bank + kart.collected - _banked)
 	_map.follow(kart)
 	_hud["coins"].modulate = Color(1.0, 0.85, 0.3) if kart.coins == KartSim.MAX_COINS else Color.WHITE
-	if _tip_time <= 0.0:
+	if _online and _waiting:
+		_hud["tip"].text = "WAITING FOR %s" % ("%d MORE" % _net.loading() if _host and _net.loading() > 0 else "EVERYONE")
+	elif _guest and _guest.host_tick > 0 and _guest.tick - _guest.host_tick > GuestSync.PATIENCE:
+		_hud["tip"].text = "WAITING FOR THE HOST..."
+	elif _tip_time <= 0.0:
 		_hud["tip"].text = ""
-	if countdown > 0.0:
+	if _waiting:
+		_hud["count"].text = ""
+	elif countdown > 0.0:
 		_hud["count"].text = str(ceili(countdown))
 	elif race.time < 0.8:
 		_hud["count"].text = "GO!"
@@ -746,3 +820,233 @@ static func clock(seconds: float) -> String:
 	if seconds <= 0.0:
 		return "--"
 	return "%d:%05.2f" % [int(seconds) / 60, fmod(seconds, 60)]
+
+
+# --- Multiplayer
+
+func _profile() -> Dictionary:
+	var out := Shop.outfit(car)
+	out["name"] = _name
+	out["car"] = car
+	return out
+
+
+func _connect_net() -> void:
+	_menu.net = _net
+	_net.started.connect(_on_net_started)
+	_net.go.connect(_on_net_go)
+	_net.lobby_opened.connect(_on_net_lobby)
+	_net.ended.connect(_on_net_ended)
+	_net.race_message.connect(_on_net_race)
+	_net.race_events.connect(_on_net_events)
+	_net.left.connect(_on_net_left)
+	_menu.multi_opened.connect(func(page: MultiPage) -> void:
+		page.name_picked.connect(func(to: String) -> void:
+			_name = to
+			_save_setting("name", to, "race")
+			_fill_menu())
+		page.host_pressed.connect(func() -> void:
+			MultiPage.notice = ""
+			if not _net.host(_profile()):
+				MultiPage.notice = "COULDN'T START A GAME. IS GEOKART ALREADY HOSTING?"
+				return
+			_net.rules["level"] = level
+			share_index = maxi(_shareable().find_custom(func(t: Dictionary) -> bool: return t["id"] == (custom_id if custom_id != "" else TRACKS[track_index])), 0)
+			_share_track()
+			_menu.open(Menu.Page.MULTI))
+		page.join_pressed.connect(func(address: String) -> void:
+			MultiPage.notice = ""
+			if not _net.join(address, _profile()):
+				MultiPage.notice = "COULDN'T CONNECT. CHECK YOUR WI-FI"
+				return
+			_menu.open(Menu.Page.MULTI))
+		page.leave_pressed.connect(func() -> void: _net.leave())
+		page.start_pressed.connect(_net.start)
+		page.car_turned.connect(func(by: int) -> void: _change("car", by))
+		page.track_turned.connect(func(by: int) -> void:
+			share_index += by
+			_share_track())
+		page.rule_turned.connect(func(key: String, by: int) -> void:
+			_net.set_rule(key, posmod(_net.rules["level"] + by, CpuDriver.LEVELS.size()) if key == "level" else not _net.rules[key])))
+
+
+## Tracks a host can pick: the built-in ones, then the player's own.
+func _shareable() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in TRACKS.size():
+		out.append({"id": TRACKS[i], "name": TRACK_NAMES[i], "laps": LAPS[i], "path": ""})
+	for t in TrackShelf.all():
+		if not TrackShelf.stale(t["id"]):
+			out.append({"id": t["id"], "name": String(t["name"]).to_upper(), "laps": 1 if t["open"] else clampi(roundi(6000.0 / maxf(t["length"], 1.0)), 1, 5), "path": TrackShelf.path(t["id"])})
+	return out
+
+
+func _share_track() -> void:
+	var all := _shareable()
+	share_index = posmod(share_index, all.size())
+	var t := all[share_index]
+	if not _net.set_track(t["id"], t["name"], t["laps"], t["path"]):
+		_net.set_track(TRACKS[0], TRACK_NAMES[0], LAPS[0])
+
+
+func _on_net_started() -> void:
+	_save_coins()
+	if _net.race["track"] == _here:
+		_join_grid()
+	else:
+		get_tree().reload_current_scene()
+
+
+## The world is ready: line up and wait for the others.
+func _join_grid() -> void:
+	_online = true
+	_waiting = true
+	solo = false
+	phase = Phase.RACING
+	restart()
+	_set_phase(Phase.RACING)
+	_net.loaded.call_deferred()
+
+
+func _restart_online() -> void:
+	var plan := _net.race
+	var people: int = plan["people"]
+	race = Race.new(track, plan["cars"], plan["laps"], plan["seed"], plan["ups"] if people > 1 else plan["ups"][0], people)
+	race.me = plan["seat"]
+	level = plan["level"]
+	_heard.clear()
+	_finish_wait = 0.0
+	_menu.unfinished = people
+	if _net.role == Net.Role.HOST:
+		var guests: Array[int] = []
+		for i in range(1, people):
+			guests.append(i)
+		_host = HostSync.new(race, guests)
+	else:
+		_guest = GuestSync.new(race, race.me)
+	_set_up(plan["cars"], plan["looks"])
+	for i in race.humans:
+		race.karts[i].pace = 1.0
+
+
+func _on_net_go(trip: float) -> void:
+	if not _online:
+		return
+	_waiting = false
+	# Guests start a touch early, because their driving takes time to reach the host.
+	countdown = 3.0 - trip - (0.05 if _guest else 0.0)
+
+
+func _on_net_race(seat: int, bytes: PackedByteArray) -> void:
+	if _host:
+		_host.take(seat, bytes)
+	elif _guest:
+		_guest.take(bytes)
+
+
+func _on_net_events(list: Array) -> void:
+	if _guest:
+		_heard.append_array(list)
+
+
+func _on_net_left(seat: int) -> void:
+	if _host and _host.seats.has(seat):
+		_host.seats[seat].gone = true
+		_note("%s LEFT" % _net.race["names"][seat], 2.0)
+
+
+func _on_net_lobby() -> void:
+	_save_coins()
+	_stop_online()
+	phase = Phase.TITLE
+	restart()
+	_set_phase(Phase.TITLE)
+	_menu.open(Menu.Page.MULTI)
+
+
+func _on_net_ended(why: String) -> void:
+	_save_coins()
+	MultiPage.notice = why
+	var was_racing := _online
+	_stop_online()
+	if _borrowed:
+		# Back to the player's own track behind the menus.
+		open_page = Menu.Page.MULTI
+		get_tree().reload_current_scene()
+		return
+	if was_racing:
+		phase = Phase.TITLE
+		restart()
+		_set_phase(Phase.TITLE)
+	_menu.open(Menu.Page.MULTI)
+
+
+func _stop_online() -> void:
+	_online = false
+	_waiting = false
+	_host = null
+	_guest = null
+	var saved := ConfigFile.new()
+	saved.load(SETTINGS)
+	solo = bool(saved.get_value("race", "solo", false))
+	level = clampi(saved.get_value("race", "difficulty", 0), 0, CpuDriver.LEVELS.size() - 1)
+
+
+## What the player on this phone is doing. The race carries on behind the pause menu, so hands come off.
+func _own_input() -> KartInput:
+	if bot:
+		return bot.drive(kart, track)
+	return controls.read() if phase == Phase.RACING else KartInput.new()
+
+
+func _step_online(dt: float) -> void:
+	if _host:
+		_step_host(dt)
+	else:
+		_step_guest(dt)
+
+
+func _step_host(dt: float) -> void:
+	var inputs: Array[KartInput] = []
+	for i in race.karts.size():
+		var one := race.karts[i]
+		var theirs: KartInput = _host.input_for(i) if _host.seats.has(i) else null
+		if i >= race.humans or one.finish_time > 0.0 or (theirs and _host.away(i)):
+			inputs.append(_drivers[i].drive(one, track))
+		else:
+			one.pace = 1.0
+			inputs.append(theirs if theirs else _own_input())
+	_host.step(inputs, dt)
+	_heard.append_array(race.events.duplicate(true))
+	if _host.due():
+		var body := _host.snapshot()
+		for seat: int in _host.seats:
+			if not _host.seats[seat].gone:
+				_net.send_race(seat, _host.address(seat, body))
+		if not _heard.is_empty():
+			_net.send_events(_heard)
+			_heard.clear()
+	# People still on the road, not counting anyone who left or has been at it far too long.
+	var racing := 0
+	for i in race.humans:
+		racing += int(race.karts[i].finish_time <= 0.0 and not (_host.seats.has(i) and _host.away(i)))
+	_finish_wait += dt if kart.finish_time > 0.0 else 0.0
+	_menu.unfinished = racing if _finish_wait < 60.0 else 0
+
+
+## Our own actions show at once. The host has the last word on everything else.
+const OURS: Array[String] = ["box", "bump", "use", "draft", "guard", "miss"]
+
+
+func _step_guest(dt: float) -> void:
+	_guest.step(_own_input(), dt)
+	if _guest.tick % 2 == 0:
+		_net.send_race(0, _guest.message())
+	var ours := func(e: Array) -> bool: return e[0] in OURS and (e[1] == race.me or (e[0] == "bump" and e[2] == race.me))
+	race.events.clear()
+	race.events.append_array(_guest.events.filter(ours))
+	race.events.append_array(_heard.filter(func(e: Array) -> bool: return not ours.call(e) and e[1] < race.karts.size() and (e[0] != "bump" or e[2] < race.karts.size())))
+	_heard.clear()
+	for i in _views.size():
+		_views[i].nudge = _guest.nudges[i]
+		_views[i].turned = _guest.turns[i]

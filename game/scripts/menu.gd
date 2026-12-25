@@ -10,6 +10,7 @@ signal track_picked(id: String)
 signal changed(key: String, by: int)
 signal opened(page: Page)
 signal dressed(look: Dictionary)
+signal multi_opened(page: MultiPage)
 
 enum Page { HOME, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE }
 const RED := Color(0.95, 0.25, 0.4)
@@ -28,6 +29,10 @@ var bank := 0
 var car := 0
 var prize := 0                     ## coins won in the last race
 var results: Array[Array] = []     ## [place, name, time, is player]
+var net: Net
+var player_name := ""
+var online := false                ## in a networked race
+var unfinished := 0                ## people still racing, who the host waits for
 var logo: Texture2D = preload("res://logo.png")
 var _rows := {}
 var _go: InkButton
@@ -72,6 +77,9 @@ func _input(event: InputEvent) -> void:
 func back() -> bool:
 	if page == Page.HOME:
 		return false
+	if page == Page.MULTI and net.role != Net.Role.OFF:
+		net.leave()
+		return true
 	open(Page.MAPS if page == Page.SETUP and custom else Page.HOME)
 	return true
 
@@ -87,19 +95,23 @@ func open(value: Page) -> void:
 		Page.HOME: _home()
 		Page.SETUP: _setup()
 		Page.MAPS: _maps()
-		Page.MULTI: _add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+		Page.MULTI: _multi()
 		Page.GARAGE: _garage()
 		Page.SETTINGS:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
 			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth", "units"], 176)
 		Page.PAUSE:
 			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth"], 146, 62)
-			_add("RESTART", Rect2(74, size.y - 120, 220, 64), ORANGE, restart_pressed.emit, 38)
-			_add("LEAVE", Rect2(334, size.y - 120, 220, 64), RED, quit_pressed.emit, 38)
+			if not online:
+				_add("RESTART", Rect2(74, size.y - 120, 220, 64), ORANGE, restart_pressed.emit, 38)
+			_add("LEAVE", Rect2(74 if online else 334, size.y - 120, 220, 64), RED, quit_pressed.emit, 38)
 			_add_go("RESUME", 56)
 		Page.DONE:
-			_add("MENU", Rect2(74, size.y - 120, 220, 64), PURPLE, quit_pressed.emit, 38)
-			_add_go("AGAIN!", 56)
+			_add("LEAVE" if online else "MENU", Rect2(74, size.y - 120, 220, 64), PURPLE, quit_pressed.emit, 38)
+			if not online:
+				_add_go("AGAIN!", 56)
+			elif net.role == Net.Role.HOST:
+				_add_go("LOBBY", 60)
 	opened.emit(page)
 	refresh()
 	if InkButton.show_focus and get_child_count() > 0:
@@ -146,7 +158,7 @@ func _home() -> void:
 		if custom:
 			track_picked.emit("")
 		else:
-			open(Page.SETUP)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "COMING SOON", ORANGE, _friends, open.bind(Page.MULTI)]]
+			open(Page.SETUP)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT", ORANGE, _friends, open.bind(Page.MULTI)]]
 	for i in 3:
 		var card := _add(cards[i][0], Rect2(left + i * (wide + gap), top, wide, tall), cards[i][2], cards[i][4], 52, InkButton.Look.CARD)
 		card.value = cards[i][1]
@@ -171,6 +183,14 @@ func _garage() -> void:
 	here.bought.connect(func() -> void: bank = Shop.bank)
 	add_child(here)
 	move_child(here, 0)
+
+
+func _multi() -> void:
+	if net.role == Net.Role.OFF:
+		_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	var here := MultiPage.make(net, player_name)
+	add_child(here)
+	multi_opened.emit(here)
 
 
 func _maps() -> void:
@@ -215,7 +235,7 @@ func _draw() -> void:
 		var edge := 760.0 if page == Page.MAPS else 704.0
 		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.88))
 		draw_line(Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Color(1.0, 0.3, 0.4), 8, true)
-		var title: String = {Page.SETUP: track_name if custom else "CUPS", Page.MAPS: "YOUR MAPS", Page.MULTI: "MULTIPLAYER", Page.GARAGE: "GARAGE", Page.SETTINGS: "SETTINGS", Page.PAUSE: "PAUSED", Page.DONE: "RESULTS"}[page]
+		var title: String = {Page.SETUP: track_name if custom else "CUPS", Page.MAPS: "YOUR MAPS", Page.MULTI: "MULTIPLAYER" if net.role in [Net.Role.OFF, Net.Role.JOINING] else "LOBBY", Page.GARAGE: "GARAGE", Page.SETTINGS: "SETTINGS", Page.PAUSE: "PAUSED", Page.DONE: "RESULTS"}[page]
 		Ink.text(self, title, Vector2(354, 140 if page != Page.PAUSE and page != Page.DONE else 90), mini(64, int(900.0 / maxf(title.length(), 1.0))), Color(1.0, 0.85, 0.25))
 	match page:
 		Page.SETUP:
@@ -224,8 +244,11 @@ func _draw() -> void:
 		Page.MAPS:
 			if TrackShelf.all().is_empty():
 				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)
-		Page.MULTI: _lines(["RACE FRIENDS ON THE SAME WI-FI OR HOTSPOT", "JOIN WITH A CODE, A QR CODE OR A LINK", "COMING SOON"], 260)
-	if page != Page.PAUSE:
+	if page == Page.PAUSE and online:
+		Ink.text(self, "THE RACE KEEPS GOING", Vector2(470, size.y - 88), 26, Color(1.0, 0.85, 0.25), 8)
+	if page == Page.DONE and online and (net.role != Net.Role.HOST or unfinished > 0):
+		Ink.text(self, "WAITING FOR THE HOST" if net.role != Net.Role.HOST else "%d STILL RACING" % unfinished, Vector2(size.x - 210, size.y - 350), 30, Color.WHITE, 8)
+	if page != Page.PAUSE and page != Page.MULTI:
 		Ink.text(self, "%d COINS" % bank, Vector2(size.x - 130, size.y - 55 if page == Page.HOME else 48.0), 34, Color(1.0, 0.85, 0.25))
 	for i in results.size():
 		var line: Array = results[i]

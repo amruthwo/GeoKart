@@ -198,7 +198,10 @@ Each needs a check of its map data, streets wide enough to read at speed, and tw
 5. **Content.** 20 vehicles, characters, day/night, weather and sound.
 6. **Track maker.** Pick or draw a route, save it, share it, and browse community tracks. Warn people that a shared track can reveal where they live.
 7. **Cups.** 10 cups, trophies and lap records. Reverse, night and weather variants mean fewer unique locations are needed.
-8. **Multiplayer.** Local Wi-Fi first, then a hotspot hosted by one phone.
+8. **Multiplayer.** Local Wi-Fi first, then a hotspot hosted by one phone. Up to eight people, with CPU cars in the empty seats.
+   - **Working between two copies of the game on one computer:** finding nearby games, six-character codes, the lobby, sharing custom tracks, racing, and leaving.
+   - **How it runs:** the host's race is the real one (`host_sync.gd`). Each guest runs its own copy slightly ahead (`guest_sync.gd`), so steering is instant, and replays the last few ticks whenever a snapshot arrives, 20 times a second. A CPU drives for anyone who goes quiet.
+   - **Still to do:** tests between real phones and over a hotspot, QR codes, and invite links.
 9. **Stretch: web app.** Playable on iPhone from the home screen, solo play first, then joining local races.
 
 Multiplayer and web support shape the code from phase 1: driving runs on a fixed tick from plain input values, and nothing depends on Android-only rendering.

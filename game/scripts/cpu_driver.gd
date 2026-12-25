@@ -42,7 +42,7 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 		_think = level["think"]
 		_lane = _best_lane(kart, track)
 	_aim = move_toward(_aim, _lane, 5.0 * dt)
-	kart.pace = float(level["pace"]) + _talent + rubber_band(race.karts[0].progress - kart.progress)
+	kart.pace = float(level["pace"]) + _talent + rubber_band(race.gap_to_person(kart))
 	if banding and race.mercy > 0.0 and kart.progress > race.karts[0].progress:
 		kart.pace -= float(level["mercy"])
 

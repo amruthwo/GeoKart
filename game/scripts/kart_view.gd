@@ -11,6 +11,9 @@ const PIVOT := Vector3(0, 0.8, 0) * KartSim.SIZE
 
 var car := 0
 var look := {}       ## paint, rims and graphics from the shop
+var nudge := Vector3.ZERO   ## slides a corrected kart into place in networked races
+var turned := 0.0
+var _tag: Label3D
 var player := true   ## the player's kart gets the detailed sound, lights and lettering
 var _rpms: Array = []
 var _rival_engine: AudioStreamPlayer3D
@@ -218,7 +221,7 @@ static func _stunt_angle(t: float) -> float:
 
 
 func show_kart(kart: KartSim, dt: float) -> void:
-	position = kart.pos
+	position = kart.pos + nudge
 	var along := Vector3(-sin(kart.yaw), 0, -cos(kart.yaw))
 	var climb := 0.1
 	var tilt := 0.0
@@ -228,7 +231,7 @@ func show_kart(kart: KartSim, dt: float) -> void:
 		tilt = atan(kart.hit.bank * along.dot(kart.hit.forward))
 	_pitch = lerpf(_pitch, climb, 1.0 - exp(-12.0 * dt))
 	_bank = lerpf(_bank, tilt, 1.0 - exp(-12.0 * dt))
-	rotation = Vector3(_pitch, kart.yaw, _bank)
+	rotation = Vector3(_pitch, kart.yaw + turned, _bank)
 
 	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
 	# Body roll, nose dive and squat, on springs. Heavy cars move further and settle more slowly.
@@ -282,6 +285,24 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	for glow in _brake_glow:
 		glow.visible = kart.braking and _body.visible
 	_update_sound(kart, dt)
+
+
+## A name floating over the car, for people.
+func set_tag(words: String) -> void:
+	if _tag == null:
+		_tag = Label3D.new()
+		_tag.font = Ink.FONT
+		_tag.font_size = 72
+		_tag.outline_size = 22
+		_tag.outline_modulate = Ink.DARK
+		_tag.pixel_size = 0.0011
+		_tag.fixed_size = true
+		_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_tag.position = Vector3(0, 2.1, 0)
+		_tag.visibility_range_end = 160.0
+		add_child(_tag)
+	_tag.text = words
+	_tag.visible = words != ""
 
 
 ## Shows a raised item on the side it protects.

@@ -71,6 +71,7 @@ class Trap:
 ## Something on its way up the road to hit someone: a drone after first place, or an R/C car after the
 ## next racer.
 class Chaser:
+	var id := 0
 	var kind := Item.DRONE
 	var owner := 0
 	var target := -1
@@ -98,24 +99,33 @@ var drone_rest := 20.0
 var spare := 0.0      ## CPUs send no more R/C cars after a lone player until this runs out
 var mercy := 0.0      ## counts down after a lone player is hit, while rivals ahead ease off
 var helped := false   ## a lone player against CPUs gets the benefit of the doubt
+var me := 0           ## the kart driven on this device, for the camera, sounds and warnings
+var humans := 1       ## karts 0 to this are people
+var follows := false  ## a guest's copy of the race: the host decides what boxes hold
 var _rng := RandomNumberGenerator.new()
 var _next_trap := 0
+var _next_chaser := 0
 var _breaks := PackedInt32Array()
 var _hits := PackedInt32Array()
 
 
-func _init(source: Track, cars: Array[int], lap_count: int, seed: int, upgrades := []) -> void:
+## "upgrades" is the first kart's, or with several people, one list for each of them.
+func _init(source: Track, cars: Array[int], lap_count: int, seed: int, upgrades := [], people := 1) -> void:
 	track = source
 	laps = lap_count
 	_rng.seed = seed
 	pickups = Pickups.new(track)
+	humans = people
+	var grid := _lots(people)
 	for i in cars.size():
 		var kart := KartSim.new()
 		kart.id = i
-		Garage.tune(kart, cars[i], upgrades if i == 0 else [])
+		Garage.tune(kart, cars[i], (upgrades if people == 1 else upgrades[i]) if i < people else [])
 		# The player lines up near the back, with a few karts to chase and a couple behind.
 		var slot := i
-		if cars.size() > 1:
+		if people > 1:
+			slot = cars.size() - people + grid[i] if i < people else i - people
+		elif cars.size() > 1:
 			slot = mini(5, cars.size() - 1) if i == 0 else (i - 1 if i - 1 < 5 else i)
 		var back := 9.0 + slot * 4.4
 		kart.place(track, track.grid_at(back), 2.7 if slot % 2 else -2.7)
@@ -127,6 +137,30 @@ func _init(source: Track, cars: Array[int], lap_count: int, seed: int, upgrades 
 	if cars.size() > 1:
 		_place_boxes()
 	_rank()
+
+
+## With several people, CPU racers line up in front and people draw lots for the rest of the grid.
+func _lots(people: int) -> Array[int]:
+	var lots: Array[int] = []
+	for i in people:
+		lots.append(i)
+	if people > 1:
+		for i in range(people - 1, 0, -1):
+			var j := _rng.randi_range(0, i)
+			var held := lots[i]
+			lots[i] = lots[j]
+			lots[j] = held
+	return lots
+
+
+## Meters from a kart to the nearest person, who CPU racers try to stay close to. Positive is ahead.
+func gap_to_person(kart: KartSim) -> float:
+	var gap := karts[0].progress - kart.progress
+	for i in range(1, humans):
+		var other := karts[i].progress - kart.progress
+		if absf(other) < absf(gap):
+			gap = other
+	return gap
 
 
 func _place_boxes() -> void:
@@ -213,6 +247,9 @@ func _rank() -> void:
 
 func _touch_boxes(kart: KartSim) -> void:
 	for i in boxes.size():
+		var gap := absf(kart.hit.dist - boxes[i].x)
+		if gap > BOX_REACH and gap < track.length - BOX_REACH:
+			continue
 		if box_waits[i] <= 0.0 and absf(ahead_of(kart.hit.dist, boxes[i].x)) < BOX_REACH and absf(kart.hit.lateral - boxes[i].y) < BOX_REACH and kart.pos.y - kart.hit.height < 2.2:
 			box_waits[i] = BOX_RESPAWN
 			events.append(["box", kart.id])
@@ -242,7 +279,9 @@ func roll_item(rank: int, leading := false) -> Item:
 func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 	if kart.item_wait > 0.0:
 		kart.item_wait -= dt
-		if kart.item_wait <= 0.0:
+		if kart.item_wait <= 0.0 and follows:
+			kart.item_wait = 0.001
+		elif kart.item_wait <= 0.0:
 			# A little luck for a player who isn't winning: items as if one place further back.
 			var lucky := helped and kart.id == 0 and kart.rank > 1
 			give(kart, roll_item(mini(kart.rank + 1, karts.size()) if lucky else kart.rank, kart.rank == 1))
@@ -377,6 +416,8 @@ func _trade_in(kart: KartSim) -> bool:
 
 func _launch(kart: KartSim, kind: Item, target: int) -> void:
 	var chaser := Chaser.new()
+	chaser.id = _next_chaser
+	_next_chaser += 1
 	chaser.kind = kind
 	chaser.owner = kart.id
 	chaser.target = target

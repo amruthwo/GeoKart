@@ -27,9 +27,9 @@ func _process(_dt: float) -> void:
 
 
 func _draw() -> void:
-	if race == null or race.karts[0].finish_time > 0.0:
+	if race == null or race.karts[race.me].finish_time > 0.0:
 		return
-	var kart := race.karts[0]
+	var kart := race.karts[race.me]
 	var now := Time.get_ticks_msec()
 	if kart.drafting:
 		_draw_slipstream(kart)
@@ -37,7 +37,7 @@ func _draw() -> void:
 	if kart.red_time > 0.0:
 		ItemArt.icon(self, Race.Item.RED, Vector2(size.x / 2.0, size.y * 0.25), 62.0)
 		Ink.text(self, "RED LIGHT! A BOOST RUNS IT", Vector2(size.x / 2.0, size.y * 0.25 + 92.0), 34, RED)
-	if not race.helped:
+	if race.karts.size() < 2:
 		return
 	var seen := race.threats(kart)
 	var urgent := not seen.is_empty() and bool(seen[0][3])
