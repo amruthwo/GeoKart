@@ -4,9 +4,9 @@ extends Node3D
 
 const ENGINE_RPMS: Array[int] = [800, 2200, 4600]
 const GEAR_TOPS: Array[float] = [0.2, 0.38, 0.58, 0.8, 1.05]  ## fraction of top speed
-const EYE := Vector3(-0.36, 1.47, 0.1)
-const NOSE := Vector3(0, 0.75, -2.15)
-const PIVOT := Vector3(0, 0.8, 0)
+const EYE := Vector3(-0.36, 1.47, 0.1) * KartSim.SIZE
+const NOSE := Vector3(0, 0.75, -2.15) * KartSim.SIZE
+const PIVOT := Vector3(0, 0.8, 0) * KartSim.SIZE
 
 var _model: Node3D
 var _front: Array[Node3D] = []
@@ -36,7 +36,7 @@ var _squash := 0.0
 var _squash_speed := 0.0
 var _coin_sound: AudioStreamPlayer
 var _hit_sound: AudioStreamPlayer
-var _coins := 0
+var _collected := 0
 var _hits := 0
 var _first_person := false
 
@@ -206,9 +206,9 @@ func show_kart(kart: KartSim, dt: float) -> void:
 		var out := 1.0 - kart.hit_time / KartSim.HIT_TIME
 		pose *= Basis(Vector3.UP, TAU * 2.0 * (1.0 - pow(1.0 - out, 2.0)))
 	_model.visible = kart.hit_time > 0.0 or kart.shield_time <= 0.0 or fmod(kart.shield_time, 0.2) > 0.07
-	_model.transform = Transform3D(pose, PIVOT - pose * PIVOT) * Transform3D(Basis.from_scale(Vector3(2.0 - stretch, stretch, 2.0 - stretch)), Vector3.ZERO)
+	_model.transform = Transform3D(pose, PIVOT - pose * PIVOT) * Transform3D(Basis.from_scale(Vector3(2.0 - stretch, stretch, 2.0 - stretch) * KartSim.SIZE), Vector3.ZERO)
 	_steering_wheel.basis = _steering_rest * Basis(Vector3.UP, -kart.steer * 1.8)
-	_spin = wrapf(_spin - kart.speed / 0.4 * dt, -PI, PI)
+	_spin = wrapf(_spin - kart.speed / (0.4 * KartSim.SIZE) * dt, -PI, PI)
 	for wheel in _wheels:
 		wheel.rotation = Vector3(_spin, -kart.steer * 0.45 if wheel in _front else 0.0, 0)
 
@@ -253,11 +253,11 @@ func _update_sound(kart: KartSim, dt: float) -> void:
 	if boosting and not _was_boosting:
 		_whoosh.play()
 	_was_boosting = boosting
-	if kart.coins > _coins:
+	if kart.collected > _collected:
 		# Each coin rings a little higher than the last.
 		_coin_sound.pitch_scale = 1.0 + 0.035 * kart.coins
 		_coin_sound.play()
 	if kart.hits > _hits:
 		_hit_sound.play()
-	_coins = kart.coins
+	_collected = kart.collected
 	_hits = kart.hits

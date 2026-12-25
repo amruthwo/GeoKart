@@ -6,7 +6,7 @@ extends Node3D
 const MAX_R := 5
 const SPACING := 0.56
 const SIZE := 0.75
-const START := 1.35       ## meters from the kart's center to the nearest letter
+const START := 1.35 * KartSim.SIZE + 0.15       ## meters from the kart's center to the nearest letter
 const BURST_TIME := 0.55
 const FADE_TIME := 0.18
 const COLORS: Array[Color] = [Color(0.93, 0.95, 1.0), Color(0.1, 0.62, 1.0), Color(1.0, 0.5, 0.0), Color(1.0, 0.05, 0.62)]
@@ -109,10 +109,10 @@ func _layout() -> void:
 		var shake := (0.02 + 0.05 * power) * (1.0 - out)
 		var phase := _clock * 38.0 + i * 2.1
 		letter.text = _text[i]
-		var trail := Vector3(_side * (START + steps * SPACING * grow), 0.75 + steps * 0.13 * grow, 1.0)
+		var trail := Vector3(_side * (START + steps * SPACING * grow), 0.55 + steps * 0.13 * grow, 0.7)
 		# On release the word swings to the middle, arched over the tailgate.
 		var middle := i - (count - 1) / 2.0
-		var arch := Vector3(middle * 0.5 * SIZE * (1.0 + 0.25 * out), 1.25 - middle * middle * 0.025 + out * 0.2, 2.1)
+		var arch := Vector3(middle * 0.5 * SIZE * (1.0 + 0.25 * out), 0.95 - middle * middle * 0.025 + out * 0.2, 1.45)
 		letter.position = trail.lerp(arch, snap) + Vector3(sin(phase) * shake * 0.5, cos(phase * 1.3) * shake, 0)
 		letter.rotation.z = lerpf(_side * 0.2, -middle * 0.05, snap) + sin(phase * 0.7) * 0.06
 		letter.scale = Vector3.ONE * lerpf(grow * (1.0 + 0.03 * steps), SIZE * (0.9 + 0.35 * sin(snap * PI)), snap)

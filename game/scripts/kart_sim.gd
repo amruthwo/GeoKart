@@ -14,13 +14,14 @@ const DRIFT_OUT := 0.06
 const DRIFT_NEUTRAL := 0.62
 const DRIFT_IN := 1.65
 const STUNT_LENGTH := 0.62
-const MAX_COINS := 10
+const MAX_COINS := 10        ## the most that affect performance
 const COIN_BONUS := 0.02     ## speed, acceleration and steering per coin
 const HIT_COINS := 3
 const HIT_TIME := 0.9
 const HIT_SHIELD := 2.4
 const STUNT_BOOST := 0.7
-const BODY := 1.1
+const SIZE := 0.66           ## kart size compared with the models
+const BODY := 1.1 * SIZE     ## half-width for walls
 
 # Tuning. Vehicle classes will override these.
 var top_speed := 31.0
@@ -47,7 +48,8 @@ var braking := false
 var stunt_time := 0.0  ## counts down while a stunt plays
 var stunt_kind := 0    ## 0 flip, 1 roll, 2 flat spin
 var stunt_dir := 1     ## which way rolls and spins go
-var coins := 0
+var coins := 0         ## performance meter: up to MAX_COINS, knocked down by hits
+var collected := 0     ## every coin picked up this run, kept for upgrades whatever happens
 var hit_time := 0.0    ## counts down while spinning out
 var shield_time := 0.0 ## can't be hit again until this runs out
 var hits := 0
@@ -129,11 +131,9 @@ func power() -> float:
 	return 1.0 + COIN_BONUS * coins
 
 
-func add_coin() -> bool:
-	if coins >= MAX_COINS:
-		return false
-	coins += 1
-	return true
+func add_coin() -> void:
+	collected += 1
+	coins = mini(coins + 1, MAX_COINS)
 
 
 ## Called for hazards now, and for other racers' items and bumps later.

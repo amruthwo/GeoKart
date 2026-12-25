@@ -229,6 +229,12 @@ func _build_arch() -> void:
 	arch.add_child(label)
 
 
+## Which way arrows point along a panel's own X axis. Panels face the road, so on the right-hand
+## wall (outside = 1) the direction of travel runs toward -X, and on the left-hand wall toward +X.
+static func arrow_way(outside: float) -> float:
+	return -outside
+
+
 ## Animated arrows on the outside of tight corners.
 func _build_arrows() -> void:
 	var spots := {1.0: [] as Array[Transform3D], -1.0: [] as Array[Transform3D]}
@@ -249,6 +255,6 @@ func _build_arrows() -> void:
 		quad.size = Vector2(6.2, 1.8)
 		var m := ShaderMaterial.new()
 		m.shader = load("res://scripts/chevron.gdshader")
-		m.set_shader_parameter("way", outside)
+		m.set_shader_parameter("way", arrow_way(outside))
 		quad.material = m
 		_multimesh(quad, spots[outside], Vector3.ZERO)

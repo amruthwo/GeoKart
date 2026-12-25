@@ -3,8 +3,10 @@ extends RefCounted
 ## Coins and hazards on a track. Positions come from the track alone, so every device agrees on them.
 
 const COIN_RESPAWN := 8.0
-const COIN_REACH := 1.7
-const HAZARD_REACH := 2.0
+const COIN_REACH := 1.5
+const HAZARD_REACH := 1.6
+const GROUP_SPACING := 175.0
+const GROUP_SIZE := 4
 
 var track: Track
 var coins := PackedVector3Array()    ## x: distance along the lap, y: sideways offset, z: height
@@ -20,12 +22,12 @@ func _init(source: Track) -> void:
 	while at < track.length - 40.0:
 		# Rows weave from side to side, or cut across the road.
 		var side := 1.0 if group % 2 else -1.0
-		for i in 5:
-			var across: float = [side * 3.6, side * (i - 2) * 1.7, side * 3.2 * cos(i * 0.8)][group % 3]
+		for i in GROUP_SIZE:
+			var across: float = [side * 3.6, side * (i - 1.5) * 2.0, side * 3.2 * cos(i * 0.8)][group % 3]
 			coins.append(Vector3(at + i * 5.0, across, 0.75))
-		if group % 2 == 1:
-			hazards.append(Vector3(at + 62.0, -side * (2.6 + 1.6 * (group % 3)), 0.0))
-		at += 95.0
+		if group % 3 != 0 and at + 100.0 < track.length - 40.0:
+			hazards.append(Vector3(at + 95.0, -side * (2.6 + 1.6 * (group % 3)), 0.0))
+		at += GROUP_SPACING
 		group += 1
 	waits.resize(coins.size())
 
@@ -42,7 +44,8 @@ func step(kart: KartSim, dt: float) -> void:
 			if waits[i] <= 0.0:
 				waits[i] = 0.0
 				changed.append(i)
-		elif _touches(kart, coins[i], COIN_REACH) and kart.add_coin():
+		elif _touches(kart, coins[i], COIN_REACH):
+			kart.add_coin()
 			waits[i] = COIN_RESPAWN
 			changed.append(i)
 	for spot in hazards:

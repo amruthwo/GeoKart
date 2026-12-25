@@ -67,8 +67,10 @@ Players can also pick a style kit and add their own landmarks or colors in the t
 
 ## Coins and hazards
 
-- Each coin adds 2% to speed, acceleration and steering, up to 10 coins.
-- Hitting a hazard, or being hit by another racer, costs 3 coins and a spin-out, followed by a short grace period.
+- Each coin adds 2% to speed, acceleration and steering. The performance meter holds 10.
+- Every coin collected, including those past 10, also goes into a bank that hits can't touch. The bank will pay for vehicle upgrades between races.
+- Upgrades still need a design. They should widen choices, not decide races, and local multiplayer should have an option to turn them off.
+- Hitting a hazard, or being hit by another racer, takes 3 coins off the meter and causes a spin-out, followed by a short grace period.
 
 ## Power-ups (draft)
 
@@ -99,6 +101,7 @@ Weight matters: heavy vehicles spin out for less time, light ones recover speed 
 - **Stunts:** press drift in the air, or on a boost strip, for a random flip, roll or spin and a short boost on landing.
 - **Limits:** drifts need about 38 mph to start, and going off the road slows karts below that.
 - **Steering curve:** precise near the center, stronger toward full lock.
+- **Mini-map:** shows the road ahead with corners colored by tightness. Tap it for the whole lap.
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.
 - **Sound:** each vehicle type has its own engine character. Heavy trucks get a V8, smaller cars a four-cylinder, and electric cars a motor whine.
 

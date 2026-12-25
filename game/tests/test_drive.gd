@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_coins(track)
 	_test_hazards(track)
 	_test_stunt_variety(track)
+	_test_arrows()
 	quit(1 if failures else 0)
 
 
@@ -258,7 +259,9 @@ func _test_coins(track: Track) -> void:
 	var full := KartSim.new()
 	for i in 15:
 		full.add_coin()
-	check(full.coins == 10 and is_equal_approx(full.power(), 1.2), "ten coins is the limit, worth 20%")
+	check(full.coins == 10 and full.collected == 15 and is_equal_approx(full.power(), 1.2), "ten coins fill the meter for 20%, and extras still count")
+	full.take_hit()
+	check(full.coins == 7 and full.collected == 15, "a hit lowers the meter but not the coins earned")
 	var speeds: Array[float] = []
 	for coins: int in [0, 10]:
 		var kart := KartSim.new()
@@ -306,3 +309,17 @@ func _test_stunt_variety(track: Track) -> void:
 		kart._start_stunt(7.0)
 		seen[kart.stunt_kind] = seen.get(kart.stunt_kind, 0) + 1
 	check(seen.size() == 3, "stunts mix flips, rolls and spins %s" % seen)
+
+
+func _test_arrows() -> void:
+	var right := true
+	for name: String in ["test_loop", "las_vegas"]:
+		var track := Track.load_file("res://tracks/%s.json" % name)
+		for i in track.size():
+			var dist := track.dists[i]
+			var travel := track.point_at(dist + 2.0) - track.point_at(dist - 2.0)
+			for outside: float in [-1.0, 1.0]:
+				# Same panel orientation as TrackView: X runs along UP x (toward the road).
+				var panel_x := Vector3.UP.cross(-track.rights[i] * outside)
+				right = right and (panel_x * TrackView.arrow_way(outside)).dot(travel) > 0.0
+	check(right, "corner arrows point the way the road goes")

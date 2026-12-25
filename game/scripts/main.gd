@@ -24,6 +24,9 @@ var best := 0.0
 
 var _view := KartView.new()
 var _pickup_view: PickupView
+var _map := MiniMap.new()
+var _bank := 0      ## coins saved for upgrades, from every run
+var _banked := 0    ## how many of this run's coins are already in the bank
 var _camera := Camera3D.new()
 var _camera_yaw := 0.0
 var _hud: Dictionary[String, Label] = {}
@@ -61,6 +64,10 @@ func _ready() -> void:
 	_build_hud()
 	controls.reset_pressed.connect(restart)
 	controls.camera_pressed.connect(func() -> void: set_view((view + 1) % VIEW_NAMES.size() as View))
+	controls.map_pressed.connect(func() -> void:
+		_map.whole = not _map.whole
+		_save_setting("whole_map", int(_map.whole)))
+	_map.whole = bool(saved.get_value("video", "whole_map", 0))
 	controls.track_name = TRACK_NAMES[track_index]
 	controls.track_pressed.connect(next_track)
 	controls.style_pressed.connect(func() -> void: set_style((style + 1) % STYLE_NAMES.size()))
@@ -71,10 +78,31 @@ func _ready() -> void:
 	var config := ConfigFile.new()
 	if config.load(SAVE) == OK:
 		best = config.get_value("best_lap", track.name, 0.0)
+		_bank = config.get_value("coins", "bank", 0)
 	restart()
 
 
+## Adds newly collected coins to the bank. Called often, so quitting mid-lap never loses coins.
+func _save_coins() -> void:
+	var fresh := kart.collected - _banked
+	if bot or fresh <= 0:
+		return
+	_banked = kart.collected
+	_bank += fresh
+	var config := ConfigFile.new()
+	config.load(SAVE)
+	config.set_value("coins", "bank", _bank)
+	config.save(SAVE)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_save_coins()
+
+
 func restart() -> void:
+	_save_coins()
+	_banked = 0
 	kart = KartSim.new()
 	kart.place(track, track.length - START_BACK)
 	# The start is just behind the line, so lap 1 begins when the kart crosses it.
@@ -99,6 +127,7 @@ func _physics_process(dt: float) -> void:
 	_pickup_view.show_step(kart, dt)
 	if kart.lap > _seen_lap:
 		_seen_lap = kart.lap
+		_save_coins()
 		if not bot and (best == 0.0 or kart.last_lap < best):
 			best = kart.last_lap
 			var config := ConfigFile.new()
@@ -128,6 +157,7 @@ func _process(dt: float) -> void:
 
 
 func next_track() -> void:
+	_save_coins()
 	track_index = (track_index + 1) % TRACKS.size()
 	_save_setting("track", track_index)
 	get_tree().reload_current_scene()
@@ -252,6 +282,15 @@ func _build_hud() -> void:
 	var icon := CoinIcon.new()
 	icon.position = Vector2(82, 200)
 	layer.add_child(icon)
+	_label(layer, "bank", 24, Control.PRESET_TOP_LEFT, Vector2(60, 226))
+	layer.add_child(_map)
+	_map.setup(track)
+	_map.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_map.offset_left = -MiniMap.RADIUS * 2 - 44
+	_map.offset_right = -44
+	_map.offset_top = 94
+	_map.offset_bottom = 94 + MiniMap.RADIUS * 2
+	controls.mini_map = _map
 	_label(layer, "speed", 54, Control.PRESET_CENTER_BOTTOM, Vector2(-100, -90))
 	_label(layer, "count", 150, Control.PRESET_CENTER, Vector2(-200, -200))
 
@@ -274,7 +313,9 @@ func _label(parent: Node, key: String, font_size: int, preset: Control.LayoutPre
 func _update_hud() -> void:
 	_hud["lap"].text = "LAP %d" % (kart.lap + 1)
 	_hud["times"].text = "%s\nLast %s\nBest %s" % [clock(kart.lap_time), clock(kart.last_lap), clock(best)]
-	_hud["coins"].text = "%d" % kart.coins
+	_hud["coins"].text = "%d/%d" % [kart.coins, KartSim.MAX_COINS]
+	_hud["bank"].text = "Bank %d" % (_bank + kart.collected - _banked)
+	_map.follow(kart)
 	_hud["coins"].modulate = Color(1.0, 0.85, 0.3) if kart.coins == KartSim.MAX_COINS else Color.WHITE
 	_hud["speed"].text = "%d mph" % roundi(absf(kart.speed) * 2.237)
 	_hud["count"].text = str(ceili(countdown)) if countdown > 0 else ("GO!" if kart.lap == 0 and kart.lap_time < 0.8 else "")

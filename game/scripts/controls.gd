@@ -6,6 +6,7 @@ signal reset_pressed
 signal camera_pressed
 signal style_pressed
 signal track_pressed
+signal map_pressed
 
 enum Mode { TOUCH, TILT, PAD }
 
@@ -17,6 +18,7 @@ var mode := Mode.TOUCH
 var camera_name := ""
 var style_name := ""
 var track_name := ""
+var mini_map: MiniMap
 var _touch_mode := Mode.TOUCH
 var _steer_finger := -1
 var _steer_origin := Vector2.ZERO
@@ -104,6 +106,9 @@ func _press(finger: int, at: Vector2) -> void:
 		return
 	if _camera_rect().has_point(at):
 		camera_pressed.emit()
+		return
+	if mini_map and mini_map.contains(at):
+		map_pressed.emit()
 		return
 	if _track_rect().has_point(at):
 		track_pressed.emit()
