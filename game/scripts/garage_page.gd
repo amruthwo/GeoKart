@@ -11,11 +11,14 @@ const TABS := {"stats": "STATS", "paint": "PAINT", "rims": "RIMS", "graphic": "G
 const GOLD := Color(1.0, 0.85, 0.25)
 
 var car := 0
+var back: InkButton         ## the menu's button above this page
 static var tab := "stats"
 var _pick := -1            ## what's being tried on
 var _row: InkButton
 var _deal: InkButton
 var _choices: Array[InkButton] = []
+var _tabs: Array[InkButton] = []
+var _ups: Array[InkButton] = []
 var _note := ""
 var _note_until := 0
 
@@ -48,20 +51,33 @@ func _add(words: String, rect: Rect2, color: Color, action: Callable, letters :=
 	return b
 
 
+## Where the highlight starts.
+func first() -> InkButton:
+	return _row
+
+
 func _build() -> void:
+	# The buttons are made afresh, so note which one was highlighted.
+	var held := ""
 	for child in get_children():
+		if child is Control and child.has_focus():
+			held = child.get_meta("spot", "")
 		child.queue_free()
+	_tabs.clear()
+	_ups.clear()
 	_deal = null
 	_choices.clear()
 	_row = _add("CAR", Rect2(60, 172, 590, 50), Menu.PURPLE, Callable(), 28, InkButton.Look.ROW)
+	_row.set_meta("spot", "car")
 	_row.value = Garage.CARS[car]["name"]
 	_row.turned.connect(func(by: int) -> void: car_turned.emit(by))
 	var x := 54.0
 	for key: String in TABS:
-		_add(TABS[key], Rect2(x, 246, 138, 50), Menu.RED if key == tab else Menu.PURPLE, func() -> void:
+		_tabs.append(_add(TABS[key], Rect2(x, 246, 138, 50), Menu.RED if key == tab else Menu.PURPLE, func() -> void:
 			tab = key
 			_pick = -1
-			_build(), 26)
+			_build(), 26))
+		_tabs[-1].set_meta("spot", key)
 		x += 152.0
 	if tab == "stats":
 		for i in 3:
@@ -73,6 +89,8 @@ func _build() -> void:
 					_build()
 				else:
 					_say("NOT ENOUGH COINS"), 28)
+			b.set_meta("spot", "up%d" % i)
+			_ups.append(b)
 			b.disabled = price < 0 or price > Shop.bank
 	else:
 		var list := Shop.list(tab)
@@ -86,6 +104,26 @@ func _build() -> void:
 			_choices.append(_add(list[i]["name"], spot, color.lerp(Color(0.2, 0.2, 0.24), 0.12), _try.bind(i), 20 if tab == "paint" else 26))
 		_deal = _add("", Rect2(60, size.y - 90, 590, 62), Menu.GREEN, _close_deal, 34)
 	_refresh()
+	for child in get_children():
+		if held != "" and child is InkButton and not child.is_queued_for_deletion() and child.get_meta("spot", "") == held:
+			child.grab_focus()
+
+
+## Lines up what the D-pad does. BUY comes and goes, so this follows along.
+func _link() -> void:
+	var lines := [[back], [_row], _tabs]
+	for b in _ups:
+		lines.append([b])
+	var wide := 4 if tab == "paint" else 2
+	for i in range(0, _choices.size(), wide):
+		lines.append(_choices.slice(i, i + wide))
+	lines.append([_deal])
+	InkButton.link(lines)
+	# Up and down come back to the open tab, not whichever is closest.
+	var here := _tabs[TABS.keys().find(tab)]
+	InkButton.lead(_row, SIDE_BOTTOM, here)
+	for b: InkButton in (_ups.slice(0, 1) if tab == "stats" else _choices.slice(0, wide)):
+		InkButton.lead(b, SIDE_TOP, here)
 
 
 func _worn() -> int:
@@ -93,6 +131,10 @@ func _worn() -> int:
 
 
 func _try(id: int) -> void:
+	# Picking the same thing again goes to the BUY button.
+	if id == _pick and _deal and _deal.visible and InkButton.show_focus:
+		_deal.grab_focus()
+		return
 	_pick = id
 	# Things already owned go straight on.
 	if Shop.has(tab, id):
@@ -106,6 +148,8 @@ func _close_deal() -> void:
 		return
 	if Shop.buy(car, tab, _pick):
 		_say("IT'S YOURS!")
+		if _deal.has_focus():
+			_choices[_pick].grab_focus()
 		bought.emit()
 	else:
 		_say("NOT ENOUGH COINS")
@@ -124,6 +168,7 @@ func _refresh() -> void:
 			var thing: Dictionary = Shop.list(tab)[_pick]
 			_deal.words = "BUY %s FOR %d" % [thing["name"], thing["price"]]
 			_deal.color = Menu.GREEN if Shop.bank >= int(thing["price"]) else Color(0.4, 0.38, 0.48)
+	_link()
 
 
 func _say(words: String) -> void:

@@ -116,6 +116,10 @@ Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, ac
 - **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.
 - **Sound:** each vehicle type has its own engine character. Heavy trucks get a V8, smaller cars a four-cylinder, and electric cars a motor whine.
 
+- **Fast start:** two taps of drift on each count of 3, 2, 1 give up to 1.5 seconds of boost. Mashing doesn't count.
+- **Jumps:** longer tracks have orange ramps on their straights, and fast crests give some air. Drift in the air does a stunt. A drift hop is measured from the road, so it stays low going downhill.
+- **Cup grid:** the first race starts with the player near the back. After that, everyone lines up the way they finished.
+- **Track checks:** `tests/audit_tracks.gd` looks for sea, hills, streets, buildings and trees where karts drive. Run it after building tracks.
 - **Heat:** the game draws 60 frames a second at about 1220 lines by default, with an option for 120. Devices that can't keep up switch themselves to Light detail: three-quarter sharpness, a shorter view and shadows, and a steady 30. On a Mali-G52 handheld this takes the busiest track from 20 to 34 frames a second.
 
 ## Racing help

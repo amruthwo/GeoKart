@@ -3,6 +3,9 @@ extends RefCounted
 ## Arcade driving model. Depends only on KartInput, the track and dt.
 
 const GRAVITY := 28.0
+const CREST := 0.5           ## share of gravity while the road drops away, so fast crests give some air
+const HOP := 2.7             ## how fast a drift hop leaves the road, whatever its slope
+const RAMP := Vector3(3.4, 1.15, 6.0)   ## half the width of a jump ramp, its height and its length
 const DRIFT_MIN_SPEED := 17.0  ## about 38 mph, faster than grass allows
 const GRASS_LIMIT := 0.46      ## share of top speed
 const RED_LIMIT := 0.55        ## share of top speed at a red light
@@ -153,6 +156,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 	var before := hit.dist
 	hit = track.locate(pos, hit.index)
 	_collide_walls(track)
+	_climb_ramps(track)
 	if track.open:
 		_collide_ends(track)
 	_update_height(dt)
@@ -164,7 +168,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 			boost_time = maxf(boost_time, 1.0)
 			_pad_window = 0.25
 	if _pad_window > 0.0 and _press_window > 0.0 and not _stunt_pending:
-		_start_stunt(8.8)
+		_start_stunt(8.8 + _falling())
 
 
 func velocity() -> Vector3:
@@ -266,6 +270,26 @@ func _start_stunt(launch: float) -> void:
 	drift_time = 0.0
 
 
+## How fast the road drops away under the kart, as a negative number. Jumps are measured from the road:
+## otherwise a small hop going downhill sails off the side.
+func _falling() -> float:
+	return minf(hit.slope * speed * hit.forward.dot(Vector3(-sin(travel), 0, -cos(travel))), 0.0)
+
+
+## Ramps are part of the road for whoever drives over them.
+func _climb_ramps(track: Track) -> void:
+	for at in track.jumps:
+		var along := track.ahead(at, hit.dist) + RAMP.z / 2.0
+		if along < 0.0 or along > RAMP.z or absf(hit.lateral) > RAMP.x:
+			continue
+		# The sides slope off, so clipping an edge isn't a wall.
+		var share := clampf((RAMP.x - absf(hit.lateral)) / 0.7, 0.0, 1.0)
+		hit.height += RAMP.y * along / RAMP.z * share
+		hit.slope += RAMP.y / RAMP.z * share
+		if pos.y - hit.height < 0.7:
+			_pad_window = 0.25
+
+
 func _update_drift(input: KartInput, dt: float) -> void:
 	var pressed := input.drift and not _drift_held
 	_drift_held = input.drift
@@ -273,10 +297,12 @@ func _update_drift(input: KartInput, dt: float) -> void:
 	_pad_window = maxf(_pad_window - dt, 0.0)
 	_press_window = 0.25 if pressed else maxf(_press_window - dt, 0.0)
 	# Small bumps don't count as air, or drifting over them would set off stunts by accident.
-	if _press_window > 0.0 and _air > 0.1 and not _hopping and not _stunt_pending:
-		_start_stunt(7.0)
+	# A hop that runs off a crest or a ramp becomes real air after a moment. Turning hard over a small
+	# bump means a drift, not a stunt.
+	if _press_window > 0.0 and _air > (0.32 if _hopping or absf(steer) > 0.6 else 0.1) and not _stunt_pending:
+		_start_stunt(7.0 + _falling())
 	elif pressed and grounded and _pad_window <= 0.0:
-		vertical = 3.2
+		vertical = HOP + _falling()
 		pos.y += 0.13
 		grounded = false
 		_hopping = true
@@ -358,7 +384,10 @@ func _update_height(dt: float) -> void:
 		pos.y += hit.tilt - _tilt
 		_ground += hit.tilt - _tilt
 	_tilt = hit.tilt
-	vertical -= GRAVITY * dt
+	var crest := drift_dir == 0 and not _hopping and not _stunt_pending and _air < 0.3 and speed > 22.0 and absf(steer) < 0.3
+	# Where a hop meets a road that gets steeper, it comes down quicker instead of floating.
+	var high := _hopping and pos.y - hit.height > 0.32
+	vertical -= GRAVITY * (CREST if crest else 2.5 if high else 1.0) * dt
 	pos.y += vertical * dt
 	var gap := pos.y - hit.height
 	if gap <= 0.0:

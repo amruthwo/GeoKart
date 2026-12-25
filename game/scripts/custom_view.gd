@@ -1089,7 +1089,7 @@ func _build_suspension(from: float, to: float) -> void:
 
 func _build_tunnel(from: float, to: float) -> void:
 	var x := track.half_width + track.verge + 0.35
-	const TALL := 6.4
+	const TALL := Ground.TALL
 	var concrete := _flat_material(Color(0.52, 0.5, 0.52), 0.12)
 	concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var light := _flat_material(Color(1.0, 0.86, 0.55), 1.6)

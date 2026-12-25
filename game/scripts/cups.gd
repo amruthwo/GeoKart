@@ -23,7 +23,7 @@ const LIST: Array[Dictionary] = [
 
 static var path := "user://cups.cfg"   ## tests use their own
 static var playing := false            ## the race being driven counts toward the saved cup
-static var run := {}                   ## {"cup", "race", "level", "cars", "points"}
+static var run := {}                   ## {"cup", "race", "level", "cars", "points", "grid"}
 static var trophies := {}              ## "cup name/level" -> 1 for gold, 2, 3
 
 
@@ -97,6 +97,7 @@ static func finish_race(order: Array) -> int:
 	if not last_race():
 		run["points"] = totals(order)
 		run["race"] += 1
+		run["grid"] = order.duplicate()   # the next race lines up the way this one finished
 		keep()
 		return 0
 	if place <= 3:

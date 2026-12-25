@@ -17,6 +17,7 @@ var rights := PackedVector3Array()
 var dists := PackedFloat32Array()
 var banks := PackedFloat32Array()  ## sideways tilt: positive when the right side is higher
 var pads := PackedFloat32Array()
+var jumps := PackedFloat32Array()  ## distances of the ramps
 var open := false      ## a point-to-point road instead of a loop
 var start := 0.0       ## distance of the start line
 var finish := 0.0      ## distance of the finish line on open roads
@@ -68,6 +69,8 @@ static func from_data(data: Dictionary) -> Track:
 			track.city["place"] = [lat, lon]
 	for f in data.get("boost_pads", []):
 		track.pads.append(float(f) * track.length)
+	Ground.settle(track)
+	track._find_jumps()
 	return track
 
 
@@ -110,6 +113,32 @@ func _build_banks() -> void:
 	banks = bends
 	for i in n:
 		centers[i].y += lift(banks[i])
+
+
+## Picks spots for ramps: straight road that doesn't drop away, in the gaps between rows of coins, clear of
+## boost pads and tunnels. Worked out from the track alone, so every device agrees.
+func _find_jumps() -> void:
+	var last := (finish if open else length) - 160.0
+	var spots := []
+	var hidden := Ground.in_tunnel(self)
+	var at := start + 70.0 + 30.0 + Pickups.GROUP_SPACING
+	while at < last:
+		var bend := 0.0
+		var clear := true
+		for k in range(-24, 84, 6):
+			bend = maxf(bend, right_at(at - 24.0).angle_to(right_at(at + k)))
+			clear = clear and not hidden[_index_at(at + k)]
+		for pad in pads:
+			var gap := ahead(at, pad)
+			clear = clear and (gap < -40.0 or gap > 80.0)
+		var drop := (point_at(at + 50.0).y - point_at(at).y) / 50.0
+		if clear and bend < 0.3 and drop > -0.07 and drop < 0.12:
+			spots.append([bend, at])
+		at += Pickups.GROUP_SPACING
+	spots.sort()
+	for s: Array in spots.slice(0, clampi(int(lap_length / 900.0), 1, 5)):
+		jumps.append(s[1])
+	jumps.sort()
 
 
 ## How far banking raises the middle of the road above the real ground.

@@ -67,15 +67,21 @@ func _build_ground() -> void:
 	var grass: Array = g.get("g", [])
 	var tint := Marshalls.base64_to_raw(g.get("tint", ""))
 	var dark := 0.35 if track.city.get("look", "") == "night" else 1.0
+	var colors := PackedColorArray()
 	for i in h.size():
 		if not tint.is_empty():
-			st.set_color(Color8(tint[i * 3], tint[i * 3 + 1], tint[i * 3 + 2]) * dark)
+			colors.append(Color8(tint[i * 3], tint[i * 3 + 1], tint[i * 3 + 2]) * dark)
 		elif not grass.is_empty():
-			st.set_color([Color(0.3, 0.27, 0.25), Color(0.17, 0.3, 0.1), Color(0.07, 0.24, 0.36), Color.BLACK][int(grass[i])])
+			colors.append([Color(0.3, 0.27, 0.25), Color(0.17, 0.3, 0.1), Color(0.07, 0.24, 0.36), Color.BLACK][int(grass[i])])
+		if not colors.is_empty():
+			st.set_color(colors[i])
 		st.add_vertex(Vector3(g["x"] + (i % cols) * g["cell"], h[i], g["z"] + (i / cols) * g["cell"]))
+	var dug := Ground.dug(track)
 	for r in rows - 1:
 		for c in cols - 1:
 			var a := r * cols + c
+			if dug.has(a):
+				continue
 			if not grass.is_empty() and 3 in [int(grass[a]), int(grass[a + 1]), int(grass[a + cols]), int(grass[a + cols + 1])]:
 				continue   # Too far from the road to be worth drawing.
 			for v: int in [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols]:
@@ -87,6 +93,19 @@ func _build_ground() -> void:
 	st.set_material(m)
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()
+	if not dug.is_empty():
+		var parts := Ground.carve(track, dug, colors)
+		var hill := SurfaceTool.new()
+		hill.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in parts[0].size():
+			var t := parts[1][i]
+			hill.set_color(Color(t.x, t.y, t.z))
+			hill.add_vertex(parts[0][i])
+		hill.index()
+		hill.generate_normals()
+		hill.set_material(m)
+		if not parts[0].is_empty():
+			hill.commit(node.mesh)
 	add_child(node)
 
 

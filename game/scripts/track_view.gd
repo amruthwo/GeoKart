@@ -24,6 +24,7 @@ func build(source: Track) -> void:
 	_build_walls()
 	_build_ground()
 	_build_pads()
+	_build_jumps()
 	_build_arch(track.start + 1.2)
 	if track.open:
 		_build_arch(track.finish + 1.2)
@@ -238,6 +239,27 @@ func _build_pads() -> void:
 		var node := MeshInstance3D.new()
 		node.mesh = plane
 		node.transform = _on_road(dist).translated_local(Vector3.UP * 0.05)
+		add_child(node)
+
+
+func _build_jumps() -> void:
+	const R := KartSim.RAMP
+	for dist in track.jumps:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var x := R.x - 0.35
+		var a := [Vector3(-x, 0.03, R.z / 2.0), Vector3(x, 0.03, R.z / 2.0), Vector3(-x, R.y, -R.z / 2.0), Vector3(x, R.y, -R.z / 2.0)]
+		var low := [Vector3(-x - 0.35, 0, -R.z / 2.0), Vector3(x + 0.35, 0, -R.z / 2.0)]
+		# The way up has arrows. The sides and back are plain, marked by a V below zero.
+		for face: Array in [[a[0], a[2], a[3], a[0], a[3], a[1]], [a[0], low[0], a[2]], [a[1], a[3], low[1]], [low[1], a[3], a[2], low[1], a[2], low[0]]]:
+			var top: bool = face[1] == a[2] and face.size() == 6
+			for v: Vector3 in face:
+				st.set_uv(Vector2(v.x / x * 0.5 + 0.5, 0.5 + v.z / R.z) if top else Vector2(0, -9))
+				st.add_vertex(v)
+		var node := MeshInstance3D.new()
+		node.mesh = st.commit()
+		node.material_override = _shader("res://scripts/ramp.gdshader")
+		node.transform = _on_road(dist)
 		add_child(node)
 
 

@@ -47,6 +47,11 @@ var _from := 0                     ## first saved track shown
 var _sure := ""                    ## the track whose delete button was pressed once
 
 
+var _page: Control          ## a page with its own buttons: garage or multiplayer
+var _left := {}             ## page: the button that was highlighted on it
+var _returning := false
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
@@ -63,7 +68,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch or event is InputEventMouseButton:
 		InkButton.show_focus = false
-	elif (event is InputEventKey or event is InputEventJoypadButton) and event.is_pressed():
+	elif (event is InputEventKey or event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.6)) and event.is_pressed():
 		var lost := get_viewport().gui_get_focus_owner() == null
 		InkButton.show_focus = true
 		if lost:
@@ -90,13 +95,21 @@ func back() -> bool:
 	if page == Page.MULTI and net.role != Net.Role.OFF:
 		net.leave()
 		return true
+	_returning = true
 	open({Page.SETUP: Page.MAPS if custom else Page.CUP, Page.CUP: Page.CUPS}.get(page, Page.HOME))
+	_returning = false
 	return true
 
 
 func open(value: Page) -> void:
+	# Going back, or reopening the same page, puts the highlight where it was.
+	var held := get_viewport().gui_get_focus_owner() as InkButton if is_inside_tree() else null
+	if held and held.get_parent() == self:
+		_left[page] = held.words
+	var again := _returning or value == page
 	page = value
 	_go = null
+	_page = null
 	_rows.clear()
 	_sure = ""
 	for child in get_children():
@@ -126,11 +139,49 @@ func open(value: Page) -> void:
 				_add_go("LOBBY", 60)
 	opened.emit(page)
 	refresh()
+	_link()
 	if InkButton.show_focus:
-		_focus_first()
+		_focus_first(_left.get(page, "") if again else "")
 
 
-func _focus_first() -> void:
+## Lays out where the D-pad goes on each page.
+func _link() -> void:
+	var all := get_children().filter(func(c: Node) -> bool: return c is InkButton and not c.is_queued_for_deletion())
+	var top := all.filter(func(b: InkButton) -> bool: return b.words == "BACK")
+	var rows := all.filter(func(b: InkButton) -> bool: return b.look == InkButton.Look.ROW)
+	var lines := [top]
+	var rest := all.filter(func(b: InkButton) -> bool: return b != _go and not b in top and not b in rows)
+	match page:
+		Page.GARAGE, Page.MULTI: return   # these pages do their own
+		Page.HOME: lines += [rest.slice(0, 3), rest.slice(3)]
+		Page.CUPS: lines += [rest.slice(0, 5), rest.slice(5)]
+		Page.CUP: lines += [rest.slice(0, 4)] + rows.map(func(r: InkButton) -> Array: return [r]) + [rest.slice(4) + [_go]]
+		Page.MAPS:
+			for i in range(0, rest.size(), 2):
+				lines.append(rest.slice(i, i + 2))
+			lines.append([_go])
+		_: lines += rows.map(func(r: InkButton) -> Array: return [r]) + [rest + [_go]]
+	InkButton.link(lines)
+	if page == Page.CUP:
+		# START sits beside the rows, right under the pictures.
+		InkButton.lead(_go, SIDE_TOP, rest[3])
+		if rest.size() == 4:
+			InkButton.lead(_go, SIDE_LEFT, rows[-1])
+	elif page == Page.MAPS:
+		for i in range(1, rest.size(), 2):
+			InkButton.lead(rest[i], SIDE_RIGHT, _go)
+		if not rest.is_empty():
+			InkButton.lead(_go, SIDE_LEFT, rest[mini(1, rest.size() - 1)])
+
+
+func _focus_first(words := "") -> void:
+	if _page and _page.first():
+		_page.first().grab_focus()
+		return
+	for child in get_children():
+		if words != "" and child is InkButton and not child.is_queued_for_deletion() and child.words == words:
+			child.grab_focus()
+			return
 	var first: InkButton = _go
 	for child in get_children():
 		if first == null and child is InkButton and not child.is_queued_for_deletion() and child.words != "BACK":
@@ -241,15 +292,19 @@ func _garage() -> void:
 		here.set_car(car))
 	here.dressed.connect(dressed.emit)
 	here.bought.connect(func() -> void: bank = Shop.bank)
+	here.back = get_child(get_child_count() - 1)
 	add_child(here)
 	move_child(here, 0)
+	_page = here
 
 
 func _multi() -> void:
 	if net.role == Net.Role.OFF:
 		_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
 	var here := MultiPage.make(net, player_name)
+	here.back = get_child(get_child_count() - 1) as InkButton if net.role == Net.Role.OFF else null
 	add_child(here)
+	_page = here
 	multi_opened.emit(here)
 
 

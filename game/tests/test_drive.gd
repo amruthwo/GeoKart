@@ -167,6 +167,40 @@ func _test_stunts(track: Track) -> void:
 	check(results["none"][0] == 0, "no stunts without pressing drift")
 	check(results["air"][0] > 0 and results["air"][1], "drift in the air does a stunt and boosts on landing")
 	check(results["pad"][0] == track.pads.size(), "drift on a boost strip does a stunt")
+	# Down a steep hill, a hop is as short as on the flat.
+	var points := []
+	for i in 80:
+		points.append([0, -i * 6.0 * 0.22, -i * 6.0])
+	var hill := Track.from_data({"name": "Hill", "open": true, "width": 15, "verge": 5, "points": points})
+	var down := KartSim.new()
+	down.place(hill, 60.0)
+	down.speed = 31.0
+	var air := 0.0
+	for i in 100:
+		var one := KartInput.new()
+		one.throttle = 1.0
+		one.drift = i >= 60
+		down.step(one, hill, 1.0 / 60)
+		air = maxf(air, down._air if i > 60 else 0.0)
+	check(air > 0.1 and air < 0.3, "hopping downhill stays low (%.2f s in the air)" % air)
+	# Ramps throw karts into the air, and drift does a stunt there.
+	points = []
+	for i in 160:
+		points.append([0, 0, -i * 6.0])
+	var flat := Track.from_data({"name": "Flat", "open": true, "width": 15, "verge": 5, "points": points})
+	check(flat.jumps.size() == 1, "a long straight gets a ramp")
+	for stunt: bool in [false, true]:
+		var jumper := KartSim.new()
+		jumper.place(flat, flat.jumps[0] - 60.0)
+		jumper.speed = 31.0
+		air = 0.0
+		for i in 240:
+			var one := KartInput.new()
+			one.throttle = 1.0
+			one.drift = stunt and jumper._air > 0.15
+			jumper.step(one, flat, 1.0 / 60)
+			air = maxf(air, jumper._air)
+		check(air > 0.35 and air < 1.2 and jumper.stunts == int(stunt), "a ramp gives %.2f s of air%s" % [air, " and a stunt" if stunt else ""])
 	var hop := KartSim.new()
 	hop.place(track, 20.0)
 	var press := KartInput.new()

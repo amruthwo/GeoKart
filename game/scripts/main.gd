@@ -38,6 +38,9 @@ var bot: AutoDriver:   ## set by tools to drive without a player
 		bot = value
 		_set_phase(Phase.RACING)
 var countdown := 3.0
+var _start_taps: Array[int] = [0, 0, 0]   ## taps of drift on 1, 2 and 3
+var _start_down := false
+var _launch := 0        ## how many counts were hit, until the race takes it
 var best := 0.0
 
 var _views: Array[KartView] = []
@@ -441,7 +444,7 @@ func restart() -> void:
 		var others: Array = range(Garage.CARS.size()).filter(func(i: int) -> bool: return i != car)
 		others.shuffle()
 		cars.append_array(others.slice(0, RIVALS))
-	race = Race.new(track, cars, 9999 if solo else laps(), randi(), Shop.outfit(car)["ups"])
+	race = Race.new(track, cars, 9999 if solo else laps(), randi(), Shop.outfit(car)["ups"], 1, Cups.run.get("grid", []) if Cups.playing else [])
 	if not solo:
 		race.help_player()
 	var look := Shop.outfit(car)
@@ -474,6 +477,9 @@ func _set_up(cars: Array[int], looks: Array[Dictionary]) -> void:
 	for i in cars.size():
 		_map.rival_colors.append(Shop.PAINTS[looks[i].get("paint", 0)].get("color", Garage.CARS[cars[i]]["color"]))
 	countdown = 0.0 if phase == Phase.TITLE else 3.0
+	_start_taps = [0, 0, 0]
+	_start_down = true   # a finger already down isn't a tap
+	_launch = 0
 	if phase != Phase.TITLE:
 		_announce()
 	_done_time = 0.0
@@ -511,6 +517,7 @@ func _physics_process(dt: float) -> void:
 		return
 	if countdown > 0.0:
 		if phase != Phase.PAUSED or _online:
+			_watch_start()
 			countdown -= dt
 		return
 	if phase == Phase.PAUSED and not _online:
@@ -529,7 +536,7 @@ func _step_alone(dt: float) -> void:
 			inputs.append(_drivers[i].drive(race.karts[i], track))
 		else:
 			kart.pace = 1.0
-			inputs.append(bot.drive(kart, track) if bot else controls.read())
+			inputs.append(_own_input())
 	race.step(inputs, dt)
 
 
@@ -889,6 +896,7 @@ func _build_hud() -> void:
 	_map.offset_bottom = 24 + MiniMap.RADIUS * 2
 	controls.mini_map = _map
 	_label(layer, "tip", 32, Control.PRESET_CENTER_TOP, Vector2(-330, 262))
+	_label(layer, "start", 28, Control.PRESET_CENTER_BOTTOM, Vector2(-330, -222))
 	_label(layer, "count", 170, Control.PRESET_CENTER, Vector2(-400, -230))
 
 
@@ -974,11 +982,14 @@ func _update_hud() -> void:
 		_hud["tip"].text = "WAITING FOR THE HOST..."
 	elif _tip_time <= 0.0:
 		_hud["tip"].text = ""
+	_hud["start"].text = "DOUBLE-TAP DRIFT ON 3, 2 AND 1 FOR A FAST START" if countdown > 0.0 and not _waiting and not bot else ""
+	var beat := clampi(ceili(countdown) - 1, 0, 2)
+	_hud["count"].modulate = Color(1.0, 0.85, 0.25) if countdown > 0.0 and _start_taps[beat] in [2, 3] else Color.WHITE
 	if _waiting:
 		_hud["count"].text = ""
 	elif countdown > 0.0:
 		_hud["count"].text = str(ceili(countdown))
-	elif race.time < 0.8:
+	elif race.time < 0.8 and _note_time <= 0.0:
 		_hud["count"].text = "GO!"
 	elif kart.finish_time > 0.0:
 		_hud["count"].text = "WINNER!" if kart.rank == 1 else "%s PLACE" % ordinal(kart.rank)
@@ -1174,7 +1185,28 @@ func _stop_online() -> void:
 func _own_input() -> KartInput:
 	if bot:
 		return bot.drive(kart, track)
-	return controls.read() if phase == Phase.RACING else KartInput.new()
+	var input := controls.read() if phase == Phase.RACING else KartInput.new()
+	input.launch = _launch
+	if _launch > 0:
+		_note(["GOOD START!", "GREAT START!", "PERFECT START!"][_launch - 1], 1.2)
+	_launch = 0
+	return input
+
+
+## Counts taps of drift during the countdown. Two on a count earns part of a fast start. Mashing doesn't.
+func _watch_start() -> void:
+	if phase != Phase.RACING or bot:
+		return
+	var down := controls.read().drift
+	var beat := clampi(ceili(countdown) - 1, 0, 2)
+	if down and not _start_down:
+		_start_taps[beat] += 1
+		if _start_taps[beat] == 2 and controls.mode != Controls.Mode.PAD:
+			Input.vibrate_handheld(30, 0.6)
+	_start_down = down
+	_launch = 0
+	for taps in _start_taps:
+		_launch += int(taps == 2 or taps == 3)
 
 
 func _step_online(dt: float) -> void:

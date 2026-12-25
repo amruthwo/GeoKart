@@ -18,6 +18,8 @@ const STATUS_GO := Color(0.45, 1.0, 0.55)
 static var notice := ""    ## why the last game ended, or what was wrong with a code
 
 var net: Net
+var back: InkButton         ## the menu's button above this page
+var _start: InkButton       ## where the highlight starts
 var player_name := ""
 var _name_box: LineEdit
 var _code_box: LineEdit
@@ -56,10 +58,11 @@ func _add(words: String, rect: Rect2, color: Color, action: Callable, letters :=
 	return b
 
 
-func _row(words: String, value: String, rect: Rect2, turned: Callable) -> void:
+func _row(words: String, value: String, rect: Rect2, turned: Callable) -> InkButton:
 	var b := _add(words, rect, Menu.PURPLE, Callable(), 26, InkButton.Look.ROW)
 	b.value = value
 	b.turned.connect(turned)
+	return b
 
 
 func _box(rect: Rect2, words: String, hint: String, most: int, letters: int) -> LineEdit:
@@ -87,10 +90,38 @@ func _box(rect: Rect2, words: String, hint: String, most: int, letters: int) -> 
 	return box
 
 
+func first() -> InkButton:
+	return _start
+
+
+## Lines up what the D-pad does.
+func _link() -> void:
+	var all := get_children().filter(func(c: Node) -> bool: return (c is InkButton or c is LineEdit) and not c.is_queued_for_deletion())
+	if _role == Net.Role.OFF:
+		var shuffle: Control = all.filter(func(c: Control) -> bool: return c is InkButton and c.words == "SHUFFLE")[0]
+		var join: Control = all.filter(func(c: Control) -> bool: return c is InkButton and c.words == "JOIN" and not c in _nearby)[0]
+		InkButton.link([[back], [_name_box, shuffle], [_start], [_code_box, join]])
+		# Games nearby are a column of their own on the right.
+		InkButton.link(_nearby.map(func(b: InkButton) -> Array: return [b]))
+		for b in _nearby:
+			InkButton.lead(b, SIDE_LEFT, _start)
+		for c: Control in [shuffle, _start, join]:
+			InkButton.lead(c, SIDE_RIGHT, _nearby[0] if not _nearby.is_empty() else c)
+		return
+	var rows := all.filter(func(c: Control) -> bool: return c.look == InkButton.Look.ROW)
+	var leave := all.filter(func(c: Control) -> bool: return c.look == InkButton.Look.PLATE)
+	if rows.is_empty():
+		InkButton.link([leave])
+		return
+	var mine: InkButton = rows.pop_front()
+	InkButton.link([leave] + rows.map(func(b: InkButton) -> Array: return [b]) + [[mine, _start if _start != mine else null]])
+
+
 ## Typing would be lost if the whole page were rebuilt each time a nearby game appears.
 func _refresh() -> void:
 	if net.role == _role and _role == Net.Role.OFF:
 		_list_games()
+		_link()
 	else:
 		_build()
 
@@ -105,14 +136,18 @@ func _build() -> void:
 	_name_box = null
 	_code_box = null
 	_role = net.role
+	_start = null
 	match _role:
 		Net.Role.OFF: _build_door()
-		Net.Role.JOINING: _add("CANCEL", Rect2(244, 400, 220, 64), Menu.RED, leave_pressed.emit, 36)
+		Net.Role.JOINING: _start = _add("CANCEL", Rect2(244, 400, 220, 64), Menu.RED, leave_pressed.emit, 36)
 		_: _build_lobby()
+	_link()
 	if held != "" and InkButton.show_focus:
+		var again := _start
 		for child in get_children():
 			if child is InkButton and child.words == held and not child.is_queued_for_deletion():
-				child.grab_focus()
+				again = child
+		again.grab_focus()
 
 
 # --- Before joining
@@ -125,7 +160,7 @@ func _build_door() -> void:
 	_add("SHUFFLE", Rect2(512, 178, 130, 58), Menu.PURPLE, func() -> void:
 		_name_box.text = Net.random_name()
 		_keep_name(), 26)
-	_add("HOST A GAME", Rect2(74, 282, 566, 92), Menu.GREEN, func() -> void:
+	_start = _add("HOST A GAME", Rect2(74, 282, 566, 92), Menu.GREEN, func() -> void:
 		_keep_name()
 		host_pressed.emit(), 52)
 	_code_box = _box(Rect2(74, 464, 370, 80), "", "ABC234", 8, 50)
@@ -161,7 +196,10 @@ func _use_code() -> void:
 
 
 func _list_games() -> void:
+	var held := ""
 	for b in _nearby:
+		if b.has_focus():
+			held = b.words
 		b.queue_free()
 	_nearby.clear()
 	for from: String in net.found.keys().slice(0, SHOWN):
@@ -171,6 +209,8 @@ func _list_games() -> void:
 			join_pressed.emit(from), 36)
 		b.disabled = game["players"] >= Net.SEATS
 		_nearby.append(b)
+		if held == b.words:
+			b.grab_focus()
 
 
 # --- The lobby
@@ -178,7 +218,7 @@ func _list_games() -> void:
 func _build_lobby() -> void:
 	var hosting := _role == Net.Role.HOST
 	_add("LEAVE", Rect2(40, 28, 130, 58), Menu.RED, leave_pressed.emit)
-	_row("CAR", Garage.CARS[net.me["car"]]["name"], Rect2(74, size.y - 98, 530, 54), func(by: int) -> void: car_turned.emit(by))
+	_start = _row("CAR", Garage.CARS[net.me["car"]]["name"], Rect2(74, size.y - 98, 530, 54), func(by: int) -> void: car_turned.emit(by))
 	if not hosting:
 		return
 	var left := size.x - 484.0
@@ -187,6 +227,7 @@ func _build_lobby() -> void:
 	_row("CPU CARS", "ON" if net.rules["rivals"] else "OFF", Rect2(left, 324, 424, 50), func(by: int) -> void: rule_turned.emit("rivals", by))
 	_row("UPGRADES", "ON" if net.rules["upgrades"] else "OFF", Rect2(left, 386, 424, 50), func(by: int) -> void: rule_turned.emit("upgrades", by))
 	var go := _add("RACE!", Rect2(size.x - 312, size.y - 262, 240, 240), Menu.GREEN, start_pressed.emit, 62, InkButton.Look.BADGE)
+	_start = go
 	go.disabled = net.racing or not net.all_ready()
 
 

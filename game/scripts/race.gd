@@ -55,6 +55,9 @@ const DRAFT_WIDE := 1.9
 const DRAFT_TIME := 1.7
 const DRAFT_TIME_HELPED := 1.0
 const DRAFT_BOOST := 0.9
+# Double-tapping drift on each count of the countdown earns a fast start: seconds of boost for one, two or all three.
+const LAUNCHES: Array[float] = [0.4, 0.8, 1.5]
+const LAUNCH_WINDOW := 1.0   ## late news from a guest still counts
 
 
 class Trap:
@@ -110,8 +113,9 @@ var _breaks := PackedInt32Array()
 var _hits := PackedInt32Array()
 
 
-## "upgrades" is the first kart's, or with several people, one list for each of them.
-func _init(source: Track, cars: Array[int], lap_count: int, seed: int, upgrades := [], people := 1) -> void:
+## "upgrades" is the first kart's, or with several people, one list for each of them. "lined" is who starts
+## where, first to last, for races that follow another.
+func _init(source: Track, cars: Array[int], lap_count: int, seed: int, upgrades := [], people := 1, lined := []) -> void:
 	track = source
 	laps = lap_count
 	_rng.seed = seed
@@ -128,6 +132,8 @@ func _init(source: Track, cars: Array[int], lap_count: int, seed: int, upgrades 
 			slot = cars.size() - people + grid[i] if i < people else i - people
 		elif cars.size() > 1:
 			slot = mini(5, cars.size() - 1) if i == 0 else (i - 1 if i - 1 < 5 else i)
+		if lined.size() == cars.size():
+			slot = lined.find(i)
 		var back := 9.0 + slot * 4.4
 		kart.place(track, track.grid_at(back), 2.7 if slot % 2 else -2.7)
 		kart.progress = -back
@@ -179,6 +185,10 @@ func _place_boxes() -> void:
 
 
 func _clear(at: float) -> bool:
+	for jump in track.jumps:
+		var gap := ahead_of(at, jump)
+		if gap < 14.0 and gap > -45.0:
+			return false
 	for list: PackedVector3Array in [pickups.coins, pickups.hazards]:
 		for spot in list:
 			if absf(ahead_of(at, spot.x)) < 14.0:
@@ -206,6 +216,8 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 				box_waits[i] = 0.3
 	for i in karts.size():
 		var kart := karts[i]
+		if inputs[i].launch > 0 and time < LAUNCH_WINDOW:
+			kart.boost_time = maxf(kart.boost_time, LAUNCHES[mini(inputs[i].launch, 3) - 1])
 		_update_hook(kart, dt)
 		kart.step(inputs[i], track, dt)
 		pickups.touch(kart)

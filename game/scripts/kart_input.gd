@@ -10,3 +10,4 @@ var drift := false
 var raise := false  ## move the held item up into the guard position
 var fire := false   ## fire the raised item
 var aim := 0        ## 1 ahead, -1 behind, 0 for the default (ahead)
+var launch := 0     ## on the first tick of a race: how many counts of the countdown were hit, 0 to 3

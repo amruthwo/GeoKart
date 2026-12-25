@@ -42,7 +42,7 @@ static func pack(input: KartInput) -> PackedByteArray:
 	out.encode_s8(0, roundi(clampf(input.steer, -1.0, 1.0) * 127.0))
 	out[1] = roundi(clampf(input.throttle, 0.0, 1.0) * 255.0)
 	out[2] = roundi(clampf(input.brake, 0.0, 1.0) * 255.0)
-	out[3] = int(input.drift) | int(input.raise) << 1 | int(input.fire) << 2 | (signi(input.aim) + 1) << 3
+	out[3] = int(input.drift) | int(input.raise) << 1 | int(input.fire) << 2 | (signi(input.aim) + 1) << 3 | clampi(input.launch, 0, 3) << 5
 	return out
 
 
@@ -55,6 +55,7 @@ static func unpack(bytes: PackedByteArray, at := 0) -> KartInput:
 	input.raise = bool(bytes[at + 3] & 2)
 	input.fire = bool(bytes[at + 3] & 4)
 	input.aim = clampi((bytes[at + 3] >> 3 & 3) - 1, -1, 1)
+	input.launch = bytes[at + 3] >> 5 & 3
 	return input
 
 

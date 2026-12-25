@@ -3,12 +3,12 @@ extends AutoDriver
 ## A computer racer: picks a lane, avoids trouble, grabs items and uses them sensibly.
 
 ## Speed, how often it rethinks its lane, seconds before using an item, and how often it guards.
-## "wait_up" is how much racers ahead of the player ease off, "mercy" how much more just after the player
+## "launch" is how often it gets a fast start, "wait_up" is how much racers ahead of the player ease off, "mercy" how much more just after the player
 ## is hit, and "chase" how much those behind push.
 const LEVELS: Array[Dictionary] = [
-	{"name": "EASY", "pace": 0.94, "think": 0.3, "wait": 2.4, "guards": 0.5, "wait_up": 0.24, "mercy": 0.16, "chase": 0.03, "drifts": true},
-	{"name": "NORMAL", "pace": 1.0, "think": 0.2, "wait": 1.2, "guards": 0.8, "wait_up": 0.22, "mercy": 0.14, "chase": 0.05, "drifts": true},
-	{"name": "HARD", "pace": 1.08, "think": 0.12, "wait": 0.5, "guards": 1.0, "wait_up": 0.17, "mercy": 0.09, "chase": 0.05, "drifts": true},
+	{"name": "EASY", "launch": 0.1, "pace": 0.94, "think": 0.3, "wait": 2.4, "guards": 0.5, "wait_up": 0.24, "mercy": 0.16, "chase": 0.03, "drifts": true},
+	{"name": "NORMAL", "launch": 0.3, "pace": 1.0, "think": 0.2, "wait": 1.2, "guards": 0.8, "wait_up": 0.22, "mercy": 0.14, "chase": 0.05, "drifts": true},
+	{"name": "HARD", "launch": 0.6, "pace": 1.08, "think": 0.12, "wait": 0.5, "guards": 1.0, "wait_up": 0.17, "mercy": 0.09, "chase": 0.05, "drifts": true},
 ]
 static var banding := true   ## tests turn this off to compare raw speed
 const LANES: Array[float] = [-4.8, -3.2, -1.6, 0.0, 1.6, 3.2, 4.8]
@@ -52,6 +52,8 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 	var input := KartInput.new()
 	input.steer = clampf(-error * 3.0, -1, 1)
 	input.throttle = 1.0
+	if race.time == 0.0 and _rng.randf() < float(level["launch"]):
+		input.launch = _rng.randi_range(1, 2)
 	# Ease off before tight corners.
 	var bend := track.right_at(kart.hit.dist + 8.0).angle_to(track.right_at(kart.hit.dist + 40.0))
 	if bend > 0.9 and kart.speed > 25.0:
@@ -102,6 +104,8 @@ func _best_lane(kart: KartSim, track: Track) -> float:
 					cost -= _lure(kart, race.pickups.coins[i].x, race.pickups.coins[i].y, lane, 0.5)
 		for pad in track.pads:
 			cost -= _lure(kart, pad, 0.0, lane, 2.0)
+		for jump in track.jumps:
+			cost -= _lure(kart, jump, 0.0, lane, 1.0)
 		if cost < lowest:
 			lowest = cost
 			best = lane

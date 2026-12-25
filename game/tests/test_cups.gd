@@ -42,7 +42,25 @@ func _points() -> void:
 	check(cars[0] == rival and cars[3] == 4, "switching to a rival's car swaps with them")
 	var first := [0, 1, 2, 3, 4, 5, 6, 7]
 	var last := [1, 2, 3, 4, 5, 6, 7, 0]
+	check(not Cups.run.has("grid"), "the first race has the usual grid")
 	check(Cups.finish_race(first) == 0 and Cups.run["points"][0] == 10 and Cups.run["points"][7] == 1, "points from 10 down to 1")
+	var here := Track.load_file("res://tracks/monaco.json")
+	var next := Race.new(here, Cups.lineup(Cups.run["cars"][0]), 1, 3, [], 1, Cups.run["grid"])
+	check(next.order == first and next.karts[0].rank == 1, "the winner starts the next race in front")
+	next = Race.new(here, Cups.lineup(Cups.run["cars"][0]), 1, 3, [], 1, last)
+	check(next.karts[0].rank == 8, "and last place at the back")
+	# A fast start: the same race with and without it.
+	var far := []
+	for hits in [0, 1, 3]:
+		var run := Race.new(here, [0, 1] as Array[int], 1, 3)
+		for t in 150:
+			var inputs: Array[KartInput] = [KartInput.new(), KartInput.new()]
+			for one in inputs:
+				one.throttle = 1.0
+			inputs[0].launch = hits if t == 0 else 0
+			run.step(inputs, 1.0 / 60)
+		far.append(run.karts[0].progress)
+	check(far[1] > far[0] + 1.0 and far[2] > far[1] + 4.0, "hitting the countdown gives a faster start (%.1f, %.1f, %.1f m)" % far)
 	Cups.run = {}
 	Cups.restore()
 	check(Cups.run["race"] == 1 and Cups.run["points"][1] == 8, "a cup carries on after a restart")

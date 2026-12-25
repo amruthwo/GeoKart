@@ -72,6 +72,7 @@ func input_for(id: int) -> KartInput:
 	if _late.has(id):
 		input.raise = input.raise or _late[id].raise
 		input.fire = input.fire or _late[id].fire
+		input.launch = maxi(input.launch, _late[id].launch)
 		input.aim = _late[id].aim if input.aim == 0 else input.aim
 		_late.erase(id)
 	return input
