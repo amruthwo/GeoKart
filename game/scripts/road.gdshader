@@ -1,0 +1,39 @@
+shader_type spatial;
+// UV.x is meters from the centerline, UV.y is meters along the track.
+uniform float half_width = 7.5;
+uniform float track_length = 1000.0;
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+
+void fragment() {
+	float x = UV.x;
+	float ax = abs(x);
+	float aa = fwidth(x) + 0.001;
+	float grain = texture(noise_tex, UV * 0.21).r;
+	float blotch = texture(noise_tex, UV * 0.017).r;
+	float fine = texture(noise_tex, UV * 0.9).r;
+
+	vec3 col = mix(vec3(0.075, 0.075, 0.09), vec3(0.15, 0.145, 0.155), blotch * 0.7 + grain * 0.3);
+	col *= 0.8 + 0.4 * fine;
+	// Rubber laid down on the driving line, plus tar-filled cracks.
+	col *= 1.0 - 0.3 * exp(-pow((ax - 2.0) * 1.1, 2.0));
+	col *= 1.0 - 0.45 * smoothstep(0.018, 0.0, abs(texture(noise_tex, UV * 0.045 + 0.3).r - 0.5));
+	float rough = 0.85 - 0.2 * blotch;
+
+	float wear = smoothstep(0.25, 0.6, grain + 0.15);
+	float dash = step(fract(UV.y / 9.0), 0.4);
+	float center = (1.0 - smoothstep(0.09, 0.09 + aa, ax)) * dash;
+	float edge = 1.0 - smoothstep(0.08, 0.08 + aa, abs(ax - (half_width - 1.1)));
+	col = mix(col, vec3(0.9, 0.62, 0.08), center * wear);
+	col = mix(col, vec3(0.8), edge * wear);
+
+	if (UV.y < 2.4 || UV.y > track_length - 0.01) {
+		col = mix(vec3(0.03), vec3(0.9), mod(floor(x / 0.8) + floor(UV.y / 0.8), 2.0));
+	}
+	float kerb = smoothstep(half_width - 0.7, half_width - 0.7 + aa, ax);
+	col = mix(col, mix(vec3(0.8, 0.05, 0.06), vec3(0.88), step(0.5, fract(UV.y / 3.0))) * (0.8 + 0.25 * grain), kerb);
+
+	float grass = smoothstep(half_width, half_width + 0.25, ax + (grain - 0.5) * 0.5);
+	vec3 turf = mix(vec3(0.07, 0.17, 0.035), vec3(0.2, 0.32, 0.07), grain * 0.6 + blotch * 0.4) * (0.65 + 0.7 * fine);
+	ALBEDO = mix(col, turf, grass);
+	ROUGHNESS = mix(rough, 1.0, grass);
+}

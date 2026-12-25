@@ -32,8 +32,8 @@ The goal is stylized but detailed, not plain boxes. Google imagery can't be stor
 
 ## Phases
 
-1. **Handling.** One car on a test track, with drift, boost, touch, tilt and gamepad. *Done when driving laps is fun by itself.*
-2. **Real roads.** Las Vegas street circuit, day and night. *Done when it's recognizable and fun.*
+1. **Handling.** One car on a test track, with kart-style drifting that charges boosts, touch, tilt and gamepad. *Done when driving laps is fun by itself.*
+2. **Real roads.** Las Vegas street circuit first, day and night. Then a hilly location (San Francisco, Pikes Peak or similar) to play-test climbs, drops and jumps. Pikes Peak runs from bottom to top, so it also needs point-to-point races. *Done when both are recognizable and fun.*
 3. **Full race.** CPU racers, three difficulties, items, laps, and light/medium/heavy classes.
 4. **Releases.** GitHub builds, a permanent signing key, and in-app updates.
 5. **Content.** 20 vehicles, characters, day/night, weather and sound.

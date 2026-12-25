@@ -1,0 +1,223 @@
+class_name TrackView
+extends Node3D
+## Builds the visible world for a Track.
+
+const WALL_HEIGHT := 0.9
+const CELL := 6.0
+
+var track: Track
+var _noise: NoiseTexture2D
+
+
+func build(source: Track) -> void:
+	track = source
+	_noise = NoiseTexture2D.new()
+	_noise.width = 256
+	_noise.height = 256
+	_noise.seamless = true
+	_noise.generate_mipmaps = true
+	var n := FastNoiseLite.new()
+	n.frequency = 0.03
+	n.fractal_octaves = 4
+	_noise.noise = n
+	_build_road()
+	_build_walls()
+	_build_ground()
+	_build_pads()
+	_build_arch()
+
+
+func _shader(path: String) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(path)
+	m.set_shader_parameter("noise_tex", _noise)
+	return m
+
+
+## Sweeps a cross-section of (lateral, up) points around the track.
+func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := true) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var count := track.size()
+	var wide := section.size()
+	for i in count + 1:
+		var k := i % count
+		var along := track.length if i == count else track.dists[i]
+		for s in wide:
+			st.set_uv(Vector2(section[s].x if u_from_lateral else section[s].y, along))
+			st.add_vertex(track.centers[k] + track.rights[k] * section[s].x + Vector3.UP * section[s].y)
+	for i in count:
+		for s in wide - 1:
+			var a := i * wide + s
+			var b := a + wide
+			for v: int in [a, b, a + 1, a + 1, b, b + 1]:
+				st.add_index(v)
+	st.generate_normals()
+	st.set_material(material)
+	var node := MeshInstance3D.new()
+	node.mesh = st.commit()
+	add_child(node)
+
+
+func _build_road() -> void:
+	var m := _shader("res://scripts/road.gdshader")
+	m.set_shader_parameter("half_width", track.half_width)
+	m.set_shader_parameter("track_length", track.length)
+	var edge := track.half_width + track.verge + 0.3
+	_sweep(PackedVector2Array([Vector2(-edge, 0), Vector2(-track.half_width, 0), Vector2(0, 0), Vector2(track.half_width, 0), Vector2(edge, 0)]), m)
+
+
+func _build_walls() -> void:
+	var wall := StandardMaterial3D.new()
+	wall.albedo_color = Color(0.72, 0.74, 0.78)
+	wall.roughness = 0.6
+	var stripe := StandardMaterial3D.new()
+	stripe.albedo_color = Color(1.0, 0.25, 0.45)
+	stripe.emission_enabled = true
+	stripe.emission = Color(1.0, 0.2, 0.4)
+	stripe.emission_energy_multiplier = 0.5
+	var x := track.half_width + track.verge
+	for side: float in [-1.0, 1.0]:
+		var inner := x * side
+		var outer := (x + 0.3) * side
+		var points := [Vector2(inner, -0.1), Vector2(inner, WALL_HEIGHT), Vector2(outer, WALL_HEIGHT), Vector2(outer, -3.0)]
+		var band := [Vector2(inner - 0.02 * side, 0.5), Vector2(inner - 0.02 * side, 0.68)]
+		if side > 0:
+			_sweep(PackedVector2Array(points), wall, false)
+			_sweep(PackedVector2Array(band), stripe, false)
+		else:
+			points.reverse()
+			band.reverse()
+			_sweep(PackedVector2Array(points), wall, false)
+			_sweep(PackedVector2Array(band), stripe, false)
+
+
+func _build_ground() -> void:
+	var box := AABB(track.centers[0], Vector3.ZERO)
+	for c in track.centers:
+		box = box.expand(c)
+	box = box.grow(150)
+	var hills := FastNoiseLite.new()
+	hills.frequency = 0.012
+	var cols := int(box.size.x / CELL) + 1
+	var rows := int(box.size.z / CELL) + 1
+	var shoulder := track.half_width + track.verge
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var spots: Array[Transform3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for r in rows:
+		for c in cols:
+			var p := Vector3(box.position.x + c * CELL, 0, box.position.z + r * CELL)
+			var best := INF
+			var base := 0.0
+			for i in range(0, track.size(), 3):
+				var q := track.centers[i]
+				var d := (q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z)
+				if d < best:
+					best = d
+					base = q.y
+			var away := maxf(sqrt(best) - shoulder - CELL, 0.0)
+			p.y = lerpf(base - 1.2, hills.get_noise_2d(p.x, p.z) * 16.0 + away * 0.06, smoothstep(0.0, 60.0, away))
+			st.add_vertex(p)
+			if away > 4.0 and rng.randf() < 0.1:
+				var s := rng.randf_range(0.8, 1.6)
+				spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), p - Vector3.UP * 0.3))
+	for r in rows - 1:
+		for c in cols - 1:
+			var a := r * cols + c
+			for v: int in [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols]:
+				st.add_index(v)
+	st.generate_normals()
+	st.set_material(_shader("res://scripts/ground.gdshader"))
+	var ground := MeshInstance3D.new()
+	ground.mesh = st.commit()
+	add_child(ground)
+	_scatter(spots)
+
+
+func _scatter(spots: Array[Transform3D]) -> void:
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.16
+	trunk.bottom_radius = 0.3
+	trunk.height = 3.0
+	trunk.radial_segments = 6
+	trunk.rings = 1
+	trunk.material = _flat_material(Color(0.25, 0.15, 0.09))
+	_multimesh(trunk, spots, Vector3.UP * 1.5)
+	for layer in 3:
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 2.1 - layer * 0.5
+		cone.height = 2.6
+		cone.radial_segments = 8
+		cone.rings = 1
+		cone.material = _flat_material(Color(0.06, 0.21, 0.11).lerp(Color(0.18, 0.38, 0.14), layer / 2.0))
+		_multimesh(cone, spots, Vector3.UP * (3.2 + layer * 1.4))
+
+
+func _multimesh(mesh: Mesh, spots: Array[Transform3D], offset: Vector3) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		mm.set_instance_transform(i, spots[i].translated_local(offset))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	add_child(node)
+
+
+func _flat_material(color: Color, glow := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.9
+	if glow > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = glow
+	return m
+
+
+func _on_road(dist: float) -> Transform3D:
+	var right := track.right_at(dist)
+	var ahead := (track.point_at(dist + 1.5) - track.point_at(dist - 1.5)).normalized()
+	return Transform3D(Basis(right, right.cross(ahead).normalized(), -ahead), track.point_at(dist))
+
+
+func _build_pads() -> void:
+	for dist in track.pads:
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(6, 5)
+		plane.material = _shader("res://scripts/pad.gdshader")
+		var node := MeshInstance3D.new()
+		node.mesh = plane
+		node.transform = _on_road(dist).translated_local(Vector3.UP * 0.05)
+		add_child(node)
+
+
+func _build_arch() -> void:
+	var arch := Node3D.new()
+	arch.transform = _on_road(1.2)
+	add_child(arch)
+	var x := track.half_width + track.verge + 0.6
+	for part: Array in [
+		[Vector3(0.7, 8, 0.7), Vector3(-x, 4, 0)], [Vector3(0.7, 8, 0.7), Vector3(x, 4, 0)],
+		[Vector3(x * 2 + 0.7, 1.9, 0.5), Vector3(0, 7.6, 0)],
+	]:
+		var mesh := BoxMesh.new()
+		mesh.size = part[0]
+		mesh.material = _flat_material(Color(0.1, 0.07, 0.25))
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.position = part[1]
+		arch.add_child(node)
+	var label := Label3D.new()
+	label.text = "GEOKART"
+	label.font_size = 220
+	label.pixel_size = 0.01
+	label.outline_size = 30
+	label.modulate = Color(1.0, 0.83, 0.25)
+	label.position = Vector3(0, 7.6, 0.3)
+	arch.add_child(label)
