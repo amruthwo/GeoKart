@@ -83,6 +83,7 @@ func _ready() -> void:
 	solo = bool(saved.get_value("race", "solo", false))
 	level = clampi(saved.get_value("race", "difficulty", 0), 0, CpuDriver.LEVELS.size() - 1)
 	_smooth = bool(saved.get_value("video", "smooth", false))
+	Units.imperial = bool(saved.get_value("video", "imperial", Units.usual()))
 	_station = clampi(saved.get_value("video", "station", 0), 0, Music.STATIONS.size() - 1)
 	_music_level = clampi(saved.get_value("video", "music", 2), 0, 3)
 	_sound_level = clampi(saved.get_value("video", "sound", 2), 0, 3)
@@ -243,6 +244,7 @@ func _fill_menu() -> void:
 		"music": Music.LEVELS[_music_level],
 		"station": Music.STATIONS[_station]["name"],
 		"sound": Music.LEVELS[_sound_level],
+		"units": Units.NAMES[int(Units.imperial)],
 		"smooth": "120 (WARMER)" if _smooth else "60 (COOLER)",
 	}
 	_menu.refresh()
@@ -282,6 +284,9 @@ func _change(key: String, by: int) -> void:
 			_smooth = not _smooth
 			_save_setting("smooth", _smooth)
 			_set_quality()
+		"units":
+			Units.imperial = not Units.imperial
+			_save_setting("imperial", Units.imperial)
 		"tilt":
 			var tilt := controls._touch_mode != Controls.Mode.TILT
 			controls.set_tilt(tilt)
@@ -670,6 +675,7 @@ func _show_tip(item: int) -> void:
 		Race.Item.HONK: tip = "SHOVES EVERYONE NEARBY AND CLEARS TRAPS"
 		Race.Item.RED: tip = "SLOWS EVERYONE BUT YOU FOR A MOMENT"
 		Race.Item.DRONE: tip = "CHASES DOWN WHOEVER IS IN 1ST PLACE"
+		Race.Item.RC: tip = "HUNTS DOWN THE RACER RIGHT IN FRONT OF YOU"
 		Race.Item.HOOK: tip = "PULLS YOU PAST THE NEXT RACER AND STEALS WHAT THEY'RE HOLDING"
 	if item == Race.Item.CONE or item == Race.Item.OIL:
 		tip = "PUSH THE STICK UP OR DOWN TO AIM AHEAD OR BEHIND" if pad else "SWIPE THE LEFT SIDE UP OR DOWN TO AIM AHEAD OR BEHIND"
@@ -719,7 +725,7 @@ func _update_hud() -> void:
 	else:
 		_hud["lap"].text = "LAP %d/%d    %s" % [mini(kart.lap + 1, race.laps), race.laps, clock(race.time)]
 	if track.open:
-		_hud["lap"].text = "%d M TO GO    %s" % [maxi(int(track.lap_length - kart.progress), 0), clock(race.time)]
+		_hud["lap"].text = "%s TO GO    %s" % [Units.left(maxf(track.lap_length - kart.progress, 0.0)), clock(race.time)]
 	_hud["coins"].text = "%d/%d" % [kart.coins, KartSim.MAX_COINS]
 	_hud["bank"].text = "BANK %d" % (Shop.bank + kart.collected - _banked)
 	_map.follow(kart)

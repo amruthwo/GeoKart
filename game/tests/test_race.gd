@@ -170,9 +170,14 @@ func _items(track: Track) -> void:
 		else:
 			check(race.karts[0].item == guard and race.karts[1].guard == 0, "or whatever they had raised")
 	_far_reaching(track)
-	race = _pair(track, -60.0)
+	race = _pair(track, 160.0)
+	race._rank()
 	_fire(race, Race.Item.HOOK)
-	check(race.karts[0].item == Race.Item.HOOK, "a hook with no target isn't wasted")
+	check(race.karts[0].item == Race.Item.HOOK, "a hook with nobody in range isn't wasted")
+	race = _pair(track, -60.0)
+	race._rank()
+	_fire(race, Race.Item.HOOK)
+	check(race.karts[0].item == 0 and race.karts[0].boost_time > 0.5, "and becomes a boost for whoever has taken the lead")
 
 	for guard: Race.Item in [Race.Item.CONE, Race.Item.OIL]:
 		race = _pair(track, -8.0)
@@ -368,9 +373,9 @@ func _far_reaching(track: Track) -> void:
 			race.step(inputs, DT)
 			if warned < 0.0 and race.threats(race.karts[2]).any(func(t: Array) -> bool: return t[0] == Race.Item.DRONE):
 				warned = race.time
-			if shield == Race.Item.HONK and race.drone and race.drone.locked and race.karts[2].progress - race.drone.progress < 14.0:
+			if shield == Race.Item.HONK and not race.chasers.is_empty() and race.chasers[0].locked and race.karts[2].progress - race.chasers[0].progress < 14.0:
 				race._honk(race.karts[2])
-			if race.drone == null:
+			if race.chasers.is_empty():
 				ended = race.time
 				break
 		if shield == Race.Item.NONE:
@@ -381,19 +386,45 @@ func _far_reaching(track: Track) -> void:
 	race = _pair(track, -40.0)
 	race._rank()
 	_fire(race, Race.Item.DRONE)
-	check(race.drone == null and race.karts[0].boost_time > 0.5 and race.karts[0].item == 0, "a leader's drone becomes a boost instead of getting stuck")
+	check(race.chasers.is_empty() and race.karts[0].boost_time > 0.5 and race.karts[0].item == 0, "a leader's drone becomes a boost instead of getting stuck")
+	for shield: Race.Item in [Race.Item.NONE, Race.Item.OIL, Race.Item.CONE]:
+		race = _pair(track, 60.0)
+		race.karts[1].speed = 20.0
+		if shield == Race.Item.OIL:
+			race.karts[1].guard = shield
+			race.karts[1].guard_count = 1
+		elif shield == Race.Item.CONE:
+			race._drop(race.karts[1], shield, -20.0)
+		var drops := race.traps.size()
+		_fire(race, Race.Item.RC)
+		var launched := race.chasers.size() == 1
+		for i in 400:
+			race.step(_idle(2), DT)
+			if race.chasers.is_empty():
+				break
+		if shield == Race.Item.NONE:
+			check(launched and race.karts[1].hits == 1 and race.karts[0].hits == 0, "an R/C car gets the racer ahead")
+		elif shield == Race.Item.OIL:
+			check(race.karts[1].hits == 0 and race.karts[1].guard == 0, "a raised oil can stops it")
+		else:
+			check(race.karts[1].hits == 0 and race.traps.size() == drops - 1, "so does a cone left on the road")
+	race = _pair(track, 160.0)
+	race._rank()
+	_fire(race, Race.Item.RC)
+	check(race.chasers.is_empty() and race.karts[0].item == Race.Item.RC, "with nobody in range it isn't wasted")
+
 	race = Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 3, 5)
 	var early := 0
 	var late := 0
 	var leader := 0
 	for i in 2000:
-		early += int(race.roll_item(8) >= Race.Item.RED)
+		early += int(race.roll_item(8) in [Race.Item.RED, Race.Item.DRONE])
 	race.red_rest = 0.0
 	race.drone_rest = 0.0
 	for i in 2000:
-		late += int(race.roll_item(8) >= Race.Item.RED)
-		leader += int(race.roll_item(3, true) >= Race.Item.RED)
-	check(early == 0 and leader == 0 and late > 200 and late < 500, "neither turns up early or for the leader (%d in 2000 for last place)" % late)
+		late += int(race.roll_item(8) in [Race.Item.RED, Race.Item.DRONE])
+		leader += int(race.roll_item(3, true) in [Race.Item.RED, Race.Item.DRONE])
+	check(early == 0 and leader == 0 and late > 150 and late < 500, "neither turns up early or for the leader (%d in 2000 for last place)" % late)
 
 
 func _drive_all(race: Race, track: Track, label: String) -> void:
@@ -403,6 +434,15 @@ func _drive_all(race: Race, track: Track, label: String) -> void:
 	while race.time < 200.0 and race.karts.any(func(k: KartSim) -> bool: return k.finish_time == 0.0):
 		race.step(_inputs(race, track), DT)
 	check(race.karts.all(func(k: KartSim) -> bool: return k.finish_time > 0.0), label + ": everyone finishes")
+
+
+func _units() -> void:
+	var was := Units.imperial
+	Units.imperial = true
+	check(roundi(Units.speed(31.0)) == 69 and Units.far(9000.0) == "5.6 MI" and Units.near(30.0) == "98 FT" and Units.left(500.0) == "1640 FT", "imperial units")
+	Units.imperial = false
+	check(roundi(Units.speed(31.0)) == 112 and Units.far(9000.0) == "9.0 KM" and Units.near(30.0) == "30 M" and Units.left(500.0) == "500 M", "metric units")
+	Units.imperial = was
 
 
 func _odds(track: Track) -> void:
@@ -415,6 +455,26 @@ func _odds(track: Track) -> void:
 		first[a] = first.get(a, 0) + 1
 		last[b] = last.get(b, 0) + 1
 	check(not first.has(Race.Item.NONE) and not last.has(Race.Item.NONE), "boxes always give something")
+	var middle := {}
+	race.helped = true
+	race.red_rest = 0.0
+	race.drone_rest = 0.0
+	var stuck := 0
+	for i in 2000:
+		var c := race.roll_item(4)
+		middle[c] = middle.get(c, 0) + 1
+		race.karts[0].rank = 1
+		race.karts[0].item_wait = 0.001
+		race.karts[0].item = 0
+		race.red_rest = 0.0
+		race.drone_rest = 0.0
+		race._update_item(race.karts[0], KartInput.new(), DT)
+		stuck += int(race.karts[0].item in Race.NEEDS_SOMEONE_AHEAD)
+	check(stuck == 0, "a leading player never gets an item that needs someone ahead")
+	var brawl := func(from: Dictionary) -> int: return from.get(Race.Item.HONK, 0) + from.get(Race.Item.RC, 0)
+	var shields := func(from: Dictionary) -> int: return from.get(Race.Item.CONE, 0) + from.get(Race.Item.OIL, 0) + from.get(Race.Item.BUBBLE, 0)
+	check(brawl.call(middle) > brawl.call(first) * 2 and brawl.call(middle) > brawl.call(last), "the middle of the pack gets the most to fight with")
+	check(shields.call(first) > 1500 and shields.call(first) > shields.call(middle) * 1.5 and shields.call(middle) > shields.call(last) * 1.5, "and the leader the most to defend with")
 	check(not first.has(Race.Item.HOOK) and last[Race.Item.FUEL] > first[Race.Item.FUEL] * 3, "last place gets more help than first")
 
 

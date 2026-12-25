@@ -159,6 +159,12 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 			fire = target >= 0 and not (race.helped and target == 0 and player.shield_time > 0.0)
 		Race.Item.RED:
 			fire = fire or (kart.rank > 2 and not (race.helped and race.mercy > 0.0))
+		Race.Item.RC:
+			# One at a time on anybody, and none on a player who was just hit.
+			var target := race.next_ahead(kart, Race.RC_REACH)
+			fire = target >= 0 and not race.chasers.any(func(c: Race.Chaser) -> bool: return c.target == target)
+			if race.helped and target == 0 and (race.spare > 0.0 or race.mercy > 0.0 or player.shield_time > 0.0):
+				fire = false
 		Race.Item.DRONE:
 			fire = kart.rank > 1 and not (race.helped and race.order[0] == 0 and race.mercy > 0.0)
 	# Show an item for a moment before using it on the player, so there's time to block.

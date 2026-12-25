@@ -76,7 +76,7 @@ func _draw_threat(threat: Array, at: Vector2, now: int) -> void:
 		Ink.text(self, "!", at, 56)
 	else:
 		ItemArt.icon(self, threat[0], at, 24.0)
-	Ink.text(self, "%d M" % int(threat[1]), at + Vector2(0, r + 12), 24)
+	Ink.text(self, Units.near(threat[1]), at + Vector2(0, r + 12), 24)
 
 
 func _draw_slipstream(kart: KartSim) -> void:
@@ -107,7 +107,7 @@ func _draw_hook(kart: KartSim) -> void:
 				var gap := race.track.ahead(kart.hit.dist, other.hit.dist)
 				if gap > 0.0:
 					closest = minf(closest, gap)
-		Ink.text(self, "TOO FAR: %d M (MAX %d)" % [int(closest), int(Race.HOOK_REACH)] if closest < 600.0 else "NOBODY AHEAD", label, 26, Color(0.85, 0.85, 0.9), 8)
+		Ink.text(self, "TOO FAR: %s (MAX %s)" % [Units.near(closest), Units.near(Race.HOOK_REACH)] if closest < 600.0 else "IN THE LEAD: TRADE IT FOR A BOOST" if kart.rank == 1 else "NOBODY AHEAD", label, 26, Color(0.85, 0.85, 0.9), 8)
 		return
 	var other := race.karts[target]
 	Ink.text(self, "IN RANGE", label, 30, Color(0.45, 1.0, 0.55), 8)
@@ -120,4 +120,4 @@ func _draw_hook(kart: KartSim) -> void:
 	for k in 4:
 		for layer: Array in [[11.0, Ink.DARK], [5.0, Color(0.45, 1.0, 0.55)]]:
 			draw_arc(at, r, turn + k * PI / 2.0, turn + k * PI / 2.0 + 0.95, 10, layer[1], layer[0], true)
-	Ink.text(self, "%d M" % int(race.track.ahead(kart.hit.dist, other.hit.dist)), at - Vector2(0, r + 20), 24)
+	Ink.text(self, Units.near(race.track.ahead(kart.hit.dist, other.hit.dist)), at - Vector2(0, r + 20), 24)

@@ -90,9 +90,10 @@ One item is held at a time, from item boxes. Racers further back get stronger it
 | Tow Hook | Can't be raised | Pulls alongside the racer ahead and slings past. Steals the item they have raised, or 2 coins |
 | Road Rage | Can't be raised | A shockwave that slows neighbors and clears traps and drones |
 | Red Light | Can't be raised | Holds everyone else to about half speed for 2.6 seconds. Bubble Wrap blocks it, and any boost runs it |
-| Repo Drone | Can't be raised | Flies to whoever is in first and spins them out. They get a warning, and any raised item or Road Rage stops it |
+| Repo Drone | Can't be raised | Flies to whoever is in first and spins them out. They get a warning, and any raised item or Road Rage stops it. At most one every 50 seconds |
+| R/C Car | Can't be raised | Drives after the next racer ahead and spins them out. Raised items, Road Rage, and anything left on the road stop it |
 
-Red Light and Repo Drone never go to the leader, and boxes wait 14 and 22 seconds before offering another.
+What a box gives depends on position: the leader mostly gets things to defend with, the middle of the pack gets Road Rage and R/C Cars, and the back gets fuel, hooks and the two that reach the whole field. The leader never gets an item that needs someone ahead. After giving out a Red Light or Repo Drone, and boxes wait 14 and 50 seconds before offering the same again.
 
 Item boxes come back after 2.5 seconds, or almost at once when a lone player is about to reach empty ones.
 
@@ -145,7 +146,7 @@ Everything happens on the phone, with no GeoKart server. Streets, water, parks a
 
 Southern France and Japan have wall designs of their own (`game/scripts/provence.gdshader`, `japan.gdshader`). Other regions still share one, dressed in local colors.
 
-Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Tracks can be up to 9 km and raced by day, at sunset or at night. Still to come: sharing tracks with friends, and signs with more jokes.
+Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Loops can be up to 9 km and A to B tracks 20 km, and raced by day, at sunset or at night. Still to come: sharing tracks with friends, and signs with more jokes.
 
 - **Bridges and tunnels:** the map says which roads are bridges, tunnels and ramps, and how they stack. The race climbs over, dives under, and passes below other streets. Long bridges over water get towers and cables.
 - **No cliffs:** some elevation tiles are blank. They're filled in from coarser ones, and the road has a maximum steepness whatever the data says.

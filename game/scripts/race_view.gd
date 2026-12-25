@@ -22,7 +22,7 @@ var _ring: MeshInstance3D
 var _ring_age := 9.0
 var _sounds := {}
 var _lights: Array[Node3D] = []    ## a red light over each kart it holds up
-var _drone: Node3D
+var _chasers := {}                 ## Race.Chaser: Node3D
 
 
 func build(source: Race) -> void:
@@ -52,10 +52,6 @@ func build(source: Race) -> void:
 		light.visible = false
 		add_child(light)
 		_lights.append(light)
-	_drone = ItemArt.model(Race.Item.DRONE)
-	_drone.scale = Vector3.ONE * 1.25
-	_drone.visible = false
-	add_child(_drone)
 	for i in 6:
 		var word := Label3D.new()
 		word.font = Ink.FONT
@@ -142,7 +138,7 @@ func show_step(dt: float) -> void:
 	for e in race.events:
 		_react(e)
 	_show_traps(dt)
-	_show_drone()
+	_show_chasers()
 	for i in race.karts.size():
 		var kart := race.karts[i]
 		# The player has a warning on screen instead of a light in the way.
@@ -210,7 +206,7 @@ func _react(e: Array) -> void:
 				Race.Item.RED:
 					_say("red", at)
 					_play("honk", at, -10.0, 1.5)
-				Race.Item.DRONE:
+				Race.Item.DRONE, Race.Item.RC:
 					_play("box", at, -4.0, 0.6)
 				Race.Item.BUBBLE:
 					_say("pop", at)
@@ -237,17 +233,26 @@ func _honk(at: Vector3) -> void:
 		_ring_age = 0.0
 
 
-func _show_drone() -> void:
-	var fresh := not _drone.visible
-	_drone.visible = race.drone != null
-	if race.drone == null:
-		return
-	var at := race.track.surface_at(race.drone.dist, race.drone.lateral) + Vector3.UP * race.drone.height
-	var right := race.track.right_at(race.drone.dist)
-	_drone.position = at
-	_drone.rotation = Vector3(-0.2, atan2(-right.z, right.x), 0.12 * sin(race.drone.age * 6.0))
-	if fresh:
-		_drone.reset_physics_interpolation()
+func _show_chasers() -> void:
+	for chaser in race.chasers:
+		var fresh := not _chasers.has(chaser)
+		if fresh:
+			_chasers[chaser] = ItemArt.model(chaser.kind)
+			add_child(_chasers[chaser])
+		var node: Node3D = _chasers[chaser]
+		var right := race.track.right_at(chaser.dist)
+		node.position = race.track.surface_at(chaser.dist, chaser.lateral) + Vector3.UP * chaser.height
+		if chaser.kind == Race.Item.DRONE:
+			node.scale = Vector3.ONE * 1.25
+			node.rotation = Vector3(-0.2, atan2(-right.z, right.x), 0.12 * sin(chaser.age * 6.0))
+		else:
+			node.rotation = Vector3(0.03 * sin(chaser.age * 40.0), atan2(-right.z, right.x) + 0.1 * sin(chaser.age * 9.0), 0)
+		if fresh:
+			node.reset_physics_interpolation()
+	for chaser: Race.Chaser in _chasers.keys():
+		if chaser not in race.chasers:
+			_chasers[chaser].queue_free()
+			_chasers.erase(chaser)
 
 
 func _show_traps(dt: float) -> void:

@@ -180,6 +180,49 @@ func locate(pos: Vector3, hint := -1) -> Hit:
 	return hit
 
 
+const SQUARE := 64.0
+var _squares := {}   ## 64 m squares: the samples of the road in each, so scenery can be checked quickly
+
+
+func _in_square(at: Vector2) -> PackedInt32Array:
+	if _squares.is_empty():
+		for i in size():
+			var key := Vector2i((Vector2(centers[i].x, centers[i].z) / SQUARE).floor())
+			if not _squares.has(key):
+				_squares[key] = PackedInt32Array()
+			_squares[key].append(i)
+	var c := Vector2i((at / SQUARE).floor())
+	var found := PackedInt32Array()
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			found.append_array(_squares.get(c + Vector2i(x, y), PackedInt32Array()))
+	return found
+
+
+## Whether the middle of the road passes this close, between these heights. For distances up to 64 m.
+func passes(at: Vector2, reach: float, low := -INF, high := INF) -> bool:
+	for i in _in_square(at):
+		var c := centers[i]
+		if Vector2(c.x, c.z).distance_squared_to(at) < reach * reach and c.y > low and c.y < high:
+			return true
+	return false
+
+
+## The sample of the road closest to this spot.
+func closest(at: Vector2) -> Vector2:
+	var best := INF
+	var spot := at
+	for ids: PackedInt32Array in [_in_square(at), PackedInt32Array(range(0, size(), 3))]:
+		for i in ids:
+			var c := Vector2(centers[i].x, centers[i].z)
+			if c.distance_squared_to(at) < best:
+				best = c.distance_squared_to(at)
+				spot = c
+		if best < SQUARE * SQUARE:
+			break
+	return spot
+
+
 func point_at(dist: float) -> Vector3:
 	var i := _index_at(dist)
 	var j := (i + 1) % size()

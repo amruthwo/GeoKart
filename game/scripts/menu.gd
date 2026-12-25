@@ -17,7 +17,7 @@ const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
 const ORANGE := Color(0.96, 0.52, 0.1)
 const PURPLE := Color(0.27, 0.18, 0.52)
-const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
+const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "smooth": "FRAME RATE", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
 const PER_PAGE := 5
 
 var page := Page.HOME
@@ -91,9 +91,9 @@ func open(value: Page) -> void:
 		Page.GARAGE: _garage()
 		Page.SETTINGS:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth"], 176)
+			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth", "units"], 176)
 		Page.PAUSE:
-			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth"], 176)
+			_add_rows(["station", "music", "sound", "camera", "style", "tilt", "smooth", "units"], 176)
 			_add("RESTART", Rect2(74, size.y - 120, 220, 64), ORANGE, restart_pressed.emit, 38)
 			_add("LEAVE", Rect2(334, size.y - 120, 220, 64), RED, quit_pressed.emit, 38)
 			_add_go("RESUME", 56)
@@ -180,7 +180,7 @@ func _maps() -> void:
 	for i in range(_from, mini(_from + PER_PAGE, tracks.size())):
 		var t := tracks[i]
 		var y := 196.0 + (i - _from) * 78.0
-		var pick := _add("%s   %.1f KM" % [t["name"], t["length"] / 1000.0], Rect2(74, y, 560, 58), PURPLE, func() -> void: track_picked.emit(t["id"]), 30)
+		var pick := _add("%s   %s" % [t["name"], Units.far(t["length"])], Rect2(74, y, 560, 58), PURPLE, func() -> void: track_picked.emit(t["id"]), 30)
 		pick.name = "Track%d" % i
 		var drop := _add("X", Rect2(664, y, 74, 58), RED, Callable(), 30)
 		drop.pressed.connect(func() -> void:

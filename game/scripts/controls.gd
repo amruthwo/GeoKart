@@ -287,7 +287,7 @@ func _process(dt: float) -> void:
 	if not active or kart == null:
 		return
 	_wheel_turn = lerpf(_wheel_turn, kart.steer * 1.7, 1.0 - exp(-18.0 * dt))
-	_dial = lerpf(_dial, absf(kart.speed) * 2.237, 1.0 - exp(-10.0 * dt))
+	_dial = lerpf(_dial, Units.speed(absf(kart.speed)), 1.0 - exp(-10.0 * dt))
 	queue_redraw()
 
 
@@ -450,4 +450,4 @@ func _draw_dial(at: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([at + across * 11, at + needle * (r - 5), at - across * 11]), Ink.DARK)
 	draw_colored_polygon(PackedVector2Array([at + across * 6, at + needle * (r - 14), at - across * 6]), Color(1.0, 0.25, 0.3))
 	Ink.text(self, str(roundi(_dial)), at + Vector2(-8, -20), 62, Color(1.0, 0.9, 0.35) if boosting else Color.WHITE, 16)
-	Ink.text(self, "MPH", at + Vector2(52, 2), 24)
+	Ink.text(self, Units.speed_name(), at + Vector2(52, 2), 24)

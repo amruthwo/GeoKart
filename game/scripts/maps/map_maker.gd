@@ -12,7 +12,7 @@ const LOOKS: Array[String] = ["day", "sunset", "night"]
 const RED := Color(0.95, 0.25, 0.4)
 const GREEN := Color(0.15, 0.72, 0.35)
 const PURPLE := Color(0.27, 0.18, 0.52)
-const MAX_TILES := 30
+const MAX_TILES := 44
 
 var way := Way.STOPS
 var store := GeoStore.new()
@@ -120,7 +120,7 @@ func _draw_top(top: Control) -> void:
 		words = "%s %d%%" % ["BUILDING YOUR TRACK" if _redo.is_empty() else "UPDATING YOUR TRACK", int(_maker.progress * 100.0)]
 	elif not _route.is_empty() and Time.get_ticks_msec() >= _hint_until:
 		var meters: float = _route["length"] * TrackMaker.SCALE
-		words = "%s, ABOUT %.1f KM" % ["LOOP" if _route["loop"] else "A TO B", meters / 1000.0]
+		words = "%s, ABOUT %s" % ["LOOP" if _route["loop"] else "A TO B", Units.far(meters)]
 	var wide := Ink.FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x + 44
 	if _card == null:
 		Ink.plate(top, Rect2(34, size.y - 104, wide, 46), Color(0.17, 0.11, 0.36), 8)
@@ -228,6 +228,17 @@ static func tile_of(p: Array) -> Vector2i:
 	return Vector2i(int(p[0] * (1 << RoadNet.ZOOM)), int(p[1] * (1 << RoadNet.ZOOM)))
 
 
+## Whether this spot on the map is within about a tile of the line through the stops.
+static func _on_the_way(places: Array, at: Vector2) -> bool:
+	var near := 1.25 / (1 << RoadNet.ZOOM)
+	for i in places.size() - 1:
+		var a := Vector2(places[i][0], places[i][1])
+		var b := Vector2(places[i + 1][0], places[i + 1][1])
+		if Geometry2D.get_closest_point_to_segment(at, a, b).distance_to(at) < near:
+			return true
+	return false
+
+
 ## Loads the streets around the stops, then looks for a way through them.
 func _plan() -> void:
 	var places: Array = _line if way == Way.DRAW else _stops
@@ -245,9 +256,11 @@ func _plan() -> void:
 	var keys: Array[Vector2i] = []
 	for tx in range(int(low.x), int(high.x) + 1):
 		for ty in range(int(low.y), int(high.y) + 1):
+			if way == Way.A_TO_B and not _on_the_way(places, Vector2(tx + 0.5, ty + 0.5) / n):
+				continue
 			keys.append(Vector2i(tx, ty))
 	if keys.size() > MAX_TILES:
-		_say("THAT'S TOO FAR FOR ONE TRACK. KEEP IT UNDER ABOUT 8 KM")
+		_say("THAT'S TOO FAR FOR ONE TRACK. KEEP %s UNDER %s" % ["A TO B" if way == Way.A_TO_B else "LOOPS", Units.far(TrackMaker.LONGEST_OPEN if way == Way.A_TO_B else TrackMaker.LONGEST)])
 		return
 	_busy = "map"
 	var ticket := _ticket
@@ -298,8 +311,9 @@ func _find_way(keys: Array[Vector2i]) -> void:
 	if found.has("error"):
 		_say(found["error"])
 		return
-	if found["length"] * TrackMaker.SCALE > TrackMaker.LONGEST:
-		_say("THAT'S %.1f KM. KEEP IT UNDER %d" % [found["length"] * TrackMaker.SCALE / 1000.0, int(TrackMaker.LONGEST / 1000.0)])
+	var most := TrackMaker.LONGEST if loop else TrackMaker.LONGEST_OPEN
+	if found["length"] * TrackMaker.SCALE > most:
+		_say("THAT'S %s. KEEP %s UNDER %s" % [Units.far(found["length"] * TrackMaker.SCALE), "LOOPS" if loop else "A TO B", Units.far(most)])
 		return
 	_route = found
 	canvas.loop = loop
@@ -387,7 +401,7 @@ func _show_card() -> void:
 		_card.draw_rect(Rect2(Vector2.ZERO, size), Color(Ink.DARK, 0.55))
 		Ink.plate(_card, box, Color(0.17, 0.11, 0.36), 18)
 		Ink.text(_card, "YOUR TRACK IS READY!", box.position + Vector2(330, 48), 44, Color(1.0, 0.85, 0.25))
-		Ink.text(_card, "%s   %.1f KM   %d M OF HILLS%s" % ["A TO B" if _made["open"] else "LOOP", _made["length"] / 1000.0, _made["climb"], "   FLYOVER!" if _made["city"]["flyovers"] else ""], box.position + Vector2(330, 178), 28))
+		Ink.text(_card, "%s   %s   %s OF HILLS%s" % ["A TO B" if _made["open"] else "LOOP", Units.far(_made["length"]), Units.near(_made["climb"]), "   FLYOVER!" if _made["city"]["flyovers"] else ""], box.position + Vector2(330, 178), 28))
 	var title := _search.duplicate() as LineEdit
 	title.placeholder_text = "NAME"
 	title.text = _made["name"]

@@ -8,7 +8,6 @@ const PAINT: Array[Color] = [
 	Color(0.98, 0.9, 0.66), Color(0.55, 0.72, 0.86), Color(0.93, 0.92, 0.88), Color(0.95, 0.6, 0.45), Color(0.62, 0.8, 0.72),
 ]
 
-var _near := PackedVector2Array()
 var bays := true       ## bay windows on houses
 var cornices := true
 var bay := 0.0         ## when set, every wall is stretched to a whole number of windows this far apart
@@ -66,9 +65,6 @@ func _build_landmark(node: Node3D, mark: Dictionary) -> void:
 
 ## Houses get real cornices and bay windows on the sides facing the road.
 func _add_building(st: SurfaceTool, b: Dictionary) -> void:
-	if _near.is_empty():
-		for i in range(0, track.size(), 3):
-			_near.append(Vector2(track.centers[i].x, track.centers[i].z))
 	var points := PackedVector2Array()
 	for i in range(0, b["p"].size(), 2):
 		points.append(Vector2(b["p"][i], b["p"][i + 1]))
@@ -93,12 +89,7 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 	var fancy := b.has("n")
 	var road := points[0]
 	if fancy:
-		var best := INF
-		for q in _near:
-			var d := q.distance_squared_to(points[0])
-			if d < best:
-				best = d
-				road = q
+		road = track.closest(points[0])
 	var along := 0.0
 	var cells := 0
 	for i in points.size():

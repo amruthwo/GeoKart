@@ -134,11 +134,7 @@ func _spanned(dist: float) -> bool:
 
 func _clear_of_road(at: Vector2, room: float) -> bool:
 	var reach := _track.half_width + _track.verge + room
-	for i in _track.size():
-		var c := _track.centers[i]
-		if Vector2(c.x, c.z).distance_squared_to(at) < reach * reach:
-			return false
-	return true
+	return not _track.passes(at, reach)
 
 
 func _put(kind: String, at: Vector2, turn: float, sink := 0.1, size := 1.0) -> void:
@@ -235,6 +231,8 @@ func _mark_junctions() -> void:
 			continue
 		for i: int in [2, s.size() - 3]:
 			var end := Vector3(s[i], s[i + 1], s[i + 2])
+			if not _track.passes(Vector2(end.x, end.z), 40.0):
+				continue
 			var hit := _track.locate(end)
 			if absf(hit.lateral) > _track.half_width + _track.verge + 9.0 or _spanned(hit.dist):
 				continue

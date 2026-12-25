@@ -8,6 +8,8 @@ const TRIALS := {
 	"grandcanyon": ["Grand Canyon", "day", [[36.0225, -111.8530], [36.0375, -111.8290]]],
 	"aix": ["Aix", "day", [[43.5316, 5.4474], [43.5262, 5.4530]]],
 	"kyoto": ["Kyoto", "day", [[35.0037, 135.7690], [35.0037, 135.7788]]],
+	"far": ["Nice to Menton", "day", [[43.6960, 7.2560], [43.7750, 7.5000]]],
+	"diagonal": ["Across Osaka", "day", [[34.6200, 135.4300], [34.7450, 135.6000]]],
 	"long": ["Long Kyoto", "day", [[34.9600, 135.7600], [35.0440, 135.7600]]],
 }
 const PLACES := {
@@ -38,12 +40,12 @@ func _run() -> void:
 			maker._stops.append([(p[1] + 180.0) / 360.0, (1.0 - asinh(tan(deg_to_rad(p[0]))) / PI) / 2.0])
 		maker._place = place[0]
 		maker._plan()
-		if not await _until(func() -> bool: return not maker._route.is_empty() and maker.store._asked.is_empty(), 40.0):
+		if not await _until(func() -> bool: return not maker._route.is_empty() and maker.store._asked.is_empty(), 70.0):
 			print("FAIL ", key, " no way through: ", maker._hint)
 			continue
 		var began := Time.get_ticks_msec()
 		maker.build()
-		if not await _until(func() -> bool: return not maker._made.is_empty() or maker._hint_until > Time.get_ticks_msec(), 40.0) or maker._made.is_empty():
+		if not await _until(func() -> bool: return not maker._made.is_empty() or maker._hint_until > Time.get_ticks_msec(), 70.0) or maker._made.is_empty():
 			print("FAIL ", key, " not built: ", maker._hint)
 			continue
 		var made: Dictionary = maker._made

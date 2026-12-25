@@ -66,11 +66,7 @@ func _ground_at(x: float, z: float) -> float:
 
 ## Whether the racing road passes through here at about this height.
 func _on_track(at: Vector2, reach: float, low := -INF, high := INF) -> bool:
-	for i in range(0, track.size(), 3):
-		var c := track.centers[i]
-		if Vector2(c.x, c.z).distance_squared_to(at) < reach * reach and c.y > low and c.y < high:
-			return true
-	return false
+	return track.passes(at, reach, low, high)
 
 
 # --- Buildings
@@ -216,12 +212,7 @@ func _balconies(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dict
 	for p in points:
 		middle += p
 	middle /= points.size()
-	var road := middle
-	var best := INF
-	for q in _near:
-		if q.distance_squared_to(middle) < best:
-			best = q.distance_squared_to(middle)
-			road = q
+	var road := track.closest(middle)
 	for i in points.size():
 		var a := points[i]
 		var c := points[(i + 1) % points.size()]
@@ -252,12 +243,7 @@ func _fronts(points: PackedVector2Array, way: float, b: Dictionary) -> Array[Arr
 	for p in points:
 		middle += p
 	middle /= points.size()
-	var road := middle
-	var best := INF
-	for q in _near:
-		if q.distance_squared_to(middle) < best:
-			best = q.distance_squared_to(middle)
-			road = q
+	var road := track.closest(middle)
 	var ground: float = float(b["y"]) + float(b["b"])
 	var found: Array[Array] = []
 	for i in points.size():
@@ -423,12 +409,7 @@ func _dress_front(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 	for p in points:
 		middle += p
 	middle /= points.size()
-	var road := middle
-	var best := INF
-	for q in _near:
-		if q.distance_squared_to(middle) < best:
-			best = q.distance_squared_to(middle)
-			road = q
+	var road := track.closest(middle)
 	var seed := int(float(b["s"]) * 997.0)
 	var bright: Array[Color] = [Color(0.85, 0.16, 0.14), Color(0.1, 0.5, 0.42), Color(0.95, 0.65, 0.12), Color(0.15, 0.35, 0.7), Color(0.7, 0.2, 0.5)]
 	var wall: String = _kit.get("wall", "")

@@ -3,9 +3,9 @@ extends RefCounted
 ## Runs every kart, item and bump on a fixed tick. Feed it one KartInput per kart and it does the
 ## rest, so CPU racers, local players and network players all go through the same door.
 
-enum Item { NONE, CONE, OIL, BUBBLE, FUEL, HONK, HOOK, RED, DRONE }
+enum Item { NONE, CONE, OIL, BUBBLE, FUEL, HONK, HOOK, RED, DRONE, RC }
 
-const ITEM_NAMES: Array[String] = ["", "TRAFFIC CONE", "OIL CHANGE", "BUBBLE WRAP", "PREMIUM FUEL", "ROAD RAGE", "TOW HOOK", "RED LIGHT", "REPO DRONE"]
+const ITEM_NAMES: Array[String] = ["", "TRAFFIC CONE", "OIL CHANGE", "BUBBLE WRAP", "PREMIUM FUEL", "ROAD RAGE", "TOW HOOK", "RED LIGHT", "REPO DRONE", "R/C CAR"]
 ## These can be raised first. Raised, one blocks a hit: [from the front, from behind, seconds it lasts].
 ## Bubble wrap covers every side but bursts when its time runs out. Whoever drives into a raised item gets
 ## it too. Everything else works the moment it's pressed.
@@ -15,9 +15,13 @@ const GUARDS := {
 	Item.BUBBLE: [true, true, 8.0],
 }
 const BURST_REACH := 9.0
-## Chance of each item for the leader and for last place. Everyone else is in between.
-const ODDS_FIRST: Array[float] = [0, 3.0, 3.0, 3.0, 0.6, 1.2, 0.0, 0.0, 0.0]
-const ODDS_LAST: Array[float] = [0, 1.0, 0.4, 1.0, 4.0, 2.0, 3.5, 1.3, 1.1]
+## Chance of each item by position, in the order of Item: the leader defends, the middle of the pack fights
+## at close quarters, and the back catches up. Everyone else is in between.
+const ODDS_FIRST: Array[float] = [0, 3.5, 3.5, 3.5, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0]
+const ODDS_MIDDLE: Array[float] = [0, 1.8, 1.5, 2.0, 1.6, 3.0, 1.5, 0.7, 0.3, 2.4]
+const ODDS_LAST: Array[float] = [0, 0.6, 0.2, 0.8, 4.5, 1.2, 3.2, 1.6, 0.9, 1.6]
+## No use to a leader, who has nobody in front.
+const NEEDS_SOMEONE_AHEAD: Array[Item] = [Item.HOOK, Item.RED, Item.DRONE, Item.RC]
 const BOX_REACH := 1.7
 const BOX_RESPAWN := 2.5
 const BOX_AHEAD := 60.0    ## a lone player this close to an empty box gets it back at once
@@ -30,7 +34,11 @@ const HOOK_ASIDE := 2.6
 const RED_TIME := 2.6
 const RED_TIME_HELPED := 1.9
 const RED_REST := 14.0     ## seconds before boxes offer another
-const DRONE_REST := 22.0
+const DRONE_REST := 50.0   ## the leader gets at least this long between drones
+const RC_REACH := 130.0
+const SPARE_TIME := 20.0
+const RC_LIFE := 9.0
+const RC_LOCK := 40.0
 const DRONE_LOCK := 48.0   ## it picks its target for good this close, and the target is warned
 const DRONE_LIFE := 25.0
 const WIND_UP := 0.9       ## how long CPUs show an item before throwing it at the player
@@ -60,8 +68,10 @@ class Trap:
 	var life := TRAP_LIFE
 
 
-## Flies up the road to whoever is in first place.
-class Drone:
+## Something on its way up the road to hit someone: a drone after first place, or an R/C car after the
+## next racer.
+class Chaser:
+	var kind := Item.DRONE
 	var owner := 0
 	var target := -1
 	var locked := false
@@ -82,9 +92,10 @@ var box_waits := PackedFloat32Array()
 var traps: Array[Trap] = []
 var order: Array[int] = []          ## kart ids, first place first
 var events: Array[Array] = []       ## things that just happened, for sounds and effects
-var drone: Drone              ## one at a time
+var chasers: Array[Chaser] = []
 var red_rest := 8.0           ## no red lights or drones in the opening seconds
 var drone_rest := 20.0
+var spare := 0.0      ## CPUs send no more R/C cars after a lone player until this runs out
 var mercy := 0.0      ## counts down after a lone player is hit, while rivals ahead ease off
 var helped := false   ## a lone player against CPUs gets the benefit of the doubt
 var _rng := RandomNumberGenerator.new()
@@ -148,6 +159,7 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 	events.clear()
 	time += dt
 	mercy = maxf(mercy - dt, 0.0)
+	spare = maxf(spare - dt, 0.0)
 	red_rest = maxf(red_rest - dt, 0.0)
 	drone_rest = maxf(drone_rest - dt, 0.0)
 	pickups.tick(dt)
@@ -170,7 +182,7 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 	_bump_karts()
 	_update_drafts(dt)
 	_update_traps(dt)
-	_update_drone(dt)
+	_update_chasers(dt)
 	for kart in karts:
 		if kart.hits > _hits[kart.id]:
 			events.append(["hit", kart.id])
@@ -208,14 +220,14 @@ func _touch_boxes(kart: KartSim) -> void:
 				kart.item_wait = SHUFFLE_TIME
 
 
-## The two that reach the whole field are never for the leader, and need a rest in between.
+## Red lights and drones need a rest in between.
 func roll_item(rank: int, leading := false) -> Item:
 	var back := float(rank - 1) / maxf(karts.size() - 1, 1)
 	var odds: Array[float] = []
 	var total := 0.0
 	for i in ODDS_FIRST.size():
-		var share := lerpf(ODDS_FIRST[i], ODDS_LAST[i], back)
-		if (i == Item.RED and (leading or red_rest > 0.0)) or (i == Item.DRONE and (leading or drone_rest > 0.0 or drone)):
+		var share := lerpf(ODDS_FIRST[i], ODDS_MIDDLE[i], back * 2.0) if back < 0.5 else lerpf(ODDS_MIDDLE[i], ODDS_LAST[i], back * 2.0 - 1.0)
+		if (leading and i in NEEDS_SOMEONE_AHEAD) or (i == Item.RED and red_rest > 0.0) or (i == Item.DRONE and drone_rest > 0.0):
 			share = 0.0
 		odds.append(share)
 		total += share
@@ -231,8 +243,9 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 	if kart.item_wait > 0.0:
 		kart.item_wait -= dt
 		if kart.item_wait <= 0.0:
-			# A little luck for the player: items as if one or two places further back.
-			give(kart, roll_item(mini(kart.rank + 2, karts.size()) if helped and kart.id == 0 else kart.rank, kart.rank == 1))
+			# A little luck for a player who isn't winning: items as if one place further back.
+			var lucky := helped and kart.id == 0 and kart.rank > 1
+			give(kart, roll_item(mini(kart.rank + 1, karts.size()) if lucky else kart.rank, kart.rank == 1))
 	if input.raise and kart.item != Item.NONE and kart.hit_time <= 0.0:
 		if not GUARDS.has(kart.item):
 			_use(kart)
@@ -272,23 +285,28 @@ func _use(kart: KartSim) -> void:
 			_honk(kart)
 		Item.HOOK:
 			var target := hook_candidate(kart)
-			if target < 0:
-				events.append(["miss", kart.id])
-				return   # Nobody in range, so keep the hook.
-			kart.hook_target = target
-			kart.hook_time = HOOK_TIME
+			if target >= 0:
+				kart.hook_target = target
+				kart.hook_time = HOOK_TIME
+			elif not _trade_in(kart):
+				return
 		Item.RED:
 			_red_light(kart)
 		Item.DRONE:
-			if drone or _leader_ahead_of(kart.id, kart.progress) < 0:
+			drone_rest = DRONE_REST
+			if _leader_ahead_of(kart.id, kart.progress) < 0:
 				# Nobody to chase, so it gives its owner a lift instead.
 				kart.boost_time = maxf(kart.boost_time, 1.0)
 			else:
-				drone = Drone.new()
-				drone.owner = kart.id
-				drone.progress = kart.progress
-				drone.lateral = kart.hit.lateral
-				drone.dist = kart.hit.dist
+				_launch(kart, item, -1)
+		Item.RC:
+			var target := next_ahead(kart, RC_REACH)
+			if target >= 0:
+				_launch(kart, item, target)
+				if target == 0:
+					spare = SPARE_TIME
+			elif not _trade_in(kart):
+				return
 	events.append(["use", kart.id, item])
 	kart.item_count -= 1
 	if kart.item_count <= 0:
@@ -323,12 +341,11 @@ func _drop(kart: KartSim, kind: Item, offset: float) -> Trap:
 
 func _honk(kart: KartSim) -> void:
 	_shove_nearby(kart, HONK_REACH, 17.0, 0.4, 1)
-	if drone and drone.owner != kart.id and absf(drone.progress - kart.progress) < HONK_REACH:
-		drone = null
-		events.append(["downed", kart.id])
-	for i in range(traps.size() - 1, -1, -1):
-		if absf(ahead_of(kart.hit.dist, traps[i].dist)) < HONK_REACH and traps[i].owner != kart.id:
-			traps.remove_at(i)
+	for i in range(chasers.size() - 1, -1, -1):
+		if chasers[i].owner != kart.id and absf(chasers[i].progress - kart.progress) < HONK_REACH:
+			chasers.remove_at(i)
+			events.append(["downed", kart.id])
+
 
 
 ## Everyone else is held to about half speed for a moment. Bubble wrap blocks it, and a boost runs it.
@@ -348,30 +365,65 @@ func _leader_ahead_of(owner: int, progress: float) -> int:
 	return -1
 
 
-func _update_drone(dt: float) -> void:
-	if drone == null:
-		return
-	drone.age += dt
-	if not drone.locked:
-		drone.target = _leader_ahead_of(drone.owner, drone.progress)
-	if drone.target < 0 or drone.age > DRONE_LIFE or karts[drone.target].finish_time > 0.0:
-		drone = null
-		return
-	var target := karts[drone.target]
-	var gap := target.progress - drone.progress
-	if gap < DRONE_LOCK and not drone.locked:
-		drone.locked = true
+## With nobody in range, a hook or R/C car is kept for later. Someone who has since taken the lead gets a
+## small boost for it, rather than being stuck with it.
+func _trade_in(kart: KartSim) -> bool:
+	if kart.rank > 1 or karts.size() < 2:
+		events.append(["miss", kart.id])
+		return false
+	kart.boost_time = maxf(kart.boost_time, 0.8)
+	return true
+
+
+func _launch(kart: KartSim, kind: Item, target: int) -> void:
+	var chaser := Chaser.new()
+	chaser.kind = kind
+	chaser.owner = kart.id
+	chaser.target = target
+	chaser.progress = kart.progress
+	chaser.lateral = kart.hit.lateral
+	chaser.dist = kart.hit.dist
+	chasers.append(chaser)
+
+
+func _update_chasers(dt: float) -> void:
+	for i in range(chasers.size() - 1, -1, -1):
+		if not _chase(chasers[i], dt):
+			chasers.remove_at(i)
+
+
+## Moves a chaser along. False once it's done.
+func _chase(chaser: Chaser, dt: float) -> bool:
+	var flies := chaser.kind == Item.DRONE
+	chaser.age += dt
+	if flies and not chaser.locked:
+		chaser.target = _leader_ahead_of(chaser.owner, chaser.progress)
+	if chaser.target < 0 or chaser.age > (DRONE_LIFE if flies else RC_LIFE) or karts[chaser.target].finish_time > 0.0:
+		return false
+	var target := karts[chaser.target]
+	var gap := target.progress - chaser.progress
+	if gap < (DRONE_LOCK if flies else RC_LOCK) and not chaser.locked:
+		chaser.locked = true
 		events.append(["lock", target.id])
 	# Fast over long gaps, then slow enough at the end to leave time for a shield.
-	drone.progress += minf(clampf(target.speed + 18.0 + gap * 0.12, 34.0, 85.0) * dt, maxf(gap, 0.0))
-	gap = target.progress - drone.progress
-	drone.dist = track.on_road(target.hit.dist - gap)
-	drone.lateral = lerpf(drone.lateral, target.hit.lateral if drone.locked else 0.0, 1.0 - exp(-4.0 * dt))
-	drone.height = lerpf(1.1, 3.4, clampf(gap / 30.0, 0.0, 1.0))
+	var pace := clampf(target.speed + 18.0 + gap * 0.12, 34.0, 85.0) if flies else clampf(target.speed + 13.0 + gap * 0.05, 30.0, 58.0)
+	chaser.progress += minf(pace * dt, maxf(gap, 0.0))
+	gap = target.progress - chaser.progress
+	chaser.dist = track.on_road(target.hit.dist - gap)
+	chaser.lateral = lerpf(chaser.lateral, target.hit.lateral if chaser.locked or not flies else 0.0, 1.0 - exp(-4.0 * dt))
+	chaser.height = lerpf(1.1, 3.4, clampf(gap / 30.0, 0.0, 1.0)) if flies else 0.0
+	if not flies:
+		# It drives on the road, so anything lying there stops it.
+		for k in range(traps.size() - 1, -1, -1):
+			if traps[k].speed <= 0.0 and absf(ahead_of(chaser.dist, traps[k].dist)) < 1.6 and absf(chaser.lateral - traps[k].lateral) < 1.8 and traps[k].owner != chaser.owner:
+				if traps[k].kind == Item.CONE:
+					traps.remove_at(k)
+				return false
 	if gap < 1.2:
-		target.take_hit(true)
-		events.append(["repo", target.id])
-		drone = null
+		if target.take_hit(true) and flies:
+			events.append(["repo", target.id])
+		return false
+	return true
 
 
 func _shove_nearby(kart: KartSim, reach: float, push: float, slow: float, coins: int) -> void:
@@ -394,8 +446,12 @@ func _shove_nearby(kart: KartSim, reach: float, push: float, slow: float, coins:
 
 ## The nearest kart ahead that a hook can reach, or -1.
 func hook_candidate(kart: KartSim) -> int:
+	return next_ahead(kart, HOOK_REACH)
+
+
+func next_ahead(kart: KartSim, reach: float) -> int:
 	var best := -1
-	var closest := HOOK_REACH
+	var closest := reach
 	for other in karts:
 		var gap := other.progress - kart.progress
 		if other != kart and other.finish_time == 0.0 and gap > 5.0 and gap < closest:
@@ -504,8 +560,9 @@ func _update_drafts(dt: float) -> void:
 ## sideways offset, urgent]. Urgent means it's already on its way.
 func threats(kart: KartSim) -> Array[Array]:
 	var found: Array[Array] = []
-	if drone and drone.locked and drone.target == kart.id:
-		found.append([Item.DRONE, kart.progress - drone.progress, drone.lateral - kart.hit.lateral, true])
+	for chaser in chasers:
+		if chaser.locked and chaser.target == kart.id:
+			found.append([chaser.kind, kart.progress - chaser.progress, chaser.lateral - kart.hit.lateral, true])
 	for trap in traps:
 		var back := -track.ahead(kart.hit.dist, trap.dist)
 		if trap.speed > kart.speed and trap.owner != kart.id and back > 0.0 and back < 60.0 and absf(trap.lateral - kart.hit.lateral) < 2.6:

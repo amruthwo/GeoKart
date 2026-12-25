@@ -48,6 +48,17 @@ static func model(kind: int) -> Node3D:
 			SetPieces.tube(p, 0.04, 0.04, 0.5, Vector3(0, 0.15, 0), steel)
 			SetPieces.box(p, Vector3(0.36, 0.1, 0.1), Vector3(0.1, -0.1, 0), steel)
 			SetPieces.box(p, Vector3(0.1, 0.24, 0.1), Vector3(0.26, 0.0, 0), steel)
+		Race.Item.RC:
+			var shell := SetPieces.paint(Color(0.1, 0.75, 0.95), 0.6)
+			SetPieces.box(p, Vector3(0.62, 0.2, 1.15), Vector3(0, 0.34, 0), shell)
+			SetPieces.box(p, Vector3(0.46, 0.2, 0.5), Vector3(0, 0.52, 0.08), SetPieces.paint(Color(0.1, 0.12, 0.2), 0.3))
+			SetPieces.box(p, Vector3(0.16, 0.03, 1.17), Vector3(0, 0.45, 0), SetPieces.paint(Color(1.0, 0.85, 0.15), 0.7))
+			SetPieces.box(p, Vector3(0.8, 0.05, 0.22), Vector3(0, 0.66, 0.52), SetPieces.paint(Color(1.0, 0.35, 0.1), 0.6))
+			for x: float in [-0.42, 0.42]:
+				for z: float in [-0.38, 0.4]:
+					SetPieces.tube(p, 0.23, 0.23, 0.2, Vector3(x, 0.23, z), SetPieces.paint(Color(0.12, 0.12, 0.15), 0.2), Vector3(0, 0, PI / 2))
+			SetPieces.tube(p, 0.018, 0.018, 1.0, Vector3(0.2, 1.05, 0.3), SetPieces.paint(Color(0.85, 0.88, 0.95), 0.5))
+			SetPieces.ball(p, Vector3(0.12, 0.12, 0.12), Vector3(0.2, 1.56, 0.3), SetPieces.paint(Color(1.0, 0.15, 0.1), 2.5))
 		Race.Item.BUBBLE:
 			var ball := SphereMesh.new()
 			ball.radius = 1.0
@@ -115,6 +126,14 @@ static func icon(ci: CanvasItem, kind: int, at: Vector2, r: float) -> void:
 			ci.draw_circle(at + Vector2(0, 0.02) * r, r * 0.15, Color(1.0, 0.15, 0.12))
 			ci.draw_line(at + Vector2(0, 0.3) * r, at + Vector2(0, 0.6) * r, Ink.DARK, r * 0.12)
 			ci.draw_arc(at + Vector2(0.14, 0.66) * r, r * 0.17, 0.0, PI + 0.2, 10, Ink.DARK, r * 0.12, true)
+		Race.Item.RC:
+			ci.draw_line(at + Vector2(0.42, -0.1) * r, at + Vector2(0.62, -0.88) * r, Ink.DARK, r * 0.09)
+			ci.draw_circle(at + Vector2(0.62, -0.88) * r, r * 0.12, Color(1.0, 0.2, 0.12))
+			shape.call([Vector2(-0.85, 0.42), Vector2(-0.85, 0.1), Vector2(-0.35, 0.0), Vector2(-0.1, -0.36), Vector2(0.42, -0.36), Vector2(0.62, 0.0), Vector2(0.88, 0.0), Vector2(0.88, 0.42)], Color(0.12, 0.75, 0.95))
+			shape.call([Vector2(-0.12, 0.0), Vector2(0.0, -0.22), Vector2(0.32, -0.22), Vector2(0.42, 0.0)], Color(0.85, 0.95, 1.0))
+			for x: float in [-0.48, 0.5]:
+				ci.draw_circle(at + Vector2(x, 0.46) * r, r * 0.3, Ink.DARK)
+				ci.draw_circle(at + Vector2(x, 0.46) * r, r * 0.12, Color(0.85, 0.88, 0.95))
 		Race.Item.HONK:
 			ci.draw_circle(at + Vector2(-0.55, 0.3) * r, r * 0.36, Ink.DARK)
 			ci.draw_circle(at + Vector2(-0.55, 0.3) * r, r * 0.29, Color(0.92, 0.12, 0.18))
