@@ -4,8 +4,14 @@ extends RefCounted
 
 const GRAVITY := 28.0
 const DRIFT_MIN_SPEED := 12.0
-const TIER_TIMES: Array[float] = [0.7, 1.5, 2.5]
-const TIER_BOOSTS: Array[float] = [0.6, 1.1, 1.8]
+const TIER_TIMES: Array[float] = [1.1, 2.4, 4.0]
+const TIER_BOOSTS: Array[float] = [0.6, 1.2, 2.0]
+# How hard a drift turns when steering out of it, neutral, and into it, relative to turn_rate.
+const DRIFT_OUT := 0.06
+const DRIFT_NEUTRAL := 0.62
+const DRIFT_IN := 1.65
+const STUNT_LENGTH := 0.5
+const STUNT_BOOST := 0.7
 const BODY := 1.1
 
 # Tuning. Vehicle classes will override these.
@@ -28,6 +34,10 @@ var drift_time := 0.0
 var boost_time := 0.0
 var on_grass := false
 var wall_hits := 0
+var braking := false
+var stunt_time := 0.0  ## counts down while a stunt plays
+var stunt_kind := 0    ## -1 roll left, 0 flip, 1 roll right
+var stunts := 0
 var hit: Track.Hit
 
 var lap := 0
@@ -36,6 +46,10 @@ var last_lap := 0.0
 var progress := 0.0
 var _drift_held := false
 var _ground := 0.0
+var _hopping := false
+var _stunt_pending := false
+var _pad_window := 0.0
+var _press_window := 0.0
 
 
 func place(track: Track, dist: float, lateral := 0.0) -> void:
@@ -63,13 +77,14 @@ func drift_tier() -> int:
 func step(input: KartInput, track: Track, dt: float) -> void:
 	lap_time += dt
 	steer = move_toward(steer, clampf(input.steer, -1, 1), 7.0 * dt)
+	braking = input.brake > 0.0
 	_update_drift(input, dt)
 	_update_speed(input, dt)
 
 	var rate := -steer * turn_rate
 	if drift_dir != 0:
-		# Steering into the drift tightens it, steering away widens it. It never flips direction.
-		rate = -drift_dir * turn_rate * (1.25 + 0.6 * steer * drift_dir)
+		# Steering out of the drift holds a nearly straight slide; steering in hooks around tight corners.
+		rate = -drift_dir * turn_rate * drift_turn()
 	var speed_factor := clampf(absf(speed) / 9.0, 0.0, 1.0) * signf(speed)
 	yaw += rate * speed_factor * (1.0 if grounded else 0.35) * dt
 	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1)
@@ -84,17 +99,48 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 
 	on_grass = absf(hit.lateral) > track.half_width
 	for pad in track.pads:
-		if grounded and absf(hit.dist - pad) < 2.5 and absf(hit.lateral) < 3.0:
+		if pos.y - hit.height < 0.7 and absf(hit.dist - pad) < 2.5 and absf(hit.lateral) < 3.0:
 			boost_time = maxf(boost_time, 1.0)
+			_pad_window = 0.25
+	if _pad_window > 0.0 and _press_window > 0.0 and not _stunt_pending:
+		_start_stunt(6.5)
+
+
+## Turn strength of the current drift, from DRIFT_OUT to DRIFT_IN.
+func drift_turn() -> float:
+	var into := steer * drift_dir
+	return lerpf(DRIFT_NEUTRAL, DRIFT_IN, into) if into > 0.0 else lerpf(DRIFT_NEUTRAL, DRIFT_OUT, -into)
+
+
+func _start_stunt(launch: float) -> void:
+	stunt_kind = 0 if absf(steer) < 0.3 else (1 if steer > 0 else -1)
+	stunt_time = STUNT_LENGTH
+	stunts += 1
+	_stunt_pending = true
+	_hopping = false
+	_press_window = 0.0
+	vertical = maxf(vertical, launch)
+	pos.y = maxf(pos.y, hit.height + 0.13)
+	grounded = false
+	drift_dir = 0
+	drift_time = 0.0
 
 
 func _update_drift(input: KartInput, dt: float) -> void:
 	var pressed := input.drift and not _drift_held
 	_drift_held = input.drift
-	if pressed and grounded:
+	stunt_time = maxf(stunt_time - dt, 0.0)
+	_pad_window = maxf(_pad_window - dt, 0.0)
+	_press_window = 0.25 if pressed else maxf(_press_window - dt, 0.0)
+	if pressed and not grounded and not _hopping and not _stunt_pending:
+		_start_stunt(4.5)
+	elif pressed and grounded and _pad_window <= 0.0:
 		vertical = 3.2
 		pos.y += 0.13
 		grounded = false
+		_hopping = true
+	if _stunt_pending:
+		return
 	if drift_dir == 0:
 		if input.drift and absf(steer) > 0.25 and speed > DRIFT_MIN_SPEED:
 			drift_dir = 1 if steer > 0 else -1
@@ -106,8 +152,8 @@ func _update_drift(input: KartInput, dt: float) -> void:
 		drift_dir = 0
 		drift_time = 0.0
 	elif grounded:
-		# Steering into the corner charges faster.
-		drift_time += dt * (1.0 + 0.5 * maxf(steer * drift_dir, 0.0))
+		# Tighter drifts charge faster. A straight slide still charges, just slowly.
+		drift_time += dt * lerpf(0.75, 1.5, inverse_lerp(DRIFT_OUT, DRIFT_IN, drift_turn()))
 
 
 func _update_speed(input: KartInput, dt: float) -> void:
@@ -160,6 +206,10 @@ func _update_height(dt: float) -> void:
 		vertical = (hit.height - _ground) / dt
 		pos.y = hit.height
 		grounded = true
+		_hopping = false
+		if _stunt_pending:
+			_stunt_pending = false
+			boost_time = maxf(boost_time, STUNT_BOOST)
 	elif gap > 0.12:
 		grounded = false
 	_ground = hit.height

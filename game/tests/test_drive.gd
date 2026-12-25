@@ -24,6 +24,8 @@ func _initialize() -> void:
 	check(slow["hash"] == _laps(track, false)["hash"], "same inputs give the same result")
 	_test_wall(track)
 	_test_reverse(track)
+	_test_drift(track)
+	_test_stunts(track)
 	quit(1 if failures else 0)
 
 
@@ -91,3 +93,75 @@ func _test_reverse(track: Track) -> void:
 	for i in 600:
 		kart.step(input, track, 1.0 / 60)
 	check(kart.lap == 0 and kart.progress < 0, "reversing over the line doesn't count a lap")
+
+
+func _drift_turn(steer: float) -> Dictionary:
+	# A huge flat circle, so walls and hills don't interfere.
+	var ring := Track.new()
+	var points := PackedVector3Array()
+	for i in 24:
+		points.append(Vector3(cos(TAU * i / 24), 0, sin(TAU * i / 24)) * 600.0)
+	ring.half_width = 400.0
+	ring._build(points)
+	var kart := KartSim.new()
+	kart.place(ring, 0.0)
+	kart.speed = 30.0
+	var input := KartInput.new()
+	input.throttle = 1.0
+	input.steer = 1.0
+	input.drift = true
+	for i in 30:
+		kart.step(input, ring, 1.0 / 60)
+	input.steer = steer
+	for i in 30:
+		kart.step(input, ring, 1.0 / 60)
+	var yaw := kart.yaw
+	var charge := kart.drift_time
+	for i in 60:
+		kart.step(input, ring, 1.0 / 60)
+	return {"rate": absf(wrapf(kart.yaw - yaw, -PI, PI)), "charge": kart.drift_time - charge, "dir": kart.drift_dir}
+
+
+func _test_drift(_track: Track) -> void:
+	var out := _drift_turn(-1.0)
+	var neutral := _drift_turn(0.0)
+	var into := _drift_turn(1.0)
+	print("drift rad/s out=%.2f neutral=%.2f in=%.2f, charge/s %.2f %.2f %.2f" % [out["rate"], neutral["rate"], into["rate"], out["charge"], neutral["charge"], into["charge"]])
+	check(out["dir"] == 1 and out["rate"] < 0.1, "countersteering holds a nearly straight drift")
+	check(out["rate"] < neutral["rate"] and neutral["rate"] < into["rate"], "steering changes how tight the drift is")
+	check(out["charge"] > 0.5 and out["charge"] < neutral["charge"] and neutral["charge"] < into["charge"], "tighter drifts charge faster, straight ones still charge")
+
+
+func _test_stunts(track: Track) -> void:
+	var bot := AutoDriver.new()
+	bot.drifts = false
+	var results := {}
+	for mode: String in ["none", "air", "pad"]:
+		var kart := KartSim.new()
+		kart.place(track, 0.0)
+		var boosted := false
+		while kart.lap < 1:
+			var input := bot.drive(kart, track)
+			var near_pad := false
+			for pad in track.pads:
+				near_pad = near_pad or absf(kart.hit.dist - pad) < 2.0
+			if mode == "air":
+				input.drift = not kart.grounded
+			elif mode == "pad":
+				input.drift = near_pad
+			var before := kart.boost_time
+			var pending := kart._stunt_pending
+			kart.step(input, track, 1.0 / 60)
+			boosted = boosted or (pending and not kart._stunt_pending and kart.boost_time > before)
+		results[mode] = [kart.stunts, boosted]
+	print("stunts ", results)
+	check(results["none"][0] == 0, "no stunts without pressing drift")
+	check(results["air"][0] > 0 and results["air"][1], "drift in the air does a stunt and boosts on landing")
+	check(results["pad"][0] == track.pads.size(), "drift on a boost strip does a stunt")
+	var hop := KartSim.new()
+	hop.place(track, 20.0)
+	var press := KartInput.new()
+	for i in 120:
+		press.drift = i % 6 < 3
+		hop.step(press, track, 1.0 / 60)
+	check(hop.stunts == 0, "mashing drift on flat ground doesn't count as stunts")

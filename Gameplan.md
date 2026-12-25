@@ -8,6 +8,7 @@ A free arcade kart racer for Android, played on tracks made from real roads.
 - **Works offline.** Built-in tracks ship with the game. Only downloading new places, community tracks and updates needs internet.
 - **Free, always.** No ads or purchases.
 - **Generated art.** Cars, characters, buildings and textures come from scripts in this repo.
+- **Real art over emoji.** Menus, docs and release notes use proper artwork, and emoji only sparingly.
 - **Parody only.** Cars and sponsors get joke names and logos. No real badges or racing-series branding.
 
 ## Technology
@@ -29,6 +30,20 @@ The goal is stylized but detailed, not plain boxes. Google imagery can't be stor
 - **Building footprints and heights** (OpenStreetMap, with USGS lidar where available).
 - **Generated detail:** facades with windows, balconies and lit rooms, neon, parody billboards, street furniture, palms, and wet or dry road surfaces.
 - **Hand-directed landmarks** for built-in tracks. Player-made tracks get the automatic version.
+
+### Art direction
+
+Open street-level photos of the Las Vegas Strip vary a lot: dashboard reflections, haze, traffic in front of buildings, and shots from different years. They work as reference, not as textures. A strong illustrated style hides those differences and gives every city one identity.
+
+The prototype has three looks to compare: **Polished**, **Ink** (outlines and flat shading) and **Pop** (bolder colors and halftone dots). The working choice is Ink until play-testing settles it.
+
+## Handling
+
+- **Drift:** steering out of a drift holds a nearly straight slide, and steering in hooks around tight corners. Boost builds through three levels, faster in tighter drifts.
+- **Stunts:** press drift in the air, or on a boost strip, for a stunt and a short boost on landing.
+- **Steering curve:** precise near the center, stronger toward full lock.
+- **Cameras:** standard, far, cockpit and bumper, with a dolly zoom on boosts.
+- **Sound:** each vehicle type has its own engine character. Heavy trucks get a V8, smaller cars a four-cylinder, and electric cars a motor whine.
 
 ## Phases
 

@@ -2,7 +2,13 @@ extends Node3D
 ## Phase 1: drive laps of the test track.
 
 const SAVE := "user://records.cfg"
+const SETTINGS := "user://settings.cfg"
 const START_BACK := 12.0
+
+enum View { STANDARD, FAR, COCKPIT, BUMPER }
+const VIEW_NAMES: Array[String] = ["STANDARD", "FAR", "COCKPIT", "BUMPER"]
+const STYLE_NAMES: Array[String] = ["POLISHED", "INK", "POP"]
+const BASE_FOV := 62.0
 
 var track: Track
 var kart := KartSim.new()
@@ -17,6 +23,9 @@ var _camera_yaw := 0.0
 var _hud: Dictionary[String, Label] = {}
 var _charge: ProgressBar
 var _seen_lap := 0
+var _style_quad := MeshInstance3D.new()
+var view := View.STANDARD
+var style := 1
 
 
 func _ready() -> void:
@@ -28,9 +37,17 @@ func _ready() -> void:
 	add_child(_view)
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_camera.far = 900
+	_camera.near = 0.06
 	add_child(_camera)
+	_build_style()
 	_build_hud()
 	controls.reset_pressed.connect(restart)
+	controls.camera_pressed.connect(func() -> void: set_view((view + 1) % VIEW_NAMES.size() as View))
+	controls.style_pressed.connect(func() -> void: set_style((style + 1) % STYLE_NAMES.size()))
+	var settings := ConfigFile.new()
+	settings.load(SETTINGS)
+	set_view(settings.get_value("video", "camera", View.STANDARD))
+	set_style(settings.get_value("video", "style", 1))
 	var config := ConfigFile.new()
 	if config.load(SAVE) == OK:
 		best = config.get_value("best_lap", track.name, 0.0)
@@ -66,14 +83,69 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
-	var at := _view.get_global_transform_interpolated().origin
+	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
+	var boosting := kart.boost_time > 0
+	var fov := BASE_FOV + 8.0 * pace + (24.0 if boosting else 0.0)
+	_camera.fov = lerpf(_camera.fov, fov, 1.0 - exp(-(7.0 if boosting else 2.5) * dt))
 	_camera_yaw = lerp_angle(_camera_yaw, kart.travel, 1.0 - exp(-5.5 * dt))
-	var back := Vector3(sin(_camera_yaw), 0, cos(_camera_yaw))
-	_camera.position = at + back * 6.6 + Vector3.UP * 3.1
-	_camera.look_at(at - back * 5.0 + Vector3.UP * 1.0)
-	var fov := 62.0 + 10.0 * clampf(kart.speed / kart.top_speed, 0, 1) + (12.0 if kart.boost_time > 0 else 0.0)
-	_camera.fov = lerpf(_camera.fov, fov, 1.0 - exp(-5.0 * dt))
+	if view == View.COCKPIT or view == View.BUMPER:
+		_camera.global_transform = _view.eye(view == View.COCKPIT)
+	else:
+		# Dolly zoom: as the lens widens, move in so the kart stays the same size while the world stretches.
+		var zoom := tan(deg_to_rad(BASE_FOV) / 2) / tan(deg_to_rad(_camera.fov) / 2)
+		var reach := (10.5 if view == View.FAR else 6.6) * zoom
+		var height := 1.0 + (3.8 if view == View.FAR else 2.1) * zoom
+		var at := _view.get_global_transform_interpolated().origin
+		var back := Vector3(sin(_camera_yaw), 0, cos(_camera_yaw))
+		_camera.position = at + back * reach + Vector3.UP * height
+		_camera.look_at(at - back * 5.0 + Vector3.UP)
 	_update_hud()
+
+
+func set_view(value: View) -> void:
+	view = value
+	_view.set_view(view == View.COCKPIT, view == View.COCKPIT or view == View.BUMPER)
+	controls.camera_name = VIEW_NAMES[view]
+	controls.queue_redraw()
+	_save_setting("camera", view)
+
+
+func set_style(value: int) -> void:
+	style = value
+	_style_quad.visible = style > 0
+	var m: ShaderMaterial = _style_quad.material_override
+	m.set_shader_parameter("bands", 4.0 if style == 2 else 6.0)
+	m.set_shader_parameter("saturation", 1.5 if style == 2 else 1.25)
+	m.set_shader_parameter("line_width", 2.4 if style == 2 else 1.5)
+	m.set_shader_parameter("pop", 1.0 if style == 2 else 0.0)
+	controls.style_name = STYLE_NAMES[style]
+	controls.queue_redraw()
+	_save_setting("style", style)
+
+
+func _save_setting(key: String, value: int) -> void:
+	if bot:
+		return
+	var settings := ConfigFile.new()
+	settings.load(SETTINGS)
+	settings.set_value("video", key, value)
+	settings.save(SETTINGS)
+
+
+func _build_style() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	quad.flip_faces = true
+	_style_quad.mesh = quad
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/style.gdshader")
+	# Drawn before sparks and flames, which would otherwise be painted over.
+	m.render_priority = -128
+	_style_quad.material_override = m
+	_style_quad.extra_cull_margin = 16384
+	_style_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_style_quad.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_camera.add_child(_style_quad)
 
 
 func _build_light() -> void:

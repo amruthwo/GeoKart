@@ -123,6 +123,37 @@ def join(objects, name):
 
 
 join(body, "Body")
+
+# Shown instead of the body in the cockpit camera.
+DASH = material("Dash", (0.045, 0.042, 0.05), 0.0, 0.8)
+CLOTH = material("Cloth", (0.13, 0.12, 0.12), 0.0, 0.95)
+DIAL = material("Dial", (0.15, 0.75, 1.0), glow=1.2)
+cockpit = [
+    prism("Hood", PAINT, [(0.8, 0.9), (1.7, 0.9), (1.72, 1.06), (1.62, 1.12), (0.8, 1.17)], 0.86, 0.04, 0.05),
+    prism("Dash", DASH, [(0.42, 0.85), (0.92, 0.85), (0.92, 1.14), (0.52, 1.19), (0.42, 1.10)], 0.80, 0.0, 0.04),
+    prism("Binnacle", DASH, [(0.46, 1.15), (0.66, 1.15), (0.62, 1.27), (0.48, 1.25)], 0.17, 0.02, 0.02, x=-0.36),
+    box("DialL", DIAL, (0.09, 0.01, 0.05), (-0.43, 0.455, 1.205), 0.0),
+    box("DialR", DIAL, (0.09, 0.01, 0.05), (-0.29, 0.455, 1.205), 0.0),
+    box("Screen", DIAL, (0.24, 0.02, 0.10), (0.05, 0.415, 1.02), 0.0),
+    box("Header", CLOTH, (1.36, 0.16, 0.07), (0, 0.33, 1.72), 0.02),
+    box("RearView", TRIM, (0.24, 0.03, 0.07), (0, 0.38, 1.625), 0.01),
+    box("DoorL", DASH, (0.08, 1.2, 0.3), (-0.79, 0.1, 1.02)),
+    box("DoorR", DASH, (0.08, 1.2, 0.3), (0.79, 0.1, 1.02)),
+]
+for s in (-1, 1):
+    pillar = prism("Pillar", CLOTH, [(0.86, 1.10), (0.93, 1.10), (0.42, 1.72), (0.35, 1.72)], 0.035, 0.0, 0.01, x=0)
+    pillar.location.x = s * 0.70
+    cockpit.append(pillar)
+join(cockpit, "Cockpit")
+
+bpy.ops.mesh.primitive_torus_add(major_radius=0.185, minor_radius=0.017, major_segments=32, minor_segments=8)
+rim = bpy.context.object
+finish(rim, RUBBER, 0)
+steering = [rim, box("Spoke", TRIM, (0.35, 0.045, 0.02), (0, 0, 0), 0.005), box("SpokeLow", TRIM, (0.045, 0.17, 0.02), (0, -0.09, 0), 0.005), box("Boss", DASH, (0.11, 0.09, 0.035), (0, 0, 0.005), 0.01)]
+join(steering, "SteeringWheel")
+bpy.context.object.rotation_euler = (math.radians(68), 0, 0)
+bpy.context.object.location = (-0.36, 0.36, 1.13)
+
 for name, x, y in (("WheelFL", -0.86, 1.10), ("WheelFR", 0.86, 1.10), ("WheelRL", -0.86, -1.08), ("WheelRR", 0.86, -1.08)):
     out = math.copysign(1, x)
     parts = [

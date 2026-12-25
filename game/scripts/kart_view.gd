@@ -1,9 +1,13 @@
 class_name KartView
 extends Node3D
-## Shows a KartSim: body lean, wheels, drift sparks, boost flames and engine sound.
+## Shows a KartSim: lean, stunts, wheels, lights, sparks, flames and sound.
 
 const TIER_COLORS: Array[Color] = [Color(0.7, 0.7, 0.75), Color(0.25, 0.65, 1.0), Color(1.0, 0.6, 0.1), Color(1.0, 0.25, 0.9)]
-const SAMPLE_RATE := 22050
+const ENGINE_RPMS: Array[int] = [800, 2200, 4600]
+const GEAR_TOPS: Array[float] = [0.2, 0.38, 0.58, 0.8, 1.05]  ## fraction of top speed
+const EYE := Vector3(-0.36, 1.47, 0.1)
+const NOSE := Vector3(0, 0.75, -2.15)
+const PIVOT := Vector3(0, 0.8, 0)
 
 var _model: Node3D
 var _front: Array[Node3D] = []
@@ -14,12 +18,30 @@ var _slide := 0.0
 var _pitch := 0.0
 var _sparks: Array[CPUParticles3D] = []
 var _flames: Array[CPUParticles3D] = []
-var _engine: AudioStreamPlayer
+var _body: Node3D
+var _cockpit: Node3D
+var _steering_wheel: Node3D
+var _steering_rest: Basis
+var _tail: StandardMaterial3D
+var _brake_glow: Array[MeshInstance3D] = []
+var _engine: Array[AudioStreamPlayer] = []
+var _skid: AudioStreamPlayer
+var _whoosh: AudioStreamPlayer
+var _gear := 0
+var _rpm := 800.0
+var _was_boosting := false
+var _first_person := false
 
 
 func _ready() -> void:
 	_model = (load("res://cars/pickup.glb") as PackedScene).instantiate()
 	add_child(_model)
+	_body = _model.find_child("Body", true, false)
+	_cockpit = _model.find_child("Cockpit", true, false)
+	_steering_wheel = _model.find_child("SteeringWheel", true, false)
+	_steering_rest = _steering_wheel.basis
+	_cockpit.visible = false
+	_steering_wheel.visible = false
 	for wheel: String in ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]:
 		var node: Node3D = _model.find_child(wheel, true, false)
 		_wheels.append(node)
@@ -30,11 +52,73 @@ func _ready() -> void:
 		_flames.append(_particles(Vector3(x * 0.6, 0.45, 1.95), 0.28, Vector3(0, 0.1, 1), 7.0, 16))
 	for f in _flames:
 		f.color = Color(0.3, 0.75, 1.0)
-	_engine = AudioStreamPlayer.new()
-	_engine.stream = _engine_loop()
-	_engine.volume_db = -17
-	add_child(_engine)
-	_engine.play()
+	_setup_brake_lights()
+	for rpm in ENGINE_RPMS:
+		_engine.append(_player("v8_%d" % rpm, true))
+	_skid = _player("skid", true)
+	_whoosh = _player("boost", false)
+
+
+func _setup_brake_lights() -> void:
+	var mesh := (_body as MeshInstance3D).mesh
+	for i in mesh.get_surface_count():
+		var m := mesh.surface_get_material(i)
+		if m.resource_name == "TailLamp":
+			_tail = m.duplicate()
+			_tail.albedo_color = Color(0.45, 0.01, 0.01)
+			(_body as MeshInstance3D).set_surface_override_material(i, _tail)
+	var fade := GradientTexture2D.new()
+	fade.fill = GradientTexture2D.FILL_RADIAL
+	fade.fill_from = Vector2(0.5, 0.5)
+	fade.fill_to = Vector2(1.0, 0.5)
+	fade.gradient = Gradient.new()
+	fade.gradient.colors = PackedColorArray([Color(1.0, 0.12, 0.06), Color(0, 0, 0)])
+	for x: float in [-0.78, 0.78]:
+		var quad := QuadMesh.new()
+		quad.size = Vector2.ONE * 1.1
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.albedo_texture = fade
+		m.disable_fog = true
+		quad.material = m
+		var glow := MeshInstance3D.new()
+		glow.mesh = quad
+		glow.position = Vector3(x, 0.92, 1.95)
+		glow.visible = false
+		_model.add_child(glow)
+		_brake_glow.append(glow)
+
+
+func _player(sound: String, looping: bool) -> AudioStreamPlayer:
+	var stream: AudioStreamWAV = load("res://sounds/%s.wav" % sound)
+	if looping:
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_end = int(stream.get_length() * stream.mix_rate)
+	var player := AudioStreamPlayer.new()
+	player.stream = stream
+	player.volume_db = -80 if looping else -8
+	add_child(player)
+	if looping:
+		player.play()
+	return player
+
+
+## The cockpit swaps the body for an interior, and first-person views skip stunt spins.
+func set_view(cockpit: bool, first_person: bool) -> void:
+	_first_person = first_person
+	_body.visible = not cockpit
+	_cockpit.visible = cockpit
+	_steering_wheel.visible = cockpit
+	for wheel in _wheels:
+		wheel.visible = not cockpit
+
+
+func eye(cockpit: bool) -> Transform3D:
+	var at := get_global_transform_interpolated()
+	return at.translated_local(EYE if cockpit else NOSE)
 
 
 func _particles(at: Vector3, size: float, dir: Vector3, velocity: float, amount: int) -> CPUParticles3D:
@@ -46,6 +130,7 @@ func _particles(at: Vector3, size: float, dir: Vector3, velocity: float, amount:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	m.vertex_color_use_as_albedo = true
+	m.disable_fog = true
 	quad.material = m
 	var p := CPUParticles3D.new()
 	p.mesh = quad
@@ -61,26 +146,6 @@ func _particles(at: Vector3, size: float, dir: Vector3, velocity: float, amount:
 	return p
 
 
-## A short looping engine note, made from a few harmonics.
-func _engine_loop() -> AudioStreamWAV:
-	var count := SAMPLE_RATE / 5
-	var bytes := PackedByteArray()
-	bytes.resize(count * 2)
-	for i in count:
-		var t := float(i) / SAMPLE_RATE
-		var v := 0.0
-		for h: Array in [[55, 0.5], [110, 0.35], [165, 0.22], [220, 0.12], [330, 0.08], [27.5 * 2, 0.1]]:
-			v += sin(TAU * float(h[0]) * t) * float(h[1])
-		bytes.encode_s16(i * 2, int(clampf(tanh(v * 1.6), -1, 1) * 22000))
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = SAMPLE_RATE
-	wav.data = bytes
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_end = count
-	return wav
-
-
 func show_kart(kart: KartSim, dt: float) -> void:
 	position = kart.pos
 	var along := Vector3(-sin(kart.yaw), 0, -cos(kart.yaw))
@@ -91,7 +156,12 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
 	_lean = lerpf(_lean, kart.steer * pace * (0.13 if kart.drift_dir else 0.07), 1.0 - exp(-9.0 * dt))
 	_slide = lerpf(_slide, -0.32 * kart.drift_dir, 1.0 - exp(-8.0 * dt))
-	_model.rotation = Vector3(0, _slide, _lean)
+	var pose := Basis.from_euler(Vector3(0, 0 if _first_person else _slide, _lean * (0.4 if _first_person else 1.0)))
+	if kart.stunt_time > 0.0 and not _first_person:
+		var turn := TAU * smoothstep(0.0, 1.0, 1.0 - kart.stunt_time / KartSim.STUNT_LENGTH)
+		pose *= Basis(Vector3.RIGHT, -turn) if kart.stunt_kind == 0 else Basis(Vector3.FORWARD, turn * kart.stunt_kind)
+	_model.transform = Transform3D(pose, PIVOT - pose * PIVOT)
+	_steering_wheel.basis = _steering_rest * Basis(Vector3.UP, -kart.steer * 1.8)
 	_spin = wrapf(_spin - kart.speed / 0.4 * dt, -PI, PI)
 	for wheel in _wheels:
 		wheel.rotation = Vector3(_spin, -kart.steer * 0.45 if wheel in _front else 0.0, 0)
@@ -101,4 +171,38 @@ func show_kart(kart: KartSim, dt: float) -> void:
 		s.color = TIER_COLORS[kart.drift_tier()]
 	for f in _flames:
 		f.emitting = kart.boost_time > 0
-	_engine.pitch_scale = 0.8 + 1.5 * absf(kart.speed) / kart.top_speed + (0.25 if kart.boost_time > 0 else 0.0)
+	_tail.emission_energy_multiplier = 5.0 if kart.braking else 0.15
+	for glow in _brake_glow:
+		glow.visible = kart.braking and _body.visible
+	_update_sound(kart, dt)
+
+
+func _update_sound(kart: KartSim, dt: float) -> void:
+	var pace := absf(kart.speed) / kart.top_speed
+	while _gear < GEAR_TOPS.size() - 1 and pace > GEAR_TOPS[_gear]:
+		_gear += 1
+	while _gear > 0 and pace < GEAR_TOPS[_gear - 1] * 0.86:
+		_gear -= 1
+	var target := 850.0 + 4300.0 * pace / GEAR_TOPS[_gear]
+	if not kart.grounded:
+		target += 500.0
+	_rpm = lerpf(_rpm, target, 1.0 - exp(-11.0 * dt))
+	var load_db := -9.0 if kart.braking else -3.0
+	for i in ENGINE_RPMS.size():
+		# Blend neighboring recordings by how close they are to the current engine speed.
+		var here := log(_rpm)
+		var center := log(ENGINE_RPMS[i])
+		var weight := 1.0
+		if here < center and i > 0:
+			weight = clampf(inverse_lerp(log(ENGINE_RPMS[i - 1]), center, here), 0, 1)
+		elif here > center and i < ENGINE_RPMS.size() - 1:
+			weight = clampf(inverse_lerp(log(ENGINE_RPMS[i + 1]), center, here), 0, 1)
+		_engine[i].pitch_scale = clampf(_rpm / ENGINE_RPMS[i], 0.25, 3.0)
+		_engine[i].volume_db = linear_to_db(maxf(sqrt(weight), 0.0001)) + load_db - 6.0
+	var sliding := kart.drift_dir != 0 and kart.grounded
+	_skid.volume_db = move_toward(_skid.volume_db, -15.0 if sliding else -80.0, (500.0 if sliding else 160.0) * dt)
+	_skid.pitch_scale = 0.9 + 0.2 * clampf(pace, 0, 1.2)
+	var boosting := kart.boost_time > 0.0
+	if boosting and not _was_boosting:
+		_whoosh.play()
+	_was_boosting = boosting

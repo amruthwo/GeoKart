@@ -3,6 +3,8 @@ extends Control
 ## Turns touch, tilt, gamepad and keyboard into KartInput, and draws the touch buttons.
 
 signal reset_pressed
+signal camera_pressed
+signal style_pressed
 
 enum Mode { TOUCH, TILT, PAD }
 
@@ -11,7 +13,8 @@ const TILT_FULL := deg_to_rad(24.0)
 const TILT_DEAD := deg_to_rad(1.5)
 
 var mode := Mode.TOUCH
-var enabled := true
+var camera_name := ""
+var style_name := ""
 var _touch_mode := Mode.TOUCH
 var _steer_finger := -1
 var _steer_origin := Vector2.ZERO
@@ -25,6 +28,12 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 
 
+## Gentle near the center for small corrections, steep toward full lock.
+static func curve(x: float) -> float:
+	var a := clampf(absf(x), 0.0, 1.0)
+	return signf(x) * (0.35 * a + 0.65 * pow(a, 2.6))
+
+
 func read() -> KartInput:
 	var input := KartInput.new()
 	var keys := Input.get_axis("ui_left", "ui_right")
@@ -34,7 +43,7 @@ func read() -> KartInput:
 		if not pads.is_empty():
 			pad = pads[0]
 		var x := Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
-		input.steer = signf(x) * pow(clampf((absf(x) - 0.12) / 0.83, 0, 1), 1.4)
+		input.steer = curve(signf(x) * clampf((absf(x) - 0.12) / 0.83, 0, 1))
 		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_LEFT):
 			input.steer = -1.0
 		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT):
@@ -50,9 +59,9 @@ func read() -> KartInput:
 		if mode == Mode.TILT:
 			var g := Input.get_accelerometer()
 			var angle := atan2(g.x, Vector2(g.y, g.z).length())
-			input.steer = signf(angle) * clampf((absf(angle) - TILT_DEAD) / TILT_FULL, 0, 1)
+			input.steer = curve(signf(angle) * maxf(absf(angle) - TILT_DEAD, 0) / TILT_FULL)
 		elif _steer_finger != -1:
-			input.steer = clampf((_steer_pos.x - _steer_origin.x) / STEER_RANGE, -1, 1)
+			input.steer = curve((_steer_pos.x - _steer_origin.x) / STEER_RANGE)
 	if keys != 0.0:
 		input.steer = keys
 	if Input.is_key_pressed(KEY_DOWN):
@@ -67,6 +76,8 @@ func _input(event: InputEvent) -> void:
 		_set_mode(Mode.PAD)
 		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_BACK:
 			reset_pressed.emit()
+		if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
+			camera_pressed.emit()
 	elif event is InputEventScreenTouch:
 		var at := get_global_transform_with_canvas().affine_inverse() * (event as InputEventScreenTouch).position
 		if event.pressed:
@@ -88,6 +99,12 @@ func _press(finger: int, at: Vector2) -> void:
 		return
 	if _reset_rect().has_point(at):
 		reset_pressed.emit()
+		return
+	if _camera_rect().has_point(at):
+		camera_pressed.emit()
+		return
+	if _style_rect().has_point(at):
+		style_pressed.emit()
 		return
 	if mode == Mode.PAD:
 		_set_mode(_touch_mode)
@@ -139,7 +156,17 @@ func _reset_rect() -> Rect2:
 	return Rect2(size.x - 175, 20, 130, 60)
 
 
+func _camera_rect() -> Rect2:
+	return Rect2(size.x - 505, 20, 160, 60)
+
+
+func _style_rect() -> Rect2:
+	return Rect2(size.x - 680, 20, 160, 60)
+
+
 func _draw() -> void:
+	_pill(_camera_rect(), camera_name)
+	_pill(_style_rect(), style_name)
 	_pill(_mode_rect(), ["TOUCH", "TILT", "PAD"][mode])
 	_pill(_reset_rect(), "RESET")
 	if mode == Mode.PAD:
