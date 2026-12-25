@@ -5,6 +5,7 @@ extends RefCounted
 const GRAVITY := 28.0
 const DRIFT_MIN_SPEED := 17.0  ## about 38 mph, faster than grass allows
 const GRASS_LIMIT := 0.46      ## share of top speed
+const RED_LIMIT := 0.55        ## share of top speed at a red light
 const GRASS_BOOST := 0.62      ## share of boost speed
 const BOOST_STEER := 1.25      ## extra steering while boosting, so boosts stay controllable
 const TIER_TIMES: Array[float] = [1.1, 2.4, 4.0]
@@ -68,6 +69,7 @@ var guard_time := 0.0  ## how long it has been up
 var guard_breaks := 0  ## attacks blocked so far
 var guard_broke := 0   ## the item that blocked the last one
 var slick_time := 0.0
+var red_time := 0.0    ## held up by a red light
 var shove := Vector3.ZERO
 var hook_target := -1
 var hook_time := 0.0
@@ -122,6 +124,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 	lap_time += dt
 	shield_time = maxf(shield_time - dt, 0.0)
 	slick_time = maxf(slick_time - dt, 0.0)
+	red_time = maxf(red_time - dt, 0.0)
 	pass_time = maxf(pass_time - dt, 0.0)
 	_air = 0.0 if grounded else _air + dt
 	if hit_time > 0.0:
@@ -289,9 +292,9 @@ func _update_speed(input: KartInput, dt: float) -> void:
 	if boost_time > 0.0:
 		speed = move_toward(speed, boost_speed * power() * (GRASS_BOOST if on_grass else 1.0), 45.0 * dt)
 		return
-	var limit := top_speed * power() * (GRASS_LIMIT if on_grass else 1.0)
+	var limit := top_speed * power() * (GRASS_LIMIT if on_grass else 1.0) * (RED_LIMIT if red_time > 0.0 else 1.0)
 	if speed > limit:
-		speed = move_toward(speed, limit, (26.0 if on_grass else 14.0) * dt)
+		speed = move_toward(speed, limit, (26.0 if on_grass or red_time > 0.0 else 14.0) * dt)
 	elif input.throttle > 0.0 and input.brake <= 0.0:
 		speed = move_toward(speed, limit * input.throttle, accel * (RECOVERY if shield_time > 0.0 and hits > 0 else 1.0) * power() * (1.15 - speed / (top_speed * power())) * dt)
 	if input.brake > 0.0:

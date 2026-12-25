@@ -75,7 +75,7 @@ Players can also pick a style kit and add their own landmarks or colors in the t
 
 ## Power-ups
 
-One item is held at a time, from item boxes. Racers further back get stronger items. Three items can be raised: **raise it to guard, let go to attack.** The other three work the moment they're used, even with something raised.
+One item is held at a time, from item boxes. Racers further back get stronger items. Three items can be raised: **raise it to guard, let go to attack.** The others work the moment they're used, even with something raised.
 
 - **Touch:** tap the item to raise it, tap again to fire. Swipe the steering side up or down to aim ahead or behind, up to about a second before tapping or just after. A swipe and one tap fires straight away. Tilt steering uses the same swipe area.
 - **Gamepad:** hold the left trigger or bumper to raise, let go to fire, and push the stick up or down to aim.
@@ -88,7 +88,11 @@ One item is held at a time, from item boxes. Racers further back get stronger it
 | Bubble Wrap | Blocks one hit from any side and bounces karts away, for 8 seconds | Bursts, shoving neighbors, with a small boost |
 | Premium Fuel | Can't be raised | One big boost, or three small ones for the back half |
 | Tow Hook | Can't be raised | Pulls alongside the racer ahead and slings past. Steals the item they have raised, or 2 coins |
-| Road Rage | Can't be raised | A shockwave that slows neighbors and clears traps |
+| Road Rage | Can't be raised | A shockwave that slows neighbors and clears traps and drones |
+| Red Light | Can't be raised | Holds everyone else to about half speed for 2.6 seconds. Bubble Wrap blocks it, and any boost runs it |
+| Repo Drone | Can't be raised | Flies to whoever is in first and spins them out. They get a warning, and any raised item or Road Rage stops it |
+
+Red Light and Repo Drone never go to the leader, and boxes wait 14 and 22 seconds before offering another.
 
 Item boxes come back after 2.5 seconds, or almost at once when a lone player is about to reach empty ones.
 

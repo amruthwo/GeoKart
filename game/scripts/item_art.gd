@@ -31,6 +31,23 @@ static func model(kind: int) -> Node3D:
 			for k in 6:
 				var a := -PI / 2 + k * 0.72
 				SetPieces.box(p, Vector3(0.34, 0.2, 0.2), Vector3(cos(a) * 0.36, 0.4, -0.36 + sin(a) * -0.36), steel, Vector3(0, a + PI / 2, 0))
+		Race.Item.RED:
+			SetPieces.box(p, Vector3(0.62, 1.5, 0.4), Vector3(0, 0.75, 0), SetPieces.paint(Color(0.1, 0.11, 0.15), 0.2))
+			for k in 3:
+				SetPieces.ball(p, Vector3(0.42, 0.42, 0.3), Vector3(0, 1.22 - k * 0.46, 0.18), SetPieces.paint([Color(1.0, 0.06, 0.05), Color(0.35, 0.24, 0.05), Color(0.05, 0.25, 0.1)][k], [2.5, 0.1, 0.1][k]))
+				SetPieces.ball(p, Vector3(0.42, 0.42, 0.3), Vector3(0, 1.22 - k * 0.46, -0.18), SetPieces.paint([Color(1.0, 0.06, 0.05), Color(0.35, 0.24, 0.05), Color(0.05, 0.25, 0.1)][k], [2.5, 0.1, 0.1][k]))
+		Race.Item.DRONE:
+			var steel := SetPieces.paint(Color(0.16, 0.17, 0.23), 0.3)
+			SetPieces.ball(p, Vector3(1.1, 0.6, 1.4), Vector3(0, 0.6, 0), SetPieces.paint(Color(1.0, 0.75, 0.08), 0.5))
+			SetPieces.ball(p, Vector3(0.42, 0.42, 0.42), Vector3(0, 0.55, -0.6), SetPieces.paint(Color(1.0, 0.1, 0.1), 2.0))
+			for x: float in [-1.0, 1.0]:
+				SetPieces.tube(p, 0.16, 0.16, 0.2, Vector3(x * 0.2, 0.95, 0), SetPieces.paint(Color(1.0, 0.1, 0.1) if x < 0 else Color(0.15, 0.35, 1.0), 2.5))
+				for z: float in [-0.75, 0.75]:
+					SetPieces.box(p, Vector3(0.9, 0.09, 0.12), Vector3(x * 0.55, 0.68, z * 0.75), steel, Vector3(0, -x * signf(z) * 0.6, 0))
+					SetPieces.tube(p, 0.52, 0.52, 0.05, Vector3(x * 0.95, 0.82, z), SetPieces.paint(Color(0.75, 0.85, 0.95), 0.4))
+			SetPieces.tube(p, 0.04, 0.04, 0.5, Vector3(0, 0.15, 0), steel)
+			SetPieces.box(p, Vector3(0.36, 0.1, 0.1), Vector3(0.1, -0.1, 0), steel)
+			SetPieces.box(p, Vector3(0.1, 0.24, 0.1), Vector3(0.26, 0.0, 0), steel)
 		Race.Item.BUBBLE:
 			var ball := SphereMesh.new()
 			ball.radius = 1.0
@@ -83,6 +100,21 @@ static func icon(ci: CanvasItem, kind: int, at: Vector2, r: float) -> void:
 			shape.call([Vector2(0.2, -0.6), Vector2(0.42, -0.95), Vector2(0.62, -0.85), Vector2(0.45, -0.5)], Color(1.0, 0.8, 0.1))
 			shape.call([Vector2(-0.6, -0.55), Vector2(0.45, -0.55), Vector2(0.62, -0.35), Vector2(0.62, 0.8), Vector2(-0.6, 0.8)], Color(0.95, 0.12, 0.15))
 			shape.call([Vector2(0.12, -0.3), Vector2(-0.3, 0.2), Vector2(-0.04, 0.2), Vector2(-0.12, 0.6), Vector2(0.32, 0.05), Vector2(0.05, 0.05)], Color(1.0, 0.85, 0.2))
+		Race.Item.RED:
+			shape.call([Vector2(-0.42, -0.92), Vector2(0.42, -0.92), Vector2(0.42, 0.92), Vector2(-0.42, 0.92)], Color(0.24, 0.26, 0.34))
+			for k in 3:
+				var lamp := at + Vector2(0, -0.56 + k * 0.56) * r
+				ci.draw_circle(lamp, r * 0.26, Ink.DARK)
+				ci.draw_circle(lamp, r * 0.21, [Color(1.0, 0.15, 0.12), Color(0.45, 0.34, 0.1), Color(0.1, 0.36, 0.18)][k])
+		Race.Item.DRONE:
+			for x: float in [-0.62, 0.62]:
+				ci.draw_line(at + Vector2(0, -0.05) * r, at + Vector2(x, -0.42) * r, Ink.DARK, r * 0.2)
+				shape.call([Vector2(x - 0.36, -0.56), Vector2(x + 0.36, -0.56), Vector2(x + 0.36, -0.42), Vector2(x - 0.36, -0.42)], Color(0.8, 0.9, 1.0))
+			shape.call([Vector2(-0.4, -0.25), Vector2(0.4, -0.25), Vector2(0.55, 0.02), Vector2(0.4, 0.3), Vector2(-0.4, 0.3), Vector2(-0.55, 0.02)], Color(1.0, 0.76, 0.1))
+			ci.draw_circle(at + Vector2(0, 0.02) * r, r * 0.21, Ink.DARK)
+			ci.draw_circle(at + Vector2(0, 0.02) * r, r * 0.15, Color(1.0, 0.15, 0.12))
+			ci.draw_line(at + Vector2(0, 0.3) * r, at + Vector2(0, 0.6) * r, Ink.DARK, r * 0.12)
+			ci.draw_arc(at + Vector2(0.14, 0.66) * r, r * 0.17, 0.0, PI + 0.2, 10, Ink.DARK, r * 0.12, true)
 		Race.Item.HONK:
 			ci.draw_circle(at + Vector2(-0.55, 0.3) * r, r * 0.36, Ink.DARK)
 			ci.draw_circle(at + Vector2(-0.55, 0.3) * r, r * 0.29, Color(0.92, 0.12, 0.18))

@@ -37,7 +37,7 @@ func _run() -> void:
 	await ticks(30)
 	await snap("grid")
 	await ticks(240)
-	for item in [1, 2, 3, 4, 5, 6]:
+	for item in [1, 2, 3, 4, 5, 6, 7, 8]:
 		m.race.give(m.kart, item)
 		if Race.GUARDS.has(item):
 			m.kart.guard = item
@@ -46,6 +46,21 @@ func _run() -> void:
 		await ticks(24)
 		await snap("guard_%d" % item)
 	m._change("camera", 0)
+	m.race._red_light(m.kart)
+	var drone := Race.Drone.new()
+	drone.owner = 0
+	drone.dist = m.kart.hit.dist + 7.0
+	drone.height = 1.8
+	await ticks(2)
+	m.set_physics_process(false)
+	m.race.drone = drone
+	m._race_view._show_drone()
+	await snap("drone")
+	m.set_physics_process(true)
+	m.race.drone = null
+	m.kart.red_time = 2.0
+	await ticks(4)
+	await snap("red")
 	m.race.give(m.kart, 5)
 	m.race.events.append(["use", 0, 5])
 	m._race_view._react(["use", 0, 5])

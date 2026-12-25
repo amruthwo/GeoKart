@@ -34,6 +34,9 @@ func _draw() -> void:
 	if kart.drafting:
 		_draw_slipstream(kart)
 	_draw_hook(kart)
+	if kart.red_time > 0.0:
+		ItemArt.icon(self, Race.Item.RED, Vector2(size.x / 2.0, size.y * 0.25), 62.0)
+		Ink.text(self, "RED LIGHT! A BOOST RUNS IT", Vector2(size.x / 2.0, size.y * 0.25 + 92.0), 34, RED)
 	if not race.helped:
 		return
 	var seen := race.threats(kart)

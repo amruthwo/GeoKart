@@ -169,6 +169,7 @@ func _items(track: Track) -> void:
 			check(race.karts[0].coins == 7 and race.karts[1].coins == 3, "and steals 2 coins")
 		else:
 			check(race.karts[0].item == guard and race.karts[1].guard == 0, "or whatever they had raised")
+	_far_reaching(track)
 	race = _pair(track, -60.0)
 	_fire(race, Race.Item.HOOK)
 	check(race.karts[0].item == Race.Item.HOOK, "a hook with no target isn't wasted")
@@ -320,6 +321,79 @@ func _inputs(race: Race, track: Track) -> Array[KartInput]:
 	for i in race.karts.size():
 		list.append(_drivers[i].drive(race.karts[i], track))
 	return list
+
+
+## The red light and the drone.
+func _far_reaching(track: Track) -> void:
+	var race := _pair(track, 40.0)
+	race.karts[0].speed = 30.0
+	race.karts[1].speed = 30.0
+	_fire(race, Race.Item.RED)
+	check(race.karts[1].red_time > 0.0 and race.karts[0].red_time == 0.0, "a red light holds up everyone but its owner")
+	var both := _idle(2)
+	both[0].throttle = 1.0
+	both[1].throttle = 1.0
+	for i in 60:
+		race.step(both, DT)
+	check(race.karts[1].speed < 20.0 and race.karts[0].speed > 25.0, "to about half speed (%.0f against %.0f m/s)" % [race.karts[1].speed, race.karts[0].speed])
+	race.karts[1].boost_time = 1.0
+	for i in 20:
+		race.step(both, DT)
+	check(race.karts[1].speed > 24.0, "a boost runs the light")
+	race = _pair(track, 40.0)
+	race.karts[1].guard = Race.Item.BUBBLE
+	race.karts[1].guard_count = 1
+	_fire(race, Race.Item.RED)
+	check(race.karts[1].red_time == 0.0 and race.karts[1].guard == 0, "bubble wrap blocks it")
+
+	for shield: Race.Item in [Race.Item.NONE, Race.Item.CONE, Race.Item.HONK]:
+		race = Race.new(track, [0, 1, 2] as Array[int], 3, 5)
+		race.boxes.clear()
+		race.box_waits.clear()
+		race.pickups.coins.clear()
+		race.pickups.hazards.clear()
+		for i in 3:
+			race.karts[i].place(track, track.start + 20.0 + i * 70.0)
+			race.karts[i].progress = 20.0 + i * 70.0
+		race._rank()
+		if shield == Race.Item.CONE:
+			race.karts[2].guard = shield
+			race.karts[2].guard_count = 1
+		race.give(race.karts[0], Race.Item.DRONE)
+		var warned := -1.0
+		var ended := -1.0
+		for i in 600:
+			var inputs := _idle(3)
+			inputs[0].raise = i == 0
+			race.step(inputs, DT)
+			if warned < 0.0 and race.threats(race.karts[2]).any(func(t: Array) -> bool: return t[0] == Race.Item.DRONE):
+				warned = race.time
+			if shield == Race.Item.HONK and race.drone and race.drone.locked and race.karts[2].progress - race.drone.progress < 14.0:
+				race._honk(race.karts[2])
+			if race.drone == null:
+				ended = race.time
+				break
+		if shield == Race.Item.NONE:
+			check(race.karts[2].hits == 1 and race.karts[1].hits == 0, "a drone passes second place and gets the leader")
+			check(ended - warned > 1.0, "with a warning first (%.1f s)" % (ended - warned))
+		else:
+			check(ended > 0.0 and race.karts[2].hits == 0, "%s stops a drone" % ("a raised cone" if shield == Race.Item.CONE else "road rage"))
+	race = _pair(track, -40.0)
+	race._rank()
+	_fire(race, Race.Item.DRONE)
+	check(race.drone == null and race.karts[0].boost_time > 0.5 and race.karts[0].item == 0, "a leader's drone becomes a boost instead of getting stuck")
+	race = Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], 3, 5)
+	var early := 0
+	var late := 0
+	var leader := 0
+	for i in 2000:
+		early += int(race.roll_item(8) >= Race.Item.RED)
+	race.red_rest = 0.0
+	race.drone_rest = 0.0
+	for i in 2000:
+		late += int(race.roll_item(8) >= Race.Item.RED)
+		leader += int(race.roll_item(3, true) >= Race.Item.RED)
+	check(early == 0 and leader == 0 and late > 200 and late < 500, "neither turns up early or for the leader (%d in 2000 for last place)" % late)
 
 
 func _drive_all(race: Race, track: Track, label: String) -> void:

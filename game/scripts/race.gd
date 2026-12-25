@@ -3,9 +3,9 @@ extends RefCounted
 ## Runs every kart, item and bump on a fixed tick. Feed it one KartInput per kart and it does the
 ## rest, so CPU racers, local players and network players all go through the same door.
 
-enum Item { NONE, CONE, OIL, BUBBLE, FUEL, HONK, HOOK }
+enum Item { NONE, CONE, OIL, BUBBLE, FUEL, HONK, HOOK, RED, DRONE }
 
-const ITEM_NAMES: Array[String] = ["", "TRAFFIC CONE", "OIL CHANGE", "BUBBLE WRAP", "PREMIUM FUEL", "ROAD RAGE", "TOW HOOK"]
+const ITEM_NAMES: Array[String] = ["", "TRAFFIC CONE", "OIL CHANGE", "BUBBLE WRAP", "PREMIUM FUEL", "ROAD RAGE", "TOW HOOK", "RED LIGHT", "REPO DRONE"]
 ## These can be raised first. Raised, one blocks a hit: [from the front, from behind, seconds it lasts].
 ## Bubble wrap covers every side but bursts when its time runs out. Whoever drives into a raised item gets
 ## it too. Everything else works the moment it's pressed.
@@ -16,8 +16,8 @@ const GUARDS := {
 }
 const BURST_REACH := 9.0
 ## Chance of each item for the leader and for last place. Everyone else is in between.
-const ODDS_FIRST: Array[float] = [0, 3.0, 3.0, 3.0, 0.6, 1.2, 0.0]
-const ODDS_LAST: Array[float] = [0, 1.0, 0.4, 1.0, 4.0, 2.0, 3.5]
+const ODDS_FIRST: Array[float] = [0, 3.0, 3.0, 3.0, 0.6, 1.2, 0.0, 0.0, 0.0]
+const ODDS_LAST: Array[float] = [0, 1.0, 0.4, 1.0, 4.0, 2.0, 3.5, 1.3, 1.1]
 const BOX_REACH := 1.7
 const BOX_RESPAWN := 2.5
 const BOX_AHEAD := 60.0    ## a lone player this close to an empty box gets it back at once
@@ -27,6 +27,12 @@ const HOOK_REACH := 110.0
 const HOOK_TIME := 4.0
 const HOOK_PAST := 4.5     ## the cable lets go this far in front of whoever it grabbed
 const HOOK_ASIDE := 2.6
+const RED_TIME := 2.6
+const RED_TIME_HELPED := 1.9
+const RED_REST := 14.0     ## seconds before boxes offer another
+const DRONE_REST := 22.0
+const DRONE_LOCK := 48.0   ## it picks its target for good this close, and the target is warned
+const DRONE_LIFE := 25.0
 const WIND_UP := 0.9       ## how long CPUs show an item before throwing it at the player
 const TRAP_LIFE := 24.0
 const MERCY_TIME := 13.0
@@ -54,6 +60,18 @@ class Trap:
 	var life := TRAP_LIFE
 
 
+## Flies up the road to whoever is in first place.
+class Drone:
+	var owner := 0
+	var target := -1
+	var locked := false
+	var progress := 0.0
+	var lateral := 0.0
+	var height := 0.0
+	var dist := 0.0
+	var age := 0.0
+
+
 var track: Track
 var karts: Array[KartSim] = []
 var pickups: Pickups
@@ -64,6 +82,9 @@ var box_waits := PackedFloat32Array()
 var traps: Array[Trap] = []
 var order: Array[int] = []          ## kart ids, first place first
 var events: Array[Array] = []       ## things that just happened, for sounds and effects
+var drone: Drone              ## one at a time
+var red_rest := 8.0           ## no red lights or drones in the opening seconds
+var drone_rest := 20.0
 var mercy := 0.0      ## counts down after a lone player is hit, while rivals ahead ease off
 var helped := false   ## a lone player against CPUs gets the benefit of the doubt
 var _rng := RandomNumberGenerator.new()
@@ -127,6 +148,8 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 	events.clear()
 	time += dt
 	mercy = maxf(mercy - dt, 0.0)
+	red_rest = maxf(red_rest - dt, 0.0)
+	drone_rest = maxf(drone_rest - dt, 0.0)
 	pickups.tick(dt)
 	for i in box_waits.size():
 		box_waits[i] = maxf(box_waits[i] - dt, 0.0)
@@ -147,6 +170,7 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 	_bump_karts()
 	_update_drafts(dt)
 	_update_traps(dt)
+	_update_drone(dt)
 	for kart in karts:
 		if kart.hits > _hits[kart.id]:
 			events.append(["hit", kart.id])
@@ -184,14 +208,20 @@ func _touch_boxes(kart: KartSim) -> void:
 				kart.item_wait = SHUFFLE_TIME
 
 
-func roll_item(rank: int) -> Item:
+## The two that reach the whole field are never for the leader, and need a rest in between.
+func roll_item(rank: int, leading := false) -> Item:
 	var back := float(rank - 1) / maxf(karts.size() - 1, 1)
+	var odds: Array[float] = []
 	var total := 0.0
 	for i in ODDS_FIRST.size():
-		total += lerpf(ODDS_FIRST[i], ODDS_LAST[i], back)
+		var share := lerpf(ODDS_FIRST[i], ODDS_LAST[i], back)
+		if (i == Item.RED and (leading or red_rest > 0.0)) or (i == Item.DRONE and (leading or drone_rest > 0.0 or drone)):
+			share = 0.0
+		odds.append(share)
+		total += share
 	var pick := _rng.randf() * total
-	for i in ODDS_FIRST.size():
-		pick -= lerpf(ODDS_FIRST[i], ODDS_LAST[i], back)
+	for i in odds.size():
+		pick -= odds[i]
 		if pick < 0.0 and i > 0:
 			return i as Item
 	return Item.FUEL
@@ -202,7 +232,7 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 		kart.item_wait -= dt
 		if kart.item_wait <= 0.0:
 			# A little luck for the player: items as if one or two places further back.
-			give(kart, roll_item(mini(kart.rank + 2, karts.size()) if helped and kart.id == 0 else kart.rank))
+			give(kart, roll_item(mini(kart.rank + 2, karts.size()) if helped and kart.id == 0 else kart.rank, kart.rank == 1))
 	if input.raise and kart.item != Item.NONE and kart.hit_time <= 0.0:
 		if not GUARDS.has(kart.item):
 			_use(kart)
@@ -223,6 +253,10 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 
 func give(kart: KartSim, item: Item) -> void:
 	kart.item = item
+	if item == Item.RED:
+		red_rest = RED_REST
+	elif item == Item.DRONE:
+		drone_rest = DRONE_REST
 	# The back half of the field gets three small boosts instead of one.
 	kart.item_count = 3 if item == Item.FUEL and kart.rank * 2 > karts.size() else 1
 	events.append(["item", kart.id, item])
@@ -243,6 +277,18 @@ func _use(kart: KartSim) -> void:
 				return   # Nobody in range, so keep the hook.
 			kart.hook_target = target
 			kart.hook_time = HOOK_TIME
+		Item.RED:
+			_red_light(kart)
+		Item.DRONE:
+			if drone or _leader_ahead_of(kart.id, kart.progress) < 0:
+				# Nobody to chase, so it gives its owner a lift instead.
+				kart.boost_time = maxf(kart.boost_time, 1.0)
+			else:
+				drone = Drone.new()
+				drone.owner = kart.id
+				drone.progress = kart.progress
+				drone.lateral = kart.hit.lateral
+				drone.dist = kart.hit.dist
 	events.append(["use", kart.id, item])
 	kart.item_count -= 1
 	if kart.item_count <= 0:
@@ -277,9 +323,55 @@ func _drop(kart: KartSim, kind: Item, offset: float) -> Trap:
 
 func _honk(kart: KartSim) -> void:
 	_shove_nearby(kart, HONK_REACH, 17.0, 0.4, 1)
+	if drone and drone.owner != kart.id and absf(drone.progress - kart.progress) < HONK_REACH:
+		drone = null
+		events.append(["downed", kart.id])
 	for i in range(traps.size() - 1, -1, -1):
 		if absf(ahead_of(kart.hit.dist, traps[i].dist)) < HONK_REACH and traps[i].owner != kart.id:
 			traps.remove_at(i)
+
+
+## Everyone else is held to about half speed for a moment. Bubble wrap blocks it, and a boost runs it.
+func _red_light(kart: KartSim) -> void:
+	for other in karts:
+		if other == kart or other.finish_time > 0.0 or other.safe() or other.blocked():
+			continue
+		other.red_time = RED_TIME_HELPED if helped and other.id == 0 else RED_TIME
+		other.boost_time = 0.0
+
+
+## The front racer still on the road beyond this point, or -1.
+func _leader_ahead_of(owner: int, progress: float) -> int:
+	for id in order:
+		if id != owner and karts[id].finish_time == 0.0 and karts[id].progress > progress:
+			return id
+	return -1
+
+
+func _update_drone(dt: float) -> void:
+	if drone == null:
+		return
+	drone.age += dt
+	if not drone.locked:
+		drone.target = _leader_ahead_of(drone.owner, drone.progress)
+	if drone.target < 0 or drone.age > DRONE_LIFE or karts[drone.target].finish_time > 0.0:
+		drone = null
+		return
+	var target := karts[drone.target]
+	var gap := target.progress - drone.progress
+	if gap < DRONE_LOCK and not drone.locked:
+		drone.locked = true
+		events.append(["lock", target.id])
+	# Fast over long gaps, then slow enough at the end to leave time for a shield.
+	drone.progress += minf(clampf(target.speed + 18.0 + gap * 0.12, 34.0, 85.0) * dt, maxf(gap, 0.0))
+	gap = target.progress - drone.progress
+	drone.dist = track.on_road(target.hit.dist - gap)
+	drone.lateral = lerpf(drone.lateral, target.hit.lateral if drone.locked else 0.0, 1.0 - exp(-4.0 * dt))
+	drone.height = lerpf(1.1, 3.4, clampf(gap / 30.0, 0.0, 1.0))
+	if gap < 1.2:
+		target.take_hit(true)
+		events.append(["repo", target.id])
+		drone = null
 
 
 func _shove_nearby(kart: KartSim, reach: float, push: float, slow: float, coins: int) -> void:
@@ -412,6 +504,8 @@ func _update_drafts(dt: float) -> void:
 ## sideways offset, urgent]. Urgent means it's already on its way.
 func threats(kart: KartSim) -> Array[Array]:
 	var found: Array[Array] = []
+	if drone and drone.locked and drone.target == kart.id:
+		found.append([Item.DRONE, kart.progress - drone.progress, drone.lateral - kart.hit.lateral, true])
 	for trap in traps:
 		var back := -track.ahead(kart.hit.dist, trap.dist)
 		if trap.speed > kart.speed and trap.owner != kart.id and back > 0.0 and back < 60.0 and absf(trap.lateral - kart.hit.lateral) < 2.6:

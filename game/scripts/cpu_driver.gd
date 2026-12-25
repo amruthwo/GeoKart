@@ -157,6 +157,10 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 			# Rarely worth it on someone right in front, and not on a player who was just hit.
 			var target := race.hook_candidate(kart)
 			fire = target >= 0 and not (race.helped and target == 0 and player.shield_time > 0.0)
+		Race.Item.RED:
+			fire = fire or (kart.rank > 2 and not (race.helped and race.mercy > 0.0))
+		Race.Item.DRONE:
+			fire = kart.rank > 1 and not (race.helped and race.order[0] == 0 and race.mercy > 0.0)
 	# Show an item for a moment before using it on the player, so there's time to block.
 	var gap_to_player := player.progress - kart.progress
 	if race.helped and fire and gap_to_player > 0.0 and gap_to_player < Race.HOOK_REACH and kind in [Race.Item.CONE, Race.Item.OIL] and input.aim >= 0:

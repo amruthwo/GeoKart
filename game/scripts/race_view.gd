@@ -5,6 +5,7 @@ extends Node3D
 const WORDS := {
 	"hit": ["BONK!", Color(1.0, 0.3, 0.25)], "block": ["BLOCKED!", Color(0.35, 0.9, 1.0)],
 	"steal": ["YOINK!", Color(0.4, 1.0, 0.5)], "bump": ["WHAM!", Color(1.0, 0.65, 0.2)], "honk": ["HOOONK!", Color(1.0, 0.8, 0.15)], "pop": ["POP!", Color(0.6, 0.9, 1.0)],
+	"red": ["RED LIGHT!", Color(1.0, 0.2, 0.15)], "repo": ["REPO'D!", Color(1.0, 0.8, 0.15)], "downed": ["DOWNED!", Color(0.4, 1.0, 0.5)],
 }
 const HEAR := 75.0
 
@@ -20,6 +21,8 @@ var _next := 0
 var _ring: MeshInstance3D
 var _ring_age := 9.0
 var _sounds := {}
+var _lights: Array[Node3D] = []    ## a red light over each kart it holds up
+var _drone: Node3D
 
 
 func build(source: Race) -> void:
@@ -44,6 +47,15 @@ func build(source: Race) -> void:
 		var cable := SetPieces.box(self, Vector3(0.14, 0.14, 1.0), Vector3.ZERO, SetPieces.paint(Color(0.9, 0.95, 1.0), 0.6))
 		cable.visible = false
 		_cables.append(cable)
+		var light := ItemArt.model(Race.Item.RED)
+		light.scale = Vector3.ONE * 0.55
+		light.visible = false
+		add_child(light)
+		_lights.append(light)
+	_drone = ItemArt.model(Race.Item.DRONE)
+	_drone.scale = Vector3.ONE * 1.25
+	_drone.visible = false
+	add_child(_drone)
 	for i in 6:
 		var word := Label3D.new()
 		word.font = Ink.FONT
@@ -130,8 +142,16 @@ func show_step(dt: float) -> void:
 	for e in race.events:
 		_react(e)
 	_show_traps(dt)
+	_show_drone()
 	for i in race.karts.size():
 		var kart := race.karts[i]
+		# The player has a warning on screen instead of a light in the way.
+		var held := kart.red_time > 0.0 and i > 0
+		_lights[i].position = kart.pos + Vector3.UP * 1.5
+		_lights[i].rotation.y = kart.yaw
+		if held and not _lights[i].visible:
+			_lights[i].reset_physics_interpolation()
+		_lights[i].visible = held
 		var cable := _cables[i]
 		cable.visible = kart.hook_target >= 0
 		if cable.visible:
@@ -168,6 +188,11 @@ func _react(e: Array) -> void:
 		"block":
 			_say("block", at)
 			_play("pop", at, -2.0)
+		"repo":
+			_play("pop", at, -2.0, 0.7)
+		"downed":
+			_say("downed", at)
+			_play("pop", at, -2.0, 1.2)
 		"steal", "snatch":
 			_say("steal", at)
 			_play("pop", at, -4.0, 1.3)
@@ -182,6 +207,11 @@ func _react(e: Array) -> void:
 				Race.Item.HONK:
 					_say("honk", at)
 					_honk(at)
+				Race.Item.RED:
+					_say("red", at)
+					_play("honk", at, -10.0, 1.5)
+				Race.Item.DRONE:
+					_play("box", at, -4.0, 0.6)
 				Race.Item.BUBBLE:
 					_say("pop", at)
 					_play("pop", at, -2.0)
@@ -205,6 +235,19 @@ func _honk(at: Vector3) -> void:
 		_ring.position = at + Vector3.UP * 0.7
 		_ring.reset_physics_interpolation()
 		_ring_age = 0.0
+
+
+func _show_drone() -> void:
+	var fresh := not _drone.visible
+	_drone.visible = race.drone != null
+	if race.drone == null:
+		return
+	var at := race.track.surface_at(race.drone.dist, race.drone.lateral) + Vector3.UP * race.drone.height
+	var right := race.track.right_at(race.drone.dist)
+	_drone.position = at
+	_drone.rotation = Vector3(-0.2, atan2(-right.z, right.x), 0.12 * sin(race.drone.age * 6.0))
+	if fresh:
+		_drone.reset_physics_interpolation()
 
 
 func _show_traps(dt: float) -> void:
