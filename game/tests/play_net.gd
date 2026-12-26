@@ -3,6 +3,7 @@ extends SceneTree
 ## godot --headless --path game -s res://tests/play_net.gd -- host <track number> [folder for pictures]
 ## godot --headless --path game -s res://tests/play_net.gd -- join <code or address> [folder for pictures]
 ## Give each its own XDG_DATA_HOME. "join auto" uses the list of nearby games.
+## Set GEOKART_BY_WEB=1 for the guest to connect the way browsers do.
 
 var failures := 0
 var _args := OS.get_cmdline_user_args()
@@ -55,6 +56,7 @@ func _run() -> void:
 	await wait_for(settled, 30.0)
 	var m := current_scene
 	var net := Net.shared(self)
+	net.by_web = OS.get_environment("GEOKART_BY_WEB") != ""
 	m._name = "SPICY NOODLE" if _who == "host" else "TURBO GECKO"
 	m._menu.open(Menu.Page.MULTI)
 	await wait_for(func() -> bool: return false, 0.3)

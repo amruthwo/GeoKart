@@ -32,7 +32,7 @@ jobs:
           path: |
             ~/godot
             ~/.local/share/godot/export_templates
-          key: godot-${{ env.GODOT }}-android-1
+          key: godot-${{ env.GODOT }}-android-2
 
       - name: Get Godot
         if: steps.godot.outputs.cache-hit != 'true'
@@ -44,7 +44,7 @@ jobs:
           curl -fsSL -o /tmp/templates.tpz "$from/Godot_v$GODOT-stable_export_templates.tpz"
           unzip -q /tmp/godot.zip -d ~/godot
           mv ~/godot/Godot_v*_linux.x86_64 ~/godot/godot
-          unzip -q -j /tmp/templates.tpz templates/version.txt templates/android_release.apk templates/android_debug.apk -d "$to"
+          unzip -q -j /tmp/templates.tpz templates/version.txt templates/android_release.apk templates/android_debug.apk templates/web_nothreads_release.zip templates/web_nothreads_debug.zip -d "$to"
           rm /tmp/godot.zip /tmp/templates.tpz
 
       - name: Set up Godot
@@ -91,6 +91,17 @@ jobs:
           echo "NAME=$name" >> "$GITHUB_ENV"
           sed -i "s|^config/version=.*|config/version=\"$name\"|" game/project.godot
           sed -i "s|^version/name=.*|version/name=\"$name\"|; s|^version/code=.*|version/code=$code|" game/export_presets.cfg
+
+      - name: Pack the browser version
+        # The app hands this to guests who join in a browser.
+        run: |
+          mkdir -p build/web
+          timeout 120 godot --headless --path game -s ../tools/pack_tracks.gd
+          timeout 600 godot --headless --path game --export-release "Web" "$PWD/build/web/index.html"
+          tools/make_guest_page.py build/web
+          timeout 600 godot --headless --path game --export-pack "Android" "$PWD/build/check.pck"
+          timeout 200 godot --headless --main-pack build/check.pck -s "$PWD/game/tests/check_door.gd"
+          rm build/check.pck
 
       - name: Build
         env:

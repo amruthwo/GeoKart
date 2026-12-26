@@ -46,6 +46,8 @@ func _initialize() -> void:
 		_test_codes()
 		_test_tidy()
 		await _test_lobby()
+		print("  again, with guests connecting like browsers do")
+		await _test_lobby(true)
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -236,11 +238,13 @@ func wait_for(what: Callable, seconds := 8.0) -> bool:
 	return false
 
 
-func _test_lobby() -> void:
+func _test_lobby(by_web := false) -> void:
 	var nets: Array[Net] = []
 	for i in 3:
 		var n := Net.new()
 		n.port = 24742
+		n.web_port = 24743
+		n.by_web = by_web
 		root.add_child(n)
 		nets.append(n)
 	await physics_frame

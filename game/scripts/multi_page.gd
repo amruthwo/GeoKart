@@ -32,7 +32,9 @@ var _wanted := ""          ## the code of a hotspot's game being looked for
 var _wanted_until := 0
 var _spot := ""            ## what the hotspot was doing
 var _qr: Array[PackedByteArray] = []
-static var _showing := true
+var _page_qr: Array[PackedByteArray] = []
+var _page := ""            ## where browsers find this game
+static var _showing := 1   ## host: 0 no QR code, 1 the hotspot's or else the page's, 2 the page's
 
 
 static func make(from: Net, name: String) -> MultiPage:
@@ -65,8 +67,13 @@ func _process(_dt: float) -> void:
 		if now != _spot:
 			_spot = now
 			_qr.clear()
+			_page_qr.clear()
+			_page = ""
 			if Hotspot.status() == "on":
 				_qr = QrCode.make(Hotspot.code())
+			if net.door and JoinCode.here() != "":
+				_page = "http://%s:%d" % [JoinCode.here(), GuestDoor.PORT]
+				_page_qr = QrCode.make(_page)
 			_build()
 
 
@@ -134,7 +141,7 @@ func _link() -> void:
 	if _role == Net.Role.OFF:
 		var shuffle: Control = all.filter(func(c: Control) -> bool: return c is InkButton and c.words == "SHUFFLE")[0]
 		var join: Control = all.filter(func(c: Control) -> bool: return c is InkButton and c.words == "JOIN" and not c in _nearby)[0]
-		InkButton.link([[back], [_name_box, shuffle], [_start], [_code_box, join]])
+		InkButton.link([[back], [_name_box, shuffle], [_start], [_code_box, join]] if _start != join else [[back], [_name_box, shuffle], [_code_box, join]])
 		# Games nearby are a column of their own on the right.
 		InkButton.link(_nearby.map(func(b: InkButton) -> Array: return [b]))
 		for b in _nearby:
@@ -204,9 +211,15 @@ func _build_door() -> void:
 	_add("SHUFFLE", Rect2(512, 178, 130, 58), Menu.PURPLE, func() -> void:
 		_name_box.text = Net.random_name()
 		_keep_name(), 26)
-	_start = _add("HOST A GAME", Rect2(74, 282, 566, 92), Menu.GREEN, func() -> void:
-		_keep_name()
-		host_pressed.emit(), 52)
+	var from := Net.page_host()
+	if from != "":
+		_start = _add("JOIN THE GAME", Rect2(74, 282, 566, 92), Menu.GREEN, func() -> void:
+			_keep_name()
+			join_pressed.emit(from), 52)
+	elif Net.can_host():
+		_start = _add("HOST A GAME", Rect2(74, 282, 566, 92), Menu.GREEN, func() -> void:
+			_keep_name()
+			host_pressed.emit(), 52)
 	_code_box = _box(Rect2(74, 464, 370, 80), "", "ABC234", 8, 50)
 	_code_box.text_changed.connect(func(typed: String) -> void:
 		notice = ""
@@ -215,7 +228,9 @@ func _build_door() -> void:
 			_code_box.text = neat
 			_code_box.caret_column = neat.length())
 	_code_box.text_submitted.connect(func(_t: String) -> void: _use_code())
-	_add("JOIN", Rect2(470, 464, 170, 80), Menu.BLUE, _use_code, 46)
+	var join := _add("JOIN", Rect2(470, 464, 170, 80), Menu.BLUE, _use_code, 46)
+	if _start == null:
+		_start = join
 	_list_games()
 
 
@@ -232,6 +247,9 @@ func _keep_name() -> void:
 func _use_code() -> void:
 	_keep_name()
 	_code_box.release_focus()
+	if JoinCode.is_room(_code_box.text) and not Net.can_host():
+		notice = "FOR A HOTSPOT, SCAN THE HOST'S QR CODES INSTEAD"
+		return
 	if JoinCode.is_room(_code_box.text):
 		# A hotspot's code says which game to look for, not where it is.
 		_wanted = JoinCode.tidy(_code_box.text)
@@ -241,6 +259,10 @@ func _use_code() -> void:
 	var address := JoinCode.decode(_code_box.text)
 	if address == "":
 		notice = "THAT CODE ISN'T RIGHT. CHECK IT AND TRY AGAIN"
+		return
+	if Net.must_visit(address):
+		notice = "GOING TO YOUR FRIEND'S PHONE..."
+		Net.visit(address)
 		return
 	join_pressed.emit(address)
 
@@ -273,9 +295,10 @@ func _build_lobby() -> void:
 	var voting: bool = net.rules["mode"] == Net.Mode.VOTE
 	if hosting and _can_make_hotspot():
 		_add("STARTING..." if Hotspot.status() == "starting" else "START A HOTSPOT", Rect2(left + 60, 78, 304, 58), Menu.GREEN, Hotspot.start, 30)
-	elif hosting and Hotspot.status() == "on":
-		_add("SHOW QR" if not _showing else "HIDE QR", Rect2(190, 28, 150, 58), Menu.GREEN, func() -> void:
-			_showing = not _showing
+	if hosting and not (_qr.is_empty() and _page_qr.is_empty()):
+		var shown := _qr_shown()
+		_add(["SHOW QR", "HIDE QR", "HIDE QR"][shown] if shown != 1 or _page_qr.is_empty() else "NEXT QR", Rect2(190, 28, 150, 58), Menu.GREEN, func() -> void:
+			_showing = 0 if shown == 2 or (shown == 1 and _page_qr.is_empty()) else 1 if shown == 0 and not _qr.is_empty() else 2
 			_build(), 28)
 	if voting and not net.racing and not net.rules["busy"]:
 		_build_ballot(left, 298.0 if hosting else 150.0)
@@ -344,6 +367,13 @@ func _draw_door() -> void:
 	else:
 		Ink.text(self, "EVERYONE NEEDS THE SAME WI-FI OR HOTSPOT", Vector2(354, 584), 26, Color.WHITE, 8)
 	var middle := size.x - 250.0
+	if not Net.can_host():
+		Ink.plate(self, Rect2(middle - 212, 150, 424, 330), Color(0.12, 0.07, 0.3, 0.92), 10)
+		Ink.text(self, "HOW TO JOIN", Vector2(middle, 194), 44, GOLD)
+		var steps := ["A FRIEND HOSTS A GAME", "IN THE ANDROID APP", "", "GET ON THE SAME WI-FI,", "THEN SCAN THEIR QR CODE", "OR TYPE THEIR JOIN CODE"]
+		for i in steps.size():
+			Ink.text(self, steps[i], Vector2(middle, 252 + i * 36), 27, Color.WHITE, 6)
+		return
 	Ink.plate(self, Rect2(middle - 212, 88, 424, 96 + 106 * maxi(_nearby.size(), 1)), Color(0.12, 0.07, 0.3, 0.92), 10)
 	Ink.text(self, "GAMES NEARBY", Vector2(middle, 128), 44, GOLD)
 	if net.found.is_empty():
@@ -353,6 +383,29 @@ func _draw_door() -> void:
 		if not game.is_empty():
 			var full: bool = game["players"] >= Net.SEATS
 			Ink.text(self, "FULL" if full else "%d IN THE LOBBY%s" % [game["players"], ", RACING NOW" if game["racing"] else ""], Vector2(middle, 176 + i * 106 + 86), 22, Color.WHITE, 6)
+
+
+## Which code is on screen. The page's only shows by itself after the hotspot's, since most friends have the app.
+func _qr_shown() -> int:
+	if _showing == 1 and _qr.is_empty():
+		return 0
+	return 0 if _showing == 2 and _page_qr.is_empty() else _showing
+
+
+## For friends without the app, such as on an iPhone: the game itself, from this phone.
+func _draw_page() -> void:
+	var side := 250.0
+	var at := Vector2(354 - side / 2.0, size.y - side - 170.0)
+	Ink.plate(self, Rect2(at - Vector2(130, 44), Vector2(side + 260, side + 100)), Color(0.12, 0.07, 0.3, 0.96), 10)
+	Ink.text(self, "IPHONE OR LAPTOP? SCAN TO PLAY IN YOUR BROWSER", at + Vector2(side / 2.0, -20), 23, GOLD, 6)
+	QrCode.draw(self, _page_qr, Rect2(at, Vector2.ONE * side))
+	draw_string(PLAIN, at + Vector2(-125, side + 27), _page, HORIZONTAL_ALIGNMENT_CENTER, side + 250, 24)
+	var words := "GET ON THE SAME WI-FI FIRST"
+	if net.door and net.door.failed:
+		words = "THIS PHONE COULDN'T GET THE PAGE READY. IS IT FULL?"
+	elif net.door and not net.door.ready:
+		words = "GETTING THE PAGE READY..."
+	Ink.text(self, words, at + Vector2(side / 2.0, side + 42), 19, Color.WHITE, 5)
 
 
 ## How friends get onto this phone's hotspot. After that the game shows up in their list.
@@ -388,8 +441,10 @@ func _draw_lobby() -> void:
 		draw_string(Ink.FONT, Vector2(480, y + 34 + i * 30), str(table[i][1]), HORIZONTAL_ALIGNMENT_RIGHT, 100, 24, GOLD if i == 0 else Color.WHITE)
 	if net.rules["stage"] != "":
 		Ink.text(self, net.rules["stage"], Vector2(400, 62), mini(30, int(900.0 / String(net.rules["stage"]).length())), GOLD, 8)
-	if _role == Net.Role.HOST and _showing and not _qr.is_empty():
-		_draw_hotspot()
+	if _role == Net.Role.HOST:
+		match _qr_shown():
+			1: _draw_hotspot()
+			2: _draw_page()
 	var middle := size.x - 272.0
 	if _role == Net.Role.HOST:
 		var here := Hotspot.join_code()

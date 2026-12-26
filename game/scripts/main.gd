@@ -22,6 +22,7 @@ static var track_index := -1  ## survives reloading the scene; tools can set it 
 static var custom_id := ""    ## one of the player's own tracks instead
 static var open_page := Menu.Page.HOME
 static var start_now := false ## go straight to the starting grid after loading
+static var _visited := false   ## in a browser: this page has already opened its host's lobby
 
 var track: Track
 var race: Race
@@ -277,6 +278,10 @@ func _ready() -> void:
 		best = config.get_value("best_lap", _record_key(), 0.0)
 	Shop.restore()
 	_connect_net()
+	if not _visited and Net.page_host() != "":
+		# This page came from a friend's phone, so go straight to joining their game.
+		_visited = true
+		open_page = Menu.Page.MULTI
 	Updates.look(get_tree(), func() -> void:
 		if is_inside_tree() and phase == Phase.TITLE and _menu.page == Menu.Page.HOME:
 			_menu.open(Menu.Page.HOME))

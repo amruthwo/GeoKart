@@ -22,6 +22,7 @@ const VOTE_TIME := 20.0     ## seconds to vote, once there is someone to vote wi
 const VERSION := 6          ## raise this when messages, tracks or physics change
 const PORT := 24642
 const FIND_PORT := 24643
+const WEB_PORT := 24644     ## where browsers connect
 const SEATS := 8
 const HELLO := "GEOKART?"
 const CHUNK := 24000        ## bytes of a track in each message
@@ -36,6 +37,9 @@ const PACKET_LOSS := 0       ## ENetPacketPeer.PEER_PACKET_LOSS
 const TAG_CONTROL := 1
 const TAG_RACE := 2
 const TAG_TRACK := 3
+const TAG_PING := 4
+const TAG_PONG := 5
+const MOST_LINKS := 12      ## browsers connected at once, including ones not in the lobby yet
 
 static var _shared: Net
 
@@ -55,6 +59,11 @@ var share := 1.0                      ## how much of the track has arrived
 var port := PORT
 ## ENet, held loosely because browsers don't have it and wouldn't load a script that names it.
 var _peer: MultiplayerPeer
+var web_port := WEB_PORT
+var by_web := false                   ## join the way browsers do, for tests
+var door: GuestDoor                   ## host: hands the browser version to guests who don't have the app
+var _links := {}                      ## browsers, by player id. On a browser: the host, as 1
+var _web_server: TCPServer
 var _finder: PacketPeerUDP
 var _answer: PacketPeerUDP
 var _ask_wait := 0.0
@@ -76,9 +85,26 @@ static func shared(tree: SceneTree) -> Net:
 	return _shared
 
 
-## Browsers can't reach other devices directly.
-static func possible() -> bool:
+## Browsers can join a game but never host one, because nothing can connect to them.
+static func can_host() -> bool:
 	return not OS.has_feature("web")
+
+
+## In a browser, the address of the phone this page came from, or "" on the website.
+static func page_host() -> String:
+	return str(JavaScriptBridge.eval("window.GEOKART_HOST || ''", true)) if OS.has_feature("web") else ""
+
+
+## The website is a secure page, and most browsers don't let those talk to a phone nearby. What always works is
+## going to the page the phone itself hands out. Chrome on computers can connect directly once the player agrees.
+static func must_visit(address: String) -> bool:
+	if not OS.has_feature("web") or page_host() == address:
+		return false
+	return page_host() != "" or not bool(JavaScriptBridge.eval("!!(navigator.userAgentData && !navigator.userAgentData.mobile && navigator.userAgentData.brands.some((b) => b.brand == 'Chromium' && +b.version >= 147))", true))
+
+
+static func visit(address: String) -> void:
+	JavaScriptBridge.eval("location.href = 'http://%s:%d/'" % [address, GuestDoor.PORT], true)
 
 
 ## The running game, if there is one.
@@ -102,7 +128,7 @@ static func clean_name(typed: Variant) -> String:
 
 func host(entry: Dictionary) -> bool:
 	leave("")
-	if not possible():
+	if not can_host():
 		return false
 	_peer = ClassDB.instantiate("ENetMultiplayerPeer")
 	if _peer.call("create_server", port, SEATS - 1, 3) != OK:
@@ -116,6 +142,13 @@ func host(entry: Dictionary) -> bool:
 	_answer = PacketPeerUDP.new()
 	if _answer.bind(FIND_PORT) != OK:
 		_answer = null      # Codes still work.
+	_web_server = TCPServer.new()
+	if _web_server.listen(web_port) != OK:
+		_web_server = null
+	elif GuestDoor.possible():
+		door = GuestDoor.new()
+		if not door.open():
+			door = null
 	stop_looking()
 	_hold_radio(true)
 	changed.emit()
@@ -124,8 +157,18 @@ func host(entry: Dictionary) -> bool:
 
 func join(address: String, entry: Dictionary) -> bool:
 	leave("")
-	if not possible():
-		return false
+	if by_web or not can_host():
+		var link := WebLink.call_host(address, web_port)
+		if link == null:
+			return false
+		# Long enough to answer a browser's question about connecting to nearby devices.
+		link.patience = 30.0
+		_links[1] = link
+		role = Role.JOINING
+		me = tidy_player(entry)
+		_join_wait = 25.0 if OS.has_feature("web") and page_host() == "" else 6.0
+		changed.emit()
+		return true
 	_peer = ClassDB.instantiate("ENetMultiplayerPeer")
 	if _peer.call("create_client", address, port, 3) != OK:
 		_peer = null
@@ -151,8 +194,19 @@ func leave(why := "") -> void:
 	if _peer and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_peer.get("host").flush()
 	_lost = ""
-	_peer.close()
-	_peer = null
+	_greeted = false
+	if _peer:
+		_peer.close()
+		_peer = null
+	for id: int in _links:
+		_links[id].close()
+	_links.clear()
+	if _web_server:
+		_web_server.stop()
+		_web_server = null
+	if door:
+		door.close()
+		door = null
 	if _answer:
 		_answer.close()
 		_answer = null
@@ -174,6 +228,11 @@ func leave(why := "") -> void:
 ## Drops a silent connection after a few seconds instead of half a minute.
 ## Building a big track can keep a phone busy for longer than that, so loading gets more time.
 func _patience(id: int, loading := false) -> void:
+	if _links.has(id):
+		_links[id].be_patient(60.0 if loading else 9.0)
+		return
+	if _peer == null:
+		return
 	var link: Variant = _peer.call("get_peer", id)
 	if link:
 		link.set_timeout(64 if loading else 16, 45000 if loading else 5000, 60000 if loading else 9000)
@@ -203,7 +262,7 @@ func _hold_radio(on: bool) -> void:
 # --- Nearby games
 
 func look() -> void:
-	if _finder:
+	if _finder or not can_host():
 		return
 	found.clear()
 	_finder = PacketPeerUDP.new()
@@ -268,6 +327,11 @@ func _tell_all(what: Array) -> void:
 
 
 func _put(id: int, tag: int, body: PackedByteArray, sure: bool, lane: int) -> void:
+	if _links.has(id):
+		var whole := PackedByteArray([tag])
+		whole.append_array(body)
+		_links[id].send(whole, sure)
+		return
 	if _peer == null or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return
 	if role == Role.HOST and _peer.call("get_peer", id) == null:
@@ -304,34 +368,16 @@ func poll(dt := 0.0) -> void:
 		_find(dt)
 	if _answer:
 		_reply()
-	if _peer == null:
+	if role == Role.OFF:
 		return
-	_peer.poll()
+	if _peer:
+		_peer.poll()
 	while _peer and _peer.get_available_packet_count() > 0:
 		var from := _peer.get_packet_peer()
-		var bytes := _peer.get_packet()
-		if bytes.size() < 2 or (role != Role.HOST and from != 1):
-			continue
-		var body := bytes.slice(1)
-		match bytes[0]:
-			TAG_RACE:
-				if role == Role.GUEST:
-					race_message.emit(0, body)
-				elif not entry_of(from).is_empty() and racing:
-					race_message.emit(entry_of(from)["seat"], body)
-			TAG_TRACK:
-				if role == Role.GUEST:
-					_take_track(body)
-			TAG_CONTROL:
-				# Objects are never decoded, so a message can only ever be plain data.
-				var said: Variant = bytes_to_var(body) if body.size() < 60000 else null
-				if said is Array and not said.is_empty() and said[0] is String:
-					if role == Role.HOST:
-						_hear_guest(from, said)
-					else:
-						_hear_host(said)
+		_hear(from, _peer.get_packet())
+	_poll_links(dt)
 	# Only now, because letting go of the connection while it's busy polling crashes the game.
-	if _peer and _lost != "":
+	if role != Role.OFF and _lost != "":
 		leave(_lost)
 		return
 	if role == Role.JOINING:
@@ -348,6 +394,65 @@ func poll(dt := 0.0) -> void:
 
 func _physics_process(dt: float) -> void:
 	poll(dt)
+
+
+func _hear(from: int, bytes: PackedByteArray) -> void:
+	if bytes.size() < 2 or (role != Role.HOST and from != 1):
+		return
+	var body := bytes.slice(1)
+	match bytes[0]:
+		TAG_RACE:
+			if role == Role.GUEST:
+				race_message.emit(0, body)
+			elif not entry_of(from).is_empty() and racing:
+				race_message.emit(entry_of(from)["seat"], body)
+		TAG_TRACK:
+			if role == Role.GUEST:
+				_take_track(body)
+		TAG_CONTROL:
+			# Objects are never decoded, so a message can only ever be plain data.
+			var said: Variant = bytes_to_var(body) if body.size() < 60000 else null
+			if said is Array and not said.is_empty() and said[0] is String:
+				if role == Role.HOST:
+					_hear_guest(from, said)
+				else:
+					_hear_host(said)
+
+
+var _greeted := false
+
+
+## Browsers: new ones, what they say, and ones that left.
+func _poll_links(dt: float) -> void:
+	while _web_server and _web_server.is_connection_available():
+		var stream := _web_server.take_connection()
+		var link := WebLink.answer(stream) if _links.size() < MOST_LINKS else null
+		if link == null:
+			stream.disconnect_from_host()
+			continue
+		var id := randi_range(2, 0x7FFFFFFF)
+		while _links.has(id) or not entry_of(id).is_empty():
+			id = randi_range(2, 0x7FFFFFFF)
+		_links[id] = link
+	for id: int in _links.keys():
+		var link: WebLink = _links.get(id)
+		if link == null:
+			continue
+		if role == Role.JOINING and link.open() and not _greeted:
+			_greeted = true
+			_tell(1, ["hello", VERSION, me])
+		for bytes in link.poll(dt):
+			_hear(id, bytes)
+			if not _links.has(id):
+				return      # That message ended the game.
+		if not link.gone():
+			continue
+		if role == Role.HOST:
+			link.close()
+			_links.erase(id)
+			_on_left(id)
+		else:
+			_lost = "THE HOST LEFT" if role == Role.GUEST else "COULDN'T JOIN THAT GAME"
 
 
 func _hear_guest(id: int, said: Array) -> void:
@@ -430,7 +535,11 @@ func _hear_host(said: Array) -> void:
 				started.emit()
 		"go":
 			_patience(1)
-			var trip: float = _peer.call("get_peer", 1).get_statistic(ROUND_TRIP) / 1000.0 if _peer.call("get_peer", 1) else 0.0
+			var trip := 0.0
+			if _links.has(1):
+				trip = _links[1].trip
+			elif _peer and _peer.call("get_peer", 1):
+				trip = _peer.call("get_peer", 1).get_statistic(ROUND_TRIP) / 1000.0
 			go.emit(minf(trip, 0.5))
 		"events":
 			if said.size() == 2 and said[1] is Array:
@@ -782,13 +891,17 @@ func _check_track() -> void:
 ## Feeds each waiting guest a little per tick, so the lobby stays responsive.
 func _send_tracks() -> void:
 	for id: int in _sending.keys():
-		var link: Variant = _peer.call("get_peer", id)
-		if link == null:
-			_sending.erase(id)
-			continue
-		# Lost messages pile up as unsent data, so wait for those to clear.
-		if link.get_statistic(PACKET_LOSS) > 12000 and Engine.get_physics_frames() % 4 != 0:
-			continue
+		if _links.has(id):
+			if _links[id].waiting() > CHUNK * 4:
+				continue
+		else:
+			var link: Variant = _peer.call("get_peer", id)
+			if link == null:
+				_sending.erase(id)
+				continue
+			# Lost messages pile up as unsent data, so wait for those to clear.
+			if link.get_statistic(PACKET_LOSS) > 12000 and Engine.get_physics_frames() % 4 != 0:
+				continue
 		var from: int = _sending[id]
 		if from >= _track_bytes.size():
 			_sending.erase(id)
