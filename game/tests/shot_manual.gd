@@ -5,7 +5,7 @@ extends SceneTree
 ## godot --path game --resolution 1280x720 -s res://tests/shot_manual.gd -- maps <folder>
 ## Add --fixed-fps 30 --write-movie <file.png> before -s, and "film" with a number of seconds after the share, for a clip.
 
-const HEADS := [["story", "THE STORY SO FAR", Color(0.95, 0.25, 0.4)], ["start", "INSERT KART", Color(0.12, 0.66, 0.38)], ["controls", "KNOW YOUR CONTROLS", Color(0.1, 0.52, 0.86)], ["garage", "THE GARAGE", Color(0.96, 0.52, 0.1)], ["items", "THINGS TO THROW", Color(0.7, 0.2, 0.8)], ["tour", "THE WORLD TOUR", Color(0.1, 0.6, 0.65)], ["weather", "TODAY'S FORECAST", Color(0.3, 0.38, 0.75)], ["maps", "BUILD YOUR OWN TRACK", Color(0.35, 0.6, 0.15)], ["friends", "BRING A FRIEND", Color(0.85, 0.3, 0.55)], ["tips", "SECRET TIPS", Color(0.85, 0.42, 0.12)], ["notes", "DEVELOPER NOTES", Color(0.35, 0.32, 0.55)], ["credits", "CREDITS", Color(0.35, 0.32, 0.55)]]
+const HEADS := [["story", "THE STORY SO FAR", Color(0.95, 0.25, 0.4)], ["start", "PRESS START", Color(0.12, 0.66, 0.38)], ["controls", "KNOW YOUR CONTROLS", Color(0.1, 0.52, 0.86)], ["garage", "THE GARAGE", Color(0.96, 0.52, 0.1)], ["items", "THINGS TO THROW", Color(0.7, 0.2, 0.8)], ["tour", "THE WORLD TOUR", Color(0.1, 0.6, 0.65)], ["weather", "TODAY'S FORECAST", Color(0.3, 0.38, 0.75)], ["maps", "BUILD YOUR OWN TRACK", Color(0.35, 0.6, 0.15)], ["friends", "BRING A FRIEND", Color(0.85, 0.3, 0.55)], ["tips", "SECRET TIPS", Color(0.85, 0.42, 0.12)], ["notes", "DEVELOPER NOTES", Color(0.35, 0.32, 0.55)], ["credits", "CREDITS", Color(0.35, 0.32, 0.55)]]
 
 var _args: PackedStringArray
 
@@ -33,18 +33,20 @@ func _race() -> void:
 		await process_frame
 	var m := current_scene
 	m.solo = false
-	m.car = absi(_args[2].hash()) % Garage.CARS.size()
+	m.car = main.track_index % Garage.CARS.size()
 	m.bot = AutoDriver.new()
 	m.restart()
 	m.controls.visible = _args.size() > 7 and _args[7] == "touch"
 	if not m.controls.visible:
 		m.controls.process_mode = Node.PROCESS_MODE_DISABLED
-	# Hurry to the right place.
+	# Hurry to the right place, in steps as short as ever: long ones upset the cars' springs.
+	Engine.physics_ticks_per_second = 1200
 	Engine.max_physics_steps_per_frame = 40
 	Engine.time_scale = 20.0
 	while m.kart.progress < m.track.length * float(_args[5]):
 		await process_frame
 	Engine.time_scale = 1.0
+	Engine.physics_ticks_per_second = 60
 	Engine.max_physics_steps_per_frame = 8
 	m._card.hide()
 	# Gather everyone around, so there's a race to see.

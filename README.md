@@ -19,7 +19,7 @@ Same. So we took the world's real roads (the Las Vegas Strip, the hairpins of th
 
 **Your mission:** win ten cups. Then build a track on your own street and win that, too.
 
-<h2 align="center"><img src="docs/manual/head_start.webp" alt="Insert kart" width="900"></h2>
+<h2 align="center"><img src="docs/manual/head_start.webp" alt="Press start" width="900"></h2>
 
 **Android phone, tablet or handheld** (64-bit, Android 7 or newer)
 
@@ -92,7 +92,7 @@ Ten cups of four races, all on real roads, plus 15 more tracks hiding under ALL 
 
 <p align="center">
 <img src="docs/manual/race_vegas.webp" alt="Las Vegas at night" width="49%">
-<img src="docs/manual/race_sf.webp" alt="San Francisco, with a giant crab" width="49%">
+<img src="docs/manual/race_sf.webp" alt="San Francisco" width="49%">
 <img src="docs/manual/race_monaco.webp" alt="Monaco" width="49%">
 <img src="docs/manual/race_golden.webp" alt="Near the Golden Gate at sunset" width="49%">
 </p>

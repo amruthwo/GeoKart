@@ -250,6 +250,14 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	_was_grounded = kart.grounded
 	_squash_speed += (-_squash * 420.0 - _squash_speed * 17.0) * dt
 	_squash = clampf(_squash + _squash_speed * dt, -0.3, 0.25)
+	if dt > 0.1:
+		# A step this long means the kart was just put somewhere. Springs can't follow that, so they start at rest.
+		_lean = 0.0
+		_lean_speed = 0.0
+		_dive = 0.0
+		_dive_speed = 0.0
+		_squash = 0.0
+		_squash_speed = 0.0
 	var stretch := 1.0 + (0.0 if _first_person else _squash)
 	var pose := Basis.from_euler(Vector3(_dive * (0.4 if _first_person else 1.0), 0 if _first_person else _slide, _lean * (0.4 if _first_person else 1.0)))
 	if kart.stunt_time > 0.0 and not _first_person:
