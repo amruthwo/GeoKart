@@ -24,7 +24,7 @@ def swap(text, old, new):
 
 
 # What's in the data file, and a mark that changes whenever any of it does.
-pck = (web / "index.pck").read_bytes()
+pck = next(web.glob("index*.pck")).read_bytes()
 magic, version = struct.unpack_from("<4sI", pck)
 assert magic == b"GDPC" and version >= 3, "unknown kind of data file"
 at, = struct.unpack_from("<Q", pck, 32)
@@ -83,6 +83,7 @@ html = swap(html, "</head>", SHIM + "</head>")
 config = re.search(r"const GODOT_CONFIG = (\{.*\});", html)
 settings = json.loads(config[1])
 settings.pop("serviceWorker", None)
+settings["fileSizes"]["index.pck"] = settings["fileSizes"].pop(settings.pop("mainPack", "index.pck"))
 html = html.replace(config[1], json.dumps(settings))
 html = re.sub(r'<link[^>]*rel="manifest"[^>]*>', "", html)
 
