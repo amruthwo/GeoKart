@@ -22,6 +22,7 @@ static var track_index := -1  ## survives reloading the scene; tools can set it 
 static var custom_id := ""    ## one of the player's own tracks instead
 static var open_page := Menu.Page.HOME
 static var start_now := false ## go straight to the starting grid after loading
+static var _from_phone := Net.page_host() != ""   ## in a browser: a friend's phone handed out this page
 static var _visited := false   ## in a browser: this page has already opened its host's lobby
 
 var track: Track
@@ -58,8 +59,6 @@ var _music: Music
 var _music_level := 2
 var _station := 0
 var _sound_level := 2
-var _tips_left := 0    ## how many more times to explain items
-var _tip_time := 0.0
 var _done_time := 0.0
 var _note_time := 0.0
 var _pickup_view: PickupView
@@ -71,6 +70,7 @@ static var _race_weather := -1  ## what the next track to load gets, or -1 for t
 var _raced := false             ## this track has been raced since it loaded
 var _sky_life := Weather.new()
 var _env: Environment
+var _speed_wait := 0.0
 var _here := ""          ## the track this scene was built from, as the network names it
 var _borrowed := false   ## built from the host's choice instead of the player's own
 var _waiting := false    ## on the grid until everyone has loaded
@@ -176,7 +176,6 @@ func _ready() -> void:
 	_sound_level = clampi(saved.get_value("video", "sound", 2), 0, 3)
 	Music.set_volume("Music", _music_level)
 	Music.set_volume("Effects", _sound_level)
-	_tips_left = saved.get_value("race", "tips_left", 5)
 	car = clampi(saved.get_value("race", "car", 0), 0, Garage.CARS.size() - 1)
 	get_tree().quit_on_go_back = false
 	var theme: String = track.city.get("theme", "las_vegas" if not track.city.is_empty() else "")
@@ -278,7 +277,7 @@ func _ready() -> void:
 		best = config.get_value("best_lap", _record_key(), 0.0)
 	Shop.restore()
 	_connect_net()
-	if not _visited and Net.page_host() != "":
+	if not _visited and _from_phone:
 		# This page came from a friend's phone, so go straight to joining their game.
 		_visited = true
 		open_page = Menu.Page.MULTI
@@ -549,7 +548,6 @@ func _set_up(cars: Array[int], looks: Array[Dictionary]) -> void:
 	_paid = false
 	_menu.prize = 0
 	_note_time = 0.0
-	_tip_time = 0.0
 	_seen_lap = 0
 	_camera_yaw = kart.yaw
 
@@ -573,6 +571,15 @@ func _build_karts(cars: Array[int], looks: Array[Dictionary]) -> void:
 		_views[i].turned = 0.0
 		_views[i].show_kart(race.karts[i], 1.0)
 		_views[i].reset_physics_interpolation()
+
+
+## For the notes a development build keeps on browsers: see guest_door.gd.
+func _note_speed(dt: float) -> void:
+	_speed_wait -= dt
+	if _speed_wait <= 0.0:
+		_speed_wait = 5.0
+		var said := "%s %s frame %.1f ms, step %.1f ms x%d, draws %d, %d MB, sharp %.2f, light %s, ahead %d" % [_here.left(30), Phase.keys()[phase], Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, int(60.0 / maxf(Engine.get_frames_per_second(), 1.0) + 0.5), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.MEMORY_STATIC) / 1e6, get_viewport().scaling_3d_scale, light_detail, _guest.tick - _guest.host_tick if _guest else 0]
+		JavaScriptBridge.eval("window.GEOKART_NOTE = " + JSON.stringify(said), true)
 
 
 func _physics_process(dt: float) -> void:
@@ -616,11 +623,8 @@ func _show_step(dt: float) -> void:
 			_jolt = 1.0
 	_pickup_view.show_step(kart, dt)
 	_note_time -= dt
-	_tip_time -= dt
 	if phase == Phase.RACING:
 		for e in race.events:
-			if e[0] == "item" and e[1] == race.me and _tips_left > 0 and not bot:
-				_show_tip(e[2])
 			# It happens behind the player, so say what the hook did.
 			if e[0] == "yank" and e[1] == race.me:
 				_note("YANKED BACK %s!" % _name_of(e[2]), 1.6)
@@ -684,6 +688,8 @@ func _announce() -> void:
 
 func _process(dt: float) -> void:
 	_watch_speed(dt)
+	if _from_phone:
+		_note_speed(dt)
 	if phase == Phase.RACING and not _waiting and not Curtain.up:
 		_card.pass_time(dt)
 	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
@@ -982,25 +988,6 @@ func _build_hud() -> void:
 	_label(layer, "count", 170, Control.PRESET_CENTER, Vector2(-400, -230))
 
 
-## Explains items the first few times one arrives.
-func _show_tip(item: int) -> void:
-	var pad := controls.mode == Controls.Mode.PAD
-	var tip := "HOLD LT TO RAISE IT AS A SHIELD, LET GO TO FIRE" if pad else "TAP TO RAISE IT AS A SHIELD, TAP AGAIN TO FIRE"
-	match item:
-		Race.Item.FUEL: tip = "A BURST OF SPEED. WORKS EVEN WITH SOMETHING ELSE RAISED"
-		Race.Item.HONK: tip = "SHOVES EVERYONE NEARBY AND CLEARS TRAPS"
-		Race.Item.RED: tip = "SLOWS EVERYONE BUT YOU FOR A MOMENT"
-		Race.Item.DRONE: tip = "NOTHING BLOCKS IT, SAVE FOR BUBBLE WRAP BURST AT THE LAST MOMENT"
-		Race.Item.RC: tip = "HUNTS DOWN THE NEXT RACER AHEAD, HOWEVER FAR. AIM BEHIND TO SEND IT BACK"
-		Race.Item.HOOK: tip = "PULLS YOU PAST THE NEXT RACER. IN FIRST, OR AIMED BEHIND, IT DRAGS SOMEONE BACK"
-	if item == Race.Item.CONE or item == Race.Item.OIL:
-		tip = "PUSH THE STICK UP OR DOWN TO AIM AHEAD OR BEHIND" if pad else "SWIPE THE LEFT SIDE UP OR DOWN TO AIM AHEAD OR BEHIND"
-	_hud["tip"].text = "%s\n%s" % [Race.ITEM_NAMES[item], tip]
-	_tip_time = 4.5
-	_tips_left -= 1
-	_save_setting("tips_left", _tips_left, "race")
-
-
 func _name_of(id: int) -> String:
 	if _online and id < _net.race["names"].size() and _net.race["names"][id] != "":
 		return _net.race["names"][id]
@@ -1068,7 +1055,7 @@ func _update_hud() -> void:
 		_hud["tip"].text = "WAITING FOR %s" % ("%d MORE" % _net.loading() if _host and _net.loading() > 0 else "EVERYONE")
 	elif _guest and _guest.host_tick > 0 and _guest.tick - _guest.host_tick > GuestSync.PATIENCE:
 		_hud["tip"].text = "WAITING FOR THE HOST..."
-	elif _tip_time <= 0.0:
+	else:
 		_hud["tip"].text = ""
 	_hud["start"].text = "DOUBLE-TAP DRIFT ON 3, 2 AND 1 FOR A FAST START" if countdown > 0.0 and not _waiting and not bot else ""
 	var beat := clampi(ceili(countdown) - 1, 0, 2)

@@ -98,6 +98,7 @@ jobs:
           mkdir -p build/web
           timeout 120 godot --headless --path game -s ../tools/pack_tracks.gd
           timeout 600 godot --headless --path game --export-release "Web" "$PWD/build/web/index.html"
+          tools/fix_web.py build/web
           tools/make_guest_page.py build/web
           timeout 600 godot --headless --path game --export-pack "Android" "$PWD/build/check.pck"
           timeout 200 godot --headless --main-pack build/check.pck -s "$PWD/game/tests/check_door.gd"

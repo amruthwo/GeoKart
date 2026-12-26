@@ -58,6 +58,7 @@ jobs:
           timeout 600 godot --headless --path game --import
           timeout 120 godot --headless --path game -s ../tools/pack_tracks.gd
           timeout 600 godot --headless --path game --export-release "Web" "$PWD/build/web/index.html"
+          tools/fix_web.py build/web
           test -s build/web/index.pck && test -s build/web/index.wasm
           ls -la build/web
 

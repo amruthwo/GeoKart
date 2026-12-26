@@ -8,6 +8,7 @@ const INPUT_SIZE := 4
 const REPEAT := 12         ## inputs in each message, so losing a few messages costs nothing
 const SPARE := 2           ## ticks of input the host should have in hand at the worst moments
 const PATIENCE := 45       ## ticks to run on without news from the host
+const SHARE := 6           ## after a correction, rest this many times as long as it took
 const SNAP := 7.0          ## meters. A correction this large is shown at once
 
 var race: Race
@@ -23,6 +24,7 @@ var _others: Array[KartInput] = []
 var _fresh := PackedByteArray()
 var _margins: Array[int] = []
 var _settle := 0
+var _rest := 0             ## steps to go before there's time for the next correction
 
 
 func _init(source: Race, seat: int) -> void:
@@ -105,8 +107,12 @@ func step(input: KartInput, dt: float) -> int:
 		turns[i] *= exp(-9.0 * dt)
 	var before := race.pickups.waits.duplicate()
 	var count := 1 + _drift()
-	if not _fresh.is_empty():
+	# Catching up takes longer the further behind this phone is, so without a limit a slow one would do little else.
+	_rest -= 1
+	if not _fresh.is_empty() and _rest <= 0:
+		var start := Time.get_ticks_usec()
 		_correct(dt)
+		_rest = int((Time.get_ticks_usec() - start) / 1e6 * SHARE / dt)
 	if tick - host_tick > PATIENCE + SPARE:
 		count = 0
 	# What was sent is what counts, so use exactly that here too.

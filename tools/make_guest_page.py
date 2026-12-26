@@ -3,6 +3,7 @@
 
     godot --headless --path game -s ../tools/pack_tracks.gd
     godot --headless --path game --export-release Web "$PWD/build/web/index.html"
+    tools/fix_web.py build/web
     tools/make_guest_page.py build/web
     then export for Android
 
@@ -35,6 +36,14 @@ for _ in range(many):
     paths.append(pck[at + 4:at + 4 + size].rstrip(b"\0").decode().removeprefix("res://"))
     at += 4 + size + 36
 
+# Each tune comes at five tempos, but phones only play the first in a browser (see music.gd). That's a third of
+# the download.
+slowest = {}
+for f in (out.parent / "music").glob("*_*_*.ogg"):
+    tune, tempo = f.stem.rsplit("_", 1)
+    slowest[tune] = min(slowest.get(tune, 999), int(tempo))
+paths = [p for p in paths if not (m := re.search(r"(?:^|/)(\w+_(?:day|night))_(\d+)\.ogg", p)) or int(m[2]) == slowest[m[1]]]
+
 js = (web / "index.js").read_text()
 js = swap(js, "missing.push('Secure Context - Check web server configuration (use HTTPS)');", "/* fine: this page comes from a phone nearby */")
 # Sound worklets only exist on secure pages. Without them Godot has an older way that works everywhere.
@@ -51,6 +60,22 @@ if (!window.isSecureContext) window.AudioWorkletNode = function (ctx) {
 	return node;
 };
 window.GEOKART_HOST = location.hostname;
+// Development builds of the app keep notes on how well this runs, on the host's phone and nowhere else. Others
+// answer 404, and then this stops.
+let frames = 0, worst = 0, before = performance.now(), sums = 0;
+const tick = (now) => { frames++; worst = Math.max(worst, now - before); before = now; requestAnimationFrame(tick); };
+requestAnimationFrame(tick);
+const speed = () => { const t = performance.now(); let x = 1; for (let i = 0; i < 2e7; i++) x = (x * 16807 + i) | 0; sums = x; return Math.round(performance.now() - t); };
+let since = performance.now(), notes = 0;
+const note = async () => {
+	const now = performance.now(), canvas = document.querySelector('canvas'), took = (f) => { const e = performance.getEntriesByName(location.origin + '/' + f)[0]; return e ? Math.round(e.responseStart) + '-' + Math.round(e.responseEnd) : ''; };
+	const said = { at: Math.round(now / 1000), fps: Math.round(frames * 10000 / (now - since)) / 10, worst: Math.round(worst), canvas: canvas ? canvas.width + 'x' + canvas.height : '', game: window.GEOKART_NOTE || '' };
+	if (notes++ % 6 == 0) Object.assign(said, { js20M: speed(), wasm: took('index.wasm'), pck: took('index.pck'), ratio: devicePixelRatio, agent: navigator.userAgent });
+	frames = 0; worst = 0; since = performance.now();
+	const got = await fetch('/note?' + encodeURIComponent(JSON.stringify(said))).catch(() => null);
+	if (!got || got.ok) setTimeout(note, 5000);
+};
+setTimeout(note, 5000);
 </script>
 """
 html = (web / "index.html").read_text()
@@ -68,4 +93,4 @@ shutil.copy(web / "index.180x180.png", out / "icon.bin")
 shutil.copy(web / "index.png", out / "splash.bin")
 mark = hashlib.sha256(pck + html.encode() + js.encode()).hexdigest()[:16]
 (out / "files.txt").write_text("\n".join([mark] + paths) + "\n")
-print(f"game/web is ready: {many} files listed, {sum(f.stat().st_size for f in out.iterdir()) / 1e6:.1f} MB added to the app")
+print(f"game/web is ready: {len(paths)} of {many} files listed, {sum(f.stat().st_size for f in out.iterdir()) / 1e6:.1f} MB added to the app")

@@ -30,6 +30,7 @@ var _thread := Thread.new()
 var _builder := Thread.new()
 var _stop := false
 var _mark := ""
+var _notes: FileAccess      ## what browsers say about how well they run, in development builds
 
 
 class Guest extends RefCounted:
@@ -52,6 +53,9 @@ func open() -> bool:
 	if not possible() or _server.listen(PORT) != OK:
 		return false
 	_mark = FileAccess.get_file_as_string(LIST).get_slice("\n", 0).strip_edges()
+	if not OS.has_feature("public"):
+		DirAccess.make_dir_recursive_absolute(FOLDER)
+		_notes = FileAccess.open("user://browser_notes.txt", FileAccess.WRITE)
 	_builder.start(_build)
 	_thread.start(_serve)
 	return true
@@ -83,29 +87,38 @@ func _build() -> void:
 	var packer := PCKPacker.new()
 	var ok := packer.pck_start(half) == OK
 	var spare: Array[String] = []
-	for path in FileAccess.get_file_as_string(LIST).split("\n", false).slice(1):
+	var list := FileAccess.get_file_as_string(LIST).split("\n", false).slice(1)
+	# The app keeps its tracks plain. Browsers get them squeezed, which is slow, so every core helps.
+	for path in list:
+		if path.begins_with("tracks/") and path.ends_with(".json.z"):
+			spare.append(path)
+	var job := WorkerThreadPool.add_group_task(func(i: int) -> void: _squeeze(spare[i]), spare.size())
+	WorkerThreadPool.wait_for_group_task_completion(job)
+	for path in list:
 		if _stop or not ok:
 			break
 		var from := "res://" + path
-		if path.begins_with("tracks/") and path.ends_with(".json.z"):
-			# The app keeps its tracks plain. Browsers get them squeezed.
+		if path in spare:
 			from = FOLDER + path.get_file()
-			var out := FileAccess.open_compressed(from, FileAccess.WRITE, FileAccess.COMPRESSION_DEFLATE)
-			ok = out != null
-			if ok:
-				out.store_buffer(FileAccess.get_file_as_bytes("res://" + path.trim_suffix(".z")))
-				out.close()
-				spare.append(from)
-		ok = ok and packer.add_file("res://" + path, from) == OK
+		ok = ok and FileAccess.file_exists(from) and packer.add_file("res://" + path, from) == OK
 	ok = ok and not _stop and packer.flush() == OK
 	for path in spare:
-		DirAccess.remove_absolute(path)
+		DirAccess.remove_absolute(FOLDER + path.get_file())
 	if ok:
 		ok = DirAccess.rename_absolute(half, pack_path()) == OK
 	else:
 		DirAccess.remove_absolute(half)
 	failed = not ok and not _stop
 	ready = ok
+
+
+func _squeeze(path: String) -> void:
+	if _stop:
+		return
+	var out := FileAccess.open_compressed(FOLDER + path.get_file(), FileAccess.WRITE, FileAccess.COMPRESSION_DEFLATE)
+	if out:
+		out.store_buffer(FileAccess.get_file_as_bytes("res://" + path.trim_suffix(".z")))
+		out.close()
 
 
 # --- Handing things out
@@ -146,6 +159,9 @@ func _attend(g: Guest) -> int:
 		var words := g.asked.get_string_from_ascii()
 		if "\r\n\r\n" in words:
 			g.path = words.get_slice(" ", 1).get_slice("?", 0)
+			if g.path == "/note" and _notes and _notes.get_length() < 500000:
+				_notes.store_line(words.get_slice(" ", 1).get_slice("?", 1).left(1500).uri_decode().replace("\n", " "))
+				_notes.flush()
 			if not words.begins_with("GET "):
 				g.path = "/not"
 			g.since = Time.get_ticks_msec()
@@ -186,6 +202,9 @@ func _start(g: Guest) -> void:
 	var page: Array = PAGES.get(g.path, [])
 	var from: String = "" if page.is_empty() else pack_path() if g.path == "/index.pck" else page[0]
 	var tag := '"%s"' % _mark
+	if g.path == "/note" and _notes:
+		g.head = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_ascii_buffer()
+		return
 	if from == "" or not FileAccess.file_exists(from):
 		g.head = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_ascii_buffer()
 		return

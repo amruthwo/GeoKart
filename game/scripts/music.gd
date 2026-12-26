@@ -16,6 +16,9 @@ const HOLD := 2             ## bars to stay at one tempo before the next hop
 const BLEND := 0.12
 
 static var _shared: Music
+## Browsers unpack a whole tune at once. That's too much for a phone in the middle of a race, so there the tempo
+## stays put.
+static var _steady := OS.has_feature("web_ios") or OS.has_feature("web_android") or Net.page_host() != ""
 
 var tune := ""
 var station := 0
@@ -87,7 +90,7 @@ func play(which: String, on := station) -> void:
 		return
 	tune = which
 	station = on
-	now = want
+	now = 0 if _steady else want
 	if is_inside_tree():
 		_tapes[1 - _side].stop()
 		_start(0.0)
@@ -118,7 +121,7 @@ func _process(dt: float) -> void:
 		return
 	_bar = bar
 	_held += 1
-	if want != now and _held >= HOLD:
+	if want != now and _held >= HOLD and not _steady:
 		var from := now
 		# One step at a time, so it builds.
 		now += signi(want - now)
