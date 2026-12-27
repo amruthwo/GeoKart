@@ -33,6 +33,7 @@ var _wanted_until := 0
 var _spot := ""            ## what the hotspot was doing
 var _qr: Array[PackedByteArray] = []
 var _page_qr: Array[PackedByteArray] = []
+var _recent: Array[InkButton] = []
 static var invited := ""   ## the code this page was opened with
 var _page := ""            ## where browsers find this game
 static var _showing := 1   ## host: 0 no QR code, 1 the hotspot's or else the page's, 2 the page's
@@ -98,8 +99,11 @@ func _find_wanted() -> void:
 		_wanted = ""
 
 
-func _can_make_hotspot() -> bool:
-	return Hotspot.possible() and Hotspot.status() != "on" and JoinCode.here() == ""
+func _switch_hotspot() -> void:
+	if Hotspot.status() in ["on", "starting"]:
+		Hotspot.stop()
+	else:
+		Hotspot.start()
 
 
 func _add(words: String, rect: Rect2, color: Color, action: Callable, letters := 30, look := InkButton.Look.PLATE) -> InkButton:
@@ -149,14 +153,15 @@ func _link() -> void:
 	var all := get_children().filter(func(c: Node) -> bool: return (c is InkButton or c is LineEdit) and not c.is_queued_for_deletion())
 	if _role == Net.Role.OFF:
 		var shuffle: Control = all.filter(func(c: Control) -> bool: return c is InkButton and c.words == "SHUFFLE")[0]
-		var join: Control = all.filter(func(c: Control) -> bool: return c is InkButton and c.words == "JOIN" and not c in _nearby)[0]
+		var join: Control = all.filter(func(c: Control) -> bool: return c is InkButton and c.words == "JOIN" and not c in _nearby and not c in _recent)[0]
 		InkButton.link([[back], [_name_box, shuffle], [_start], [_code_box, join]] if _start != join else [[back], [_name_box, shuffle], [_code_box, join]])
 		# Games nearby are a column of their own on the right.
-		InkButton.link(_nearby.map(func(b: InkButton) -> Array: return [b]))
-		for b in _nearby:
+		var column := _nearby + _recent
+		InkButton.link(column.map(func(b: InkButton) -> Array: return [b]))
+		for b in column:
 			InkButton.lead(b, SIDE_LEFT, _start)
 		for c: Control in [shuffle, _start, join]:
-			InkButton.lead(c, SIDE_RIGHT, _nearby[0] if not _nearby.is_empty() else c)
+			InkButton.lead(c, SIDE_RIGHT, column[0] if not column.is_empty() else c)
 		return
 	var rows := all.filter(func(c: Control) -> bool: return c.look == InkButton.Look.ROW)
 	var leave := all.filter(func(c: Control) -> bool: return c.look == InkButton.Look.PLATE)
@@ -295,18 +300,49 @@ func _list_games() -> void:
 		_nearby.append(b)
 		if held == b.words:
 			b.grab_focus()
+	_list_recent()
+
+
+## Games joined before, in whatever room is left under the others.
+func _list_recent() -> void:
+	var held := ""
+	for b in _recent:
+		if b.has_focus():
+			held = b.words
+		b.queue_free()
+	_recent.clear()
+	var y := _recent_top() + 24.0
+	for one: Array in RecentGames.all():
+		if net.found.has(JoinCode.decode(one[0])) or y + 50.0 > size.y - 8.0:
+			continue
+		var b := _add("%s  %s" % [one[1], one[0]], Rect2(size.x - 440, y, 380, 50), Menu.BLUE, func() -> void:
+			_code_box.text = one[0]
+			_use_code(), 28)
+		_recent.append(b)
+		if held == b.words:
+			b.grab_focus()
+		y += 60.0
+
+
+func _recent_top() -> float:
+	return 516.0 if not Net.can_host() else 88.0 + 96.0 + 106.0 * maxi(_nearby.size(), 1) + 36.0
 
 
 # --- The lobby
 
 func _build_lobby() -> void:
 	var hosting := _role == Net.Role.HOST
+	if not hosting and not net.entry_of(1).is_empty():
+		RecentGames.add(JoinCode.encode(net.joined), net.entry_of(1)["name"])
 	_add("LEAVE", Rect2(40, 28, 130, 58), Menu.RED, leave_pressed.emit)
 	_start = _row("CAR", Garage.CARS[net.me["car"]]["name"], Rect2(74, size.y - 98, 530, 54), func(by: int) -> void: car_turned.emit(by))
 	var left := size.x - 484.0
 	var voting: bool = net.rules["mode"] == Net.Mode.VOTE
-	if hosting and _can_make_hotspot():
-		_add("STARTING..." if Hotspot.status() == "starting" else "START A HOTSPOT", Rect2(left + 60, 78, 304, 58), Menu.GREEN, Hotspot.start, 30)
+	if hosting and Hotspot.possible():
+		var words: String = {"on": "STOP HOTSPOT", "starting": "STARTING..."}.get(Hotspot.status(), "START HOTSPOT")
+		var there := Rect2(left + 60, 78, 304, 58) if JoinCode.here() == "" else Rect2(360, 28, 220, 58)
+		if JoinCode.here() == "" or net.rules["stage"] == "":
+			_add(words, there, Menu.RED if Hotspot.status() == "on" else Menu.GREEN, _switch_hotspot, 30 if JoinCode.here() == "" else 26)
 	if hosting and not (_qr.is_empty() and _page_qr.is_empty()):
 		var shown := _qr_shown()
 		_add(["SHOW QR", "HIDE QR", "HIDE QR"][shown] if shown != 1 or _page_qr.is_empty() else "NEXT QR", Rect2(190, 28, 150, 58), Menu.GREEN, func() -> void:
@@ -379,6 +415,8 @@ func _draw_door() -> void:
 	else:
 		Ink.text(self, "EVERYONE NEEDS THE SAME WI-FI OR HOTSPOT", Vector2(354, 584), 26, Color.WHITE, 8)
 	var middle := size.x - 250.0
+	if not _recent.is_empty():
+		Ink.text(self, "PLAY AGAIN WITH", Vector2(middle, _recent_top() + 4), 26, GOLD, 8)
 	if not Net.can_host():
 		Ink.plate(self, Rect2(middle - 212, 150, 424, 330), Color(0.12, 0.07, 0.3, 0.92), 10)
 		Ink.text(self, "HOW TO JOIN", Vector2(middle, 194), 44, GOLD)
@@ -431,7 +469,7 @@ func _draw_hotspot() -> void:
 	QrCode.draw(self, _qr, Rect2(at, Vector2.ONE * side))
 	# Lettering with small letters, because a password has to be typed exactly.
 	draw_string(PLAIN, at + Vector2(-125, side + 27), "%s    %s" % [Hotspot.network(), Hotspot.password()], HORIZONTAL_ALIGNMENT_CENTER, side + 250, 24)
-	Ink.text(self, "THEN OPEN GEOKART AND PICK MY GAME UNDER GAMES NEARBY", at + Vector2(side / 2.0, side + 42), 19, Color.WHITE, 5)
+	Ink.text(self, "THEN OPEN GEOKART AND JOIN MY GAME" if Hotspot.password() == Hotspot.PASSWORD else "FOR AN EASIER NAME, TURN ON WI-FI AND START THIS AGAIN", at + Vector2(side / 2.0, side + 42), 19, Color.WHITE, 5)
 
 
 func _draw_lobby() -> void:
@@ -463,14 +501,12 @@ func _draw_lobby() -> void:
 	if _role == Net.Role.HOST:
 		# The address says where to find this phone, on Wi-Fi and hotspots alike, which is all a browser has to go by.
 		var here := JoinCode.encode(JoinCode.here())
-		if here == "":
-			here = Hotspot.join_code()
 		Ink.text(self, "JOIN CODE" if here != "" else "NO WI-FI", Vector2(middle, 40), 28, GOLD)
 		if here != "":
 			Ink.text(self, "%s %s" % [here.left(3), here.right(3)], Vector2(middle, 100), 84)
 		else:
-			var why: String = {"denied": "TURN ON LOCATION, WHICH ANDROID NEEDS FOR THIS", "busy": "TURN OFF YOUR OTHER HOTSPOT FIRST", "failed": "THAT DIDN'T WORK. TURN ON YOUR HOTSPOT IN SETTINGS"}.get(Hotspot.status(), "" if _can_make_hotspot() else "JOIN WI-FI OR TURN ON YOUR HOTSPOT")
-			Ink.text(self, why, Vector2(middle, 146 if _can_make_hotspot() else 100), 22, Color.WHITE, 6)
+			var why: String = {"denied": "TURN ON LOCATION, WHICH ANDROID NEEDS FOR THIS", "busy": "TURN OFF YOUR OTHER HOTSPOT FIRST", "failed": "THAT DIDN'T WORK. TURN ON YOUR HOTSPOT IN SETTINGS"}.get(Hotspot.status(), "" if Hotspot.possible() else "JOIN WI-FI OR TURN ON YOUR HOTSPOT")
+			Ink.text(self, why, Vector2(middle, 146 if Hotspot.possible() else 100), 22, Color.WHITE, 6)
 		if net.rules["mode"] == Net.Mode.VOTE and not net.racing:
 			_draw_clock(Vector2(middle, 608))
 		return

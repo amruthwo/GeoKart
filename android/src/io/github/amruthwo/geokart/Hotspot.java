@@ -10,12 +10,14 @@ import android.net.wifi.p2p.WifiP2pManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import java.nio.charset.StandardCharsets;
 
 /**
  * A hotspot for playing where there's no Wi-Fi. It has no internet, and it stops when the game closes.
- * Android 16 lets a game choose the name and password. From Android 10, Wi-Fi Direct does too, though the
- * name has to begin with DIRECT-xx. Anything older makes up both.
+ * Android 16 lets a game choose the name and password, but Samsung phones say yes and then use their own. From
+ * Android 10, Wi-Fi Direct lets us choose too, though Wi-Fi has to be on and the name has to begin with
+ * DIRECT-xx. Anything older makes up both.
  */
 public final class Hotspot {
 	private static WifiManager.LocalOnlyHotspotReservation held;
@@ -75,11 +77,28 @@ public final class Hotspot {
 				.setPassphrase(wantPassword, SoftApConfiguration.SECURITY_TYPE_WPA2_PSK)
 				.build();
 			wifi(context).startLocalOnlyHotspotWithConfiguration(config, context.getMainExecutor(), new Watcher(mine) {
+				@Override public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
+					String got = reservation.getSoftApConfiguration().getSsid();
+					if (mine != turn || wantName.equals(got) || !wifi(context).isWifiEnabled()) {
+						super.onStarted(reservation);
+						return;
+					}
+					Log.i("GeoKart", "asked for " + wantName + " and got " + got);
+					reservation.close();
+					// Android needs a moment to put the first one away.
+					main().postDelayed(new Runnable() {
+						@Override public void run() {
+							if (mine == turn) direct(context, wantName, wantPassword, mine);
+						}
+					}, 1500);
+				}
 				@Override public void onFailed(int reason) {
+					Log.i("GeoKart", "no hotspot with our own name: reason " + reason);
 					if (mine == turn) direct(context, wantName, wantPassword, mine);
 				}
 			});
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | LinkageError e) {
+			Log.i("GeoKart", "no hotspot with our own name", e);
 			direct(context, wantName, wantPassword, mine);
 		}
 	}
@@ -106,6 +125,7 @@ public final class Hotspot {
 					status = "on";
 				}
 				@Override public void onFailure(int reason) {
+					Log.i("GeoKart", "no Wi-Fi Direct: reason " + reason);
 					if (mine == turn) plain(context, mine);
 				}
 			};

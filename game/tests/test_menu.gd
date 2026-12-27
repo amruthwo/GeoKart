@@ -85,6 +85,17 @@ func _run() -> void:
 	check(at() == "STEERING HELP" and seen.size() >= 5, "pause: the top is the top")
 	m._menu.open(Menu.Page.MULTI)
 	check(at() == "HOST A GAME" and await walk([D, U]) == "HOST A GAME", "multiplayer starts on HOST A GAME (%s)" % at())
+	for one: Array in [["192.168.1.9", "ONE"], ["192.168.1.10", "TWO"], ["10.0.0.4", "THREE"], ["10.0.0.5", "FOUR"], ["10.0.0.4", "THREE"], ["192.168.1.77", "TWO"]]:
+		RecentGames.add(JoinCode.encode(one[0]), one[1])
+	RecentGames.add("NOTACODE", "NOBODY")
+	check(RecentGames.all() == [[JoinCode.encode("192.168.1.77"), "TWO"], [JoinCode.encode("10.0.0.4"), "THREE"], [JoinCode.encode("10.0.0.5"), "FOUR"]], "the last three games are remembered, each code once")
+	m._menu.open(Menu.Page.HOME)
+	m._menu.open(Menu.Page.MULTI)
+	m._net.stop_looking()   # A real game on this Wi-Fi would come first.
+	m._net.found.clear()
+	m._menu._page._list_games()
+	m._menu._page._link()
+	check(await walk([R]) == "TWO  " + JoinCode.encode("192.168.1.77") and await walk([L]) == "HOST A GAME", "and are to the right of the page (%s)" % at())
 	m._menu.open(Menu.Page.SETTINGS)
 	for i in 14:
 		await press(D)

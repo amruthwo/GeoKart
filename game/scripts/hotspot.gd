@@ -3,11 +3,13 @@ extends RefCounted
 ## A hotspot made by this phone, for playing where there's no Wi-Fi. Android only, with the Java in
 ## android/src built into the app.
 
-const NAME := "GeoKartNet"
+## The same every time and only letters, so friends type them once and their phones remember. It isn't much of a
+## secret, but there is nothing on this network except the game.
+const NAME := "GeoKart"
+const PASSWORD := "geokarting"
 
 static var _java: Variant = null
 static var _looked := false
-static var room := ""        ## the join code picked for this hotspot
 
 
 static func _helper() -> Variant:
@@ -36,8 +38,7 @@ static func start() -> bool:
 			return false
 	if status() in ["on", "starting"]:
 		return true
-	room = JoinCode.room()
-	_helper().start(Engine.get_singleton("AndroidRuntime").getApplicationContext(), NAME, "geokart_" + room.to_lower())
+	_helper().start(Engine.get_singleton("AndroidRuntime").getApplicationContext(), NAME, PASSWORD)
 	return true
 
 
@@ -57,11 +58,6 @@ static func network() -> String:
 
 static func password() -> String:
 	return str(_helper().password())
-
-
-## The code that joins a game on this hotspot, or "" when Android picked the password itself.
-static func join_code() -> String:
-	return room if status() == "on" and room != "" and password() == "geokart_" + room.to_lower() else ""
 
 
 ## What phone cameras understand as a Wi-Fi network to join.

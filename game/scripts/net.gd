@@ -69,6 +69,7 @@ var _answer: PacketPeerUDP
 var _ask_wait := 0.0
 var _join_wait := 0.0
 var _load_wait := 0.0
+var joined := ""                     ## the address of the last game this player tried to join
 var _visit := ""                      ## in a browser: whose page to go to if connecting from here doesn't work
 var _lost := ""                       ## the connection dropped, and what to tell the player
 var _track_bytes := PackedByteArray() ## host: the shared track, packed. Guest: what has come so far
@@ -158,6 +159,7 @@ func host(entry: Dictionary) -> bool:
 
 func join(address: String, entry: Dictionary) -> bool:
 	leave("")
+	joined = address
 	if by_web or not can_host():
 		var link := WebLink.call_host(address, web_port)
 		if link == null:
@@ -316,7 +318,7 @@ func _reply() -> void:
 		var bytes := _answer.get_packet()
 		if bytes == HELLO.to_ascii_buffer():
 			_answer.set_dest_address(_answer.get_packet_ip(), _answer.get_packet_port())
-			_answer.put_packet(var_to_bytes(["GEOKART!", VERSION, me["name"], players.size(), racing, Hotspot.join_code()]))
+			_answer.put_packet(var_to_bytes(["GEOKART!", VERSION, me["name"], players.size(), racing, ""]))
 
 
 # --- Messages
