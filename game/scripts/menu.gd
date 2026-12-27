@@ -25,7 +25,7 @@ const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
 const ORANGE := Color(0.96, 0.52, 0.1)
 const PURPLE := Color(0.27, 0.18, 0.52)
-const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "weather": "WEATHER", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "assist": "STEERING HELP", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
+const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "weather": "WEATHER", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "assist": "STEERING HELP", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "lower": "LOWER SCREEN", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
 const PER_PAGE := 5
 
 static var from_tiles := false     ## this single race was picked from all the tracks
@@ -57,12 +57,30 @@ var _sure := ""                    ## the track whose delete button was pressed 
 var _page: Control          ## a page with its own buttons: garage or multiplayer
 var _left := {}             ## page: the button that was highlighted on it
 var _returning := false
+var _garage_below: GaragePage
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	resized.connect(func() -> void: open(page))
+
+
+func _exit_tree() -> void:
+	_clear_below()
+
+
+## The garage's buttons, while they're on the lower screen.
+func _below() -> GaragePage:
+	var lower := LowerScreen.now()
+	return lower.page.garage if lower and page == Page.GARAGE and is_instance_valid(lower.page.garage) else null
+
+
+func _clear_below() -> void:
+	if _garage_below and is_instance_valid(_garage_below):
+		_garage_below.queue_free()
+		_garage_below.get_parent().remove_child(_garage_below)
+	_garage_below = null
 
 
 func _process(_dt: float) -> void:
@@ -76,7 +94,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventMouseButton:
 		InkButton.show_focus = false
 	elif (event is InputEventKey or event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.6)) and event.is_pressed():
-		var lost := get_viewport().gui_get_focus_owner() == null
+		var below := _below()
+		var lost := (below.get_viewport() if below else get_viewport()).gui_get_focus_owner() == null
 		InkButton.show_focus = true
 		if lost:
 			# The first press only shows where you are. Start and back go straight through.
@@ -92,6 +111,9 @@ func _input(event: InputEvent) -> void:
 				go_pressed.emit()
 			else:
 				back()
+			accept_event()
+		elif below:
+			below.get_viewport().push_input(event)
 			accept_event()
 
 
@@ -124,6 +146,7 @@ func open(value: Page) -> void:
 	_note = ""
 	for child in get_children():
 		child.queue_free()
+	_clear_below()
 	match page:
 		Page.HOME: _home()
 		Page.CUPS: _cups()
@@ -135,7 +158,10 @@ func open(value: Page) -> void:
 		Page.GARAGE: _garage()
 		Page.SETTINGS:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-			_add_rows(["station", "music", "sound", "camera", "style", "detail", "smooth", "tilt", "assist", "units"], 168, 54)
+			var rows := ["station", "music", "sound", "camera", "style", "detail", "smooth", "tilt", "assist", "units"]
+			if LowerScreen.possible():
+				rows.append("lower")
+			_add_rows(rows, 168, 54 if rows.size() < 11 else 50)
 		Page.PAUSE:
 			_add_rows(["assist", "tilt", "camera", "station", "music", "sound", "style", "smooth"], 138, 56)
 			if not online:
@@ -352,14 +378,26 @@ func _setup() -> void:
 func _garage() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
 	var here := GaragePage.make(car)
+	var lower := LowerScreen.now()
 	here.car_turned.connect(func(by: int) -> void:
 		changed.emit("car", by)
 		here.set_car(car))
 	here.dressed.connect(dressed.emit)
 	here.bought.connect(func() -> void: bank = Shop.bank)
-	here.back = get_child(get_child_count() - 1)
-	add_child(here)
-	move_child(here, 0)
+	if lower:
+		# The car gets the whole top screen.
+		var room := Vector2(lower.view.size_2d_override)
+		here.below = true
+		here.scale = Vector2.ONE * room.y / 720.0
+		here.size = room / here.scale
+		here.position.x = (room.x - 704.0 * here.scale.x) / 2.0
+		_garage_below = here
+		lower.page.garage = here
+		lower.page.add_child(here)
+	else:
+		here.back = get_child(get_child_count() - 1)
+		add_child(here)
+		move_child(here, 0)
 	_page = here
 
 
@@ -415,7 +453,10 @@ func _maps() -> void:
 
 # --- Drawing
 func _draw() -> void:
-	if page == Page.GARAGE:
+	if _below():
+		Ink.text(self, Garage.CARS[car]["name"], Vector2(size.x / 2, 60), 64, Color(1.0, 0.85, 0.25))
+		Ink.text(self, "DRAG TO SPIN, PINCH TO ZOOM", Vector2(size.x / 2, size.y - 40), 24, Color(1, 1, 1, 0.8), 6)
+	elif page == Page.GARAGE:
 		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(774, 0), Vector2(654, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.9))
 		draw_line(Vector2(774, 0), Vector2(654, size.y), Color(1.0, 0.3, 0.4), 8, true)
 		Ink.text(self, "GARAGE", Vector2(420, 110), 60, Color(1.0, 0.85, 0.25))

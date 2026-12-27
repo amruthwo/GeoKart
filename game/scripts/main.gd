@@ -285,6 +285,8 @@ func _ready() -> void:
 	Updates.look(get_tree(), func() -> void:
 		if is_inside_tree() and phase == Phase.TITLE and _menu.page == Menu.Page.HOME:
 			_menu.open(Menu.Page.HOME))
+	LowerScreen.on = bool(saved.get_value("video", "lower", true))
+	LowerScreen.shared(get_tree()).page.game = self
 	Curtain.built()
 	if _net.racing:
 		_join_grid()
@@ -375,9 +377,13 @@ func _set_phase(value: Phase) -> void:
 func _set_quality() -> void:
 	var tall := maxf(get_window().size.y, 1.0)
 	var sharpness := clampf(640.0 / tall, 0.4, 0.75) if light_detail else clampf(1220.0 / tall, 0.5, 1.0)
+	# Adreno graphics chips can't smooth edges and read the picture back, which the ink needs: grids of white
+	# and black boxes flash up. Smoothing as well as scaling also loses them about 6 MB of memory a second.
+	var smooth_edges := sharpness == 1.0 and style == 0
+	if sharpness == 1.0 and not smooth_edges and tall >= 1000.0:
+		sharpness = 1220.0 / tall   # drawn a little larger instead, as sharp as phones with more pixels
 	get_viewport().scaling_3d_scale = sharpness
-	# Smoothing edges as well as scaling loses about 6 MB of memory a second on Adreno graphics chips.
-	get_viewport().msaa_3d = Viewport.MSAA_2X if sharpness == 1.0 else Viewport.MSAA_DISABLED
+	get_viewport().msaa_3d = Viewport.MSAA_2X if smooth_edges else Viewport.MSAA_DISABLED
 	_camera.far = 350.0 if light_detail else 900.0
 	if _sun:
 		_sun.directional_shadow_max_distance = 25.0 if light_detail else (50.0 if _night else 70.0)
@@ -429,6 +435,7 @@ func _fill_menu() -> void:
 		"station": Music.STATIONS[_station]["name"],
 		"sound": Music.LEVELS[_sound_level],
 		"units": Units.NAMES[int(Units.imperial)],
+		"lower": "ON" if LowerScreen.on else "OFF",
 		"smooth": "30 (LIGHT)" if light_detail else "120 (WARMER)" if _smooth else "60 (COOLER)",
 		"detail": "LIGHT (FASTER)" if light_detail else "FULL",
 	}
@@ -475,6 +482,9 @@ func _change(key: String, by: int) -> void:
 		"units":
 			Units.imperial = not Units.imperial
 			_save_setting("imperial", Units.imperial)
+		"lower":
+			LowerScreen.shared(get_tree()).set_on(not LowerScreen.on)
+			_save_setting("lower", LowerScreen.on)
 		"assist":
 			assist = not assist
 			_save_setting("assist", assist, "race")
@@ -832,6 +842,7 @@ func set_view(value: View) -> void:
 func set_style(value: int) -> void:
 	style = value
 	_style_quad.visible = style > 0
+	_set_quality()
 	_showroom.set_inked(style > 0)
 	var m: ShaderMaterial = _style_quad.material_override
 	m.set_shader_parameter("bands", 4.0 if style == 2 else 6.0)
@@ -963,6 +974,7 @@ func _build_hud() -> void:
 	_menu.opened.connect(func(page: Menu.Page) -> void:
 		# The race isn't drawn behind the showroom, which keeps the phone cool.
 		_showroom.visible = page == Menu.Page.GARAGE
+		_showroom.alone = _menu._garage_below != null
 		get_viewport().disable_3d = _showroom.visible
 		# Cups are always races, whatever single races were set to.
 		if page == Menu.Page.CUP and solo:

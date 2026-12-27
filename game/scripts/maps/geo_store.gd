@@ -41,6 +41,7 @@ var _idle: Array[HTTPRequest] = []
 var _finder := HTTPRequest.new()
 var _search_no := 0
 var _wanted: Array[Vector3i] = []
+var _viewers := {}              ## what each map on screen shows, by its id
 var _tasks: Array[int] = []
 var _needs: Array[Vector2i] = []
 var _on_ready := Callable()
@@ -122,13 +123,27 @@ func _got_source(ok: bool, body: PackedByteArray) -> void:
 			_queue.append([_at["source"], "", _got_source])
 			_pump())
 		return
-	look_at_tiles(_wanted)
+	_look()
 	_ask_needs()
 
 
 ## The map tiles on screen, most important first. Anything else still waiting is dropped.
-func look_at_tiles(keys: Array[Vector3i]) -> void:
-	_wanted = keys
+func look_at_tiles(keys: Array[Vector3i], viewer := 0) -> void:
+	_viewers[viewer] = keys
+	_wanted = []
+	for id: int in _viewers:
+		for key: Vector3i in _viewers[id]:
+			if not key in _wanted:
+				_wanted.append(key)
+	_look()
+
+
+func forget_viewer(viewer: int) -> void:
+	_viewers.erase(viewer)
+
+
+func _look() -> void:
+	var keys := _wanted
 	if _template == "":
 		return
 	_queue = _queue.filter(func(job: Array) -> bool:
@@ -236,7 +251,7 @@ func _pump() -> void:
 
 func _retry_later() -> void:
 	get_tree().create_timer(2.5).timeout.connect(func() -> void:
-		look_at_tiles(_wanted)
+		_look()
 		_ask_needs())
 
 

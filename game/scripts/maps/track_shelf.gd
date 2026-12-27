@@ -23,12 +23,12 @@ static func shape(id: String) -> PackedVector2Array:
 	return out
 
 
-static func outline(points: Array) -> PackedVector2Array:
+static func outline(points: Array, many := 60) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var low := Vector2(INF, INF)
 	var high := -low
-	for i in 60:
-		var p: Array = points[i * (points.size() - 1) / 59]
+	for i in many:
+		var p: Array = points[i * (points.size() - 1) / (many - 1)]
 		var at := Vector2(p[0], p[2])
 		out.append(at)
 		low = low.min(at)

@@ -237,6 +237,15 @@ Multiplayer and web support shape the code from phase 1: driving runs on a fixed
 - **Making a release:** add notes as `releases/v0.2.0.md`, commit, then push a tag with the same name. `.github/workflows/release.yml` tests, builds, signs and publishes it. The signing key is a repository secret. Without it, players would have to uninstall to update.
 - **Still to do:** download and install from inside the game.
 
+## Two screens
+
+- **During a race** the lower screen has the whole track with everyone on it, the ranking with distances to the leader, and a pause button. **In the menus** it has the trophies (tap a cup to open it), the highlighted track or cup, the host's QR codes, the garage's buttons, and a wider map around the one in the map maker.
+- `lower_page.gd` draws the page into its own viewport, 30 times a second at most. `SecondScreen.java` opens a window on the second display and copies the picture there on its own thread, with a graphics context that shares the game's textures. Touches come back through `lower_screen.gd`. The window never takes focus, so buttons keep going to the game.
+- Only used when the second screen is squarer than 1.7 to 1, so a TV isn't taken over. LOWER SCREEN in the settings turns it off.
+- **Draw calls matter:** drawing a hairpin road as thousands of circles halved the frame rate. Roads are baked into one mesh.
+- After changing a track, run `tests/build_shapes.gd` to refresh the outlines. `tests/shot_lower.gd` takes pictures of every page on a computer.
+- **Edge smoothing (MSAA) and the ink don't mix on Adreno chips.** The ink reads the picture's depth back, which then comes out stale: no outlines, or frozen ones, and flashing grids of white and black boxes. Seen on the Thor (Adreno 740). Smoothing is only used without ink. Screens around 1080p draw a little larger instead.
+
 ## Matching the scenery to the place
 
 - Real buildings always come from the map. Houses are only made up on built-up land where the map is clearly missing them.

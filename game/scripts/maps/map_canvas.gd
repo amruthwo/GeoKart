@@ -5,6 +5,7 @@ extends Control
 
 signal tapped(x: float, y: float)
 signal drawn(line: Array)
+signal drawn_over(on: Control)   ## for adding to the top layer
 
 var store: GeoStore
 var x := 0.5
@@ -35,7 +36,25 @@ func _ready() -> void:
 	_over.draw.connect(_draw_over)
 	add_child(_over)
 	resized.connect(refresh)
-	store.loaded.connect(func(_key: Vector3i) -> void: refresh())
+
+
+func _enter_tree() -> void:
+	store.loaded.connect(_on_tile)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(store):
+		store.loaded.disconnect(_on_tile)
+		store.forget_viewer(get_instance_id())
+	# The next map may have other tiles.
+	for key: Vector3i in _shown:
+		_shown[key].queue_free()
+	_shown.clear()
+	_fingers.clear()
+
+
+func _on_tile(_key: Vector3i) -> void:
+	refresh()
 
 
 func span() -> float:
@@ -81,7 +100,7 @@ func refresh() -> void:
 			wanted.append(Vector3i(tx, ty, z))
 	wanted.sort_custom(func(a: Vector3i, b: Vector3i) -> bool:
 		return Vector2((a.x + 0.5) / n - x, (a.y + 0.5) / n - y).length_squared() < Vector2((b.x + 0.5) / n - x, (b.y + 0.5) / n - y).length_squared())
-	store.look_at_tiles(wanted)
+	store.look_at_tiles(wanted, get_instance_id())
 	# Show what's there: the right tiles, with blurrier ones underneath until they arrive.
 	var show := {}
 	for key in wanted:
@@ -147,6 +166,7 @@ func _draw_over() -> void:
 		_over.draw_circle(head, 25, Ink.DARK)
 		_over.draw_circle(head, 20, color)
 		Ink.text(_over, "GO" if i == 0 else ("END" if last else str(i + 1)), head, 20 if i == 0 or last else 26)
+	drawn_over.emit(_over)
 
 
 func _draw_names() -> void:

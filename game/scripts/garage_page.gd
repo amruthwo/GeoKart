@@ -11,6 +11,7 @@ const TABS := {"stats": "STATS", "paint": "PAINT", "rims": "RIMS", "graphic": "G
 const GOLD := Color(1.0, 0.85, 0.25)
 
 var car := 0
+var below := false          ## on the lower screen, with nothing beside it
 var back: InkButton         ## the menu's button above this page
 static var tab := "stats"
 var _pick := -1            ## what's being tried on
@@ -30,7 +31,8 @@ static func make(which: int) -> GaragePage:
 
 
 func _ready() -> void:
-	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	if not below:
+		set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	_build()
 
@@ -191,8 +193,9 @@ func _draw() -> void:
 		if _deal and not _deal.visible:
 			Ink.text(self, "TAP TO TRY SOMETHING ON", Vector2(354, size.y - 58), 26, Color(1, 1, 1, 0.8), 6)
 	if Time.get_ticks_msec() < _note_until:
-		Ink.text(self, _note, Vector2((size.x + 704) / 2.0, 150), 60, GOLD)
-	Ink.text(self, "DRAG TO SPIN, PINCH TO ZOOM", Vector2((size.x + 704) / 2.0, size.y - 40), 24, Color(1, 1, 1, 0.8), 6)
+		Ink.text(self, _note, Vector2((size.x + 704) / 2.0, 150) if not below else Vector2(354, 128), 60 if not below else 40, GOLD)
+	if not below:
+		Ink.text(self, "DRAG TO SPIN, PINCH TO ZOOM", Vector2((size.x + 704) / 2.0, size.y - 40), 24, Color(1, 1, 1, 0.8), 6)
 
 
 ## Ten half-point blocks: gold for the car, green for upgrades, and an outline for the next one.

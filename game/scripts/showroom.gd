@@ -14,6 +14,7 @@ var _yaw := 2.55
 var _tilt := 0.24
 var _reach := 8.3
 var _spin := 0.35           ## turns by itself until touched
+var alone := false          ## the garage's buttons are on the lower screen
 var _touches := {}
 var _ink := MeshInstance3D.new()
 
@@ -104,7 +105,7 @@ func _process(dt: float) -> void:
 		_zoom(1.0 - zoom * dt)
 	_yaw += _spin * dt
 	# Center the car in the space right of the menu, and step back on squarer screens so it fits.
-	var menu := 740.0 / maxf(size.x, 741.0)
+	var menu := 0.0 if alone else 740.0 / maxf(size.x, 741.0)
 	var wide := tan(deg_to_rad(_eye.fov / 2.0)) * size.x / maxf(size.y, 1.0)
 	var away := _reach * maxf(0.29 / ((1.0 - menu) * wide), 1.0)
 	var from := Vector3(sin(_yaw) * cos(_tilt), sin(_tilt), cos(_yaw) * cos(_tilt)) * away
