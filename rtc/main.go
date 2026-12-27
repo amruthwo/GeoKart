@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	_ "embed"
 	"flag"
 	"fmt"
 	"log"
@@ -30,9 +31,25 @@ import (
 	"github.com/pion/ice/v4"
 	"github.com/pion/stun/v4"
 	"github.com/pion/webrtc/v4"
+	"github.com/wlynxg/anet"
 )
 
 const mostGuests = 12
+const full = 48000 // bytes waiting for a browser before the game is kept waiting too, so it notices
+
+// Browsers insist on knowing the certificate beforehand, and the join code has no room for that, so every phone
+// uses this one. That makes the key no secret: as with the plain connection, this trusts everyone on the Wi-Fi.
+//
+//go:embed cert.pem
+var certText string
+
+// Hears from every network, but claims a single address. Android doesn't let apps list their networks, and nobody
+// is told this address anyway: the browser already knows where to find us.
+type anywhere struct{ *net.UDPConn }
+
+func (a anywhere) LocalAddr() net.Addr {
+	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: a.UDPConn.LocalAddr().(*net.UDPAddr).Port}
+}
 
 type door struct {
 	mux    *ice.UDPMuxDefault
@@ -45,27 +62,35 @@ type door struct {
 func main() {
 	port := flag.Int("port", 24645, "UDP port browsers reach")
 	game := flag.String("game", "", "the game's door, such as ws://127.0.0.1:24644; without it, messages come straight back")
-	pemFile := flag.String("cert", "", "certificate and key the page expects")
 	page := flag.String("page", "", "folder to serve on port 8650, for tests")
+	fresh := flag.Bool("newcert", false, "print a new certificate and the fingerprint to put in page.js and test.html")
+	notes := flag.String("log", "", "file to write to")
 	flag.Parse()
+	anet.SetAndroidVersion(14) // asks for networks the way new versions allow
+	if *notes != "" {
+		f, err := os.Create(*notes)
+		check(err)
+		log.SetOutput(f)
+	}
 
-	if *pemFile == "new" {
+	if *fresh {
 		makeCert()
 		return
 	}
-	text, err := os.ReadFile(*pemFile)
-	check(err)
-	cert, err := webrtc.CertificateFromPEM(string(text))
+	cert, err := webrtc.CertificateFromPEM(certText)
 	check(err)
 	socket, err := net.ListenUDP("udp4", &net.UDPAddr{Port: *port})
 	check(err)
 	d := &door{cert: *cert, game: *game, guests: map[string]*webrtc.PeerConnection{}}
-	d.mux = ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: socket, OnUnhandledPacket: d.knock})
+	d.mux = ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: anywhere{socket}, OnUnhandledPacket: d.knock})
 	if *page != "" {
 		go func() { check(http.ListenAndServe(":8650", http.FileServer(http.Dir(*page)))) }()
 	}
 	log.Printf("open on UDP %d", *port)
-	select {}
+	// Leave together with the game, even when it crashes.
+	for parent := os.Getppid(); os.Getppid() == parent; {
+		time.Sleep(time.Second)
+	}
 }
 
 func check(err error) {
@@ -180,31 +205,54 @@ func (d *door) connect(ours string, c *webrtc.DataChannel) {
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	link, _, err := websocket.Dial(ctx, d.game, nil)
-	if err != nil {
-		log.Print("the game isn't answering: ", err)
-		stop()
-		go d.forget(ours)
-		return
-	}
-	link.SetReadLimit(1 << 24)
+	inbox := make(chan []byte, 512)
 	c.OnMessage(func(m webrtc.DataChannelMessage) {
-		if link.Write(ctx, websocket.MessageBinary, m.Data) != nil {
-			go d.forget(ours)
+		select {
+		case inbox <- m.Data:
+		case <-ctx.Done():
 		}
 	})
 	c.OnClose(func() { stop(); go d.forget(ours) })
-	c.OnOpen(func() {
-		go func() {
-			for {
-				_, data, err := link.Read(ctx)
-				if err != nil || c.Send(data) != nil {
-					_ = c.GracefulClose()
+	c.OnOpen(func() { go d.carry(ctx, stop, ours, c, inbox) })
+}
+
+func (d *door) carry(ctx context.Context, stop func(), ours string, c *webrtc.DataChannel, inbox chan []byte) {
+	defer d.forget(ours)
+	defer stop()
+	link, _, err := websocket.Dial(ctx, d.game, nil)
+	if err != nil {
+		log.Print("the game isn't answering: ", err)
+		return
+	}
+	defer link.CloseNow()
+	link.SetReadLimit(1 << 24)
+	go func() {
+		defer stop()
+		for {
+			select {
+			case data := <-inbox:
+				if link.Write(ctx, websocket.MessageBinary, data) != nil {
 					return
 				}
+			case <-ctx.Done():
+				return
 			}
-		}()
-	})
+		}
+	}()
+	for {
+		_, data, err := link.Read(ctx)
+		if err != nil || c.Send(data) != nil {
+			break
+		}
+		for c.BufferedAmount() > full && ctx.Err() == nil {
+			time.Sleep(4 * time.Millisecond)
+		}
+	}
+	// Let the last words, such as goodbye, get through.
+	for i := 0; i < 50 && c.BufferedAmount() > 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
 }
 
 func makeCert() {

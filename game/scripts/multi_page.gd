@@ -33,6 +33,7 @@ var _wanted_until := 0
 var _spot := ""            ## what the hotspot was doing
 var _qr: Array[PackedByteArray] = []
 var _page_qr: Array[PackedByteArray] = []
+static var invited := ""   ## the code this page was opened with
 var _page := ""            ## where browsers find this game
 static var _showing := 1   ## host: 0 no QR code, 1 the hotspot's or else the page's, 2 the page's
 
@@ -74,9 +75,14 @@ func _process(_dt: float) -> void:
 			_page = ""
 			if Hotspot.status() == "on":
 				_qr = QrCode.make(Hotspot.code())
-			if net.door and JoinCode.here() != "":
-				_page = "http://%s:%d" % [JoinCode.here(), GuestDoor.PORT]
-				_page_qr = QrCode.make(_page)
+			if JoinCode.here() != "":
+				# The website runs much faster on an iPhone, but opening it takes internet, which our hotspot hasn't got.
+				if Hotspot.status() != "on" and RtcDoor.is_open():
+					_page = RtcDoor.SITE + "#" + JoinCode.encode(JoinCode.here())
+				elif net.door:
+					_page = "http://%s:%d" % [JoinCode.here(), GuestDoor.PORT]
+				if _page != "":
+					_page_qr = QrCode.make(_page)
 			_build()
 
 
@@ -223,7 +229,10 @@ func _build_door() -> void:
 		_start = _add("HOST A GAME", Rect2(74, 282, 566, 92), Menu.GREEN, func() -> void:
 			_keep_name()
 			host_pressed.emit(), 52)
-	_code_box = _box(Rect2(74, 464, 370, 80), "", "ABC234", 8, 50)
+	_code_box = _box(Rect2(74, 464, 370, 80), invited, "ABC234", 8, 50)
+	if invited != "":
+		notice = "PRESS JOIN TO RACE WITH YOUR FRIEND"
+		invited = ""
 	_code_box.text_changed.connect(func(typed: String) -> void:
 		notice = ""
 		var neat := JoinCode.tidy(typed)
@@ -251,7 +260,7 @@ func _use_code() -> void:
 	_keep_name()
 	_code_box.release_focus()
 	if JoinCode.is_room(_code_box.text) and not Net.can_host():
-		notice = "FOR A HOTSPOT, SCAN THE HOST'S QR CODES INSTEAD"
+		notice = "THAT CODE IS FROM AN OLDER GEOKART. SCAN THE HOST'S QR CODES"
 		return
 	if JoinCode.is_room(_code_box.text):
 		# A hotspot's code says which game to look for, not where it is.
@@ -373,7 +382,7 @@ func _draw_door() -> void:
 	if not Net.can_host():
 		Ink.plate(self, Rect2(middle - 212, 150, 424, 330), Color(0.12, 0.07, 0.3, 0.92), 10)
 		Ink.text(self, "HOW TO JOIN", Vector2(middle, 194), 44, GOLD)
-		var steps := ["A FRIEND HOSTS A GAME", "IN THE ANDROID APP", "", "GET ON THE SAME WI-FI,", "THEN TYPE THEIR JOIN CODE", "OR SCAN THEIR QR CODE"]
+		var steps := ["A FRIEND HOSTS A GAME", "IN THE ANDROID APP", "", "GET ON THE SAME WI-FI OR HOTSPOT,", "THEN TYPE THEIR JOIN CODE", "OR SCAN THEIR QR CODE"]
 		for i in steps.size():
 			Ink.text(self, steps[i], Vector2(middle, 252 + i * 36), 27, Color.WHITE, 6)
 		return
@@ -402,9 +411,11 @@ func _draw_page() -> void:
 	Ink.plate(self, Rect2(at - Vector2(130, 44), Vector2(side + 260, side + 100)), Color(0.12, 0.07, 0.3, 0.96), 10)
 	Ink.text(self, "IPHONE OR LAPTOP ON THIS WI-FI? SCAN TO PLAY", at + Vector2(side / 2.0, -20), 23, GOLD, 6)
 	QrCode.draw(self, _page_qr, Rect2(at, Vector2.ONE * side))
-	draw_string(PLAIN, at + Vector2(-125, side + 27), _page, HORIZONTAL_ALIGNMENT_CENTER, side + 250, 24)
+	draw_string(PLAIN, at + Vector2(-125, side + 27), _page.trim_prefix("https://"), HORIZONTAL_ALIGNMENT_CENTER, side + 250, 24)
 	var words := "GOT GEOKART ON YOUR HOME SCREEN? TYPE THE JOIN CODE THERE"
-	if net.door and net.door.failed:
+	if _page.begins_with(RtcDoor.SITE):
+		words = "NO INTERNET? OPEN %s:%d IN A BROWSER INSTEAD" % [JoinCode.here(), GuestDoor.PORT]
+	elif net.door and net.door.failed:
 		words = "THIS PHONE COULDN'T GET THE PAGE READY. IS IT FULL?"
 	elif net.door and not net.door.ready:
 		words = "GETTING THE PAGE READY..."
@@ -450,9 +461,10 @@ func _draw_lobby() -> void:
 			2: _draw_page()
 	var middle := size.x - 272.0
 	if _role == Net.Role.HOST:
-		var here := Hotspot.join_code()
+		# The address says where to find this phone, on Wi-Fi and hotspots alike, which is all a browser has to go by.
+		var here := JoinCode.encode(JoinCode.here())
 		if here == "":
-			here = JoinCode.encode(JoinCode.here())
+			here = Hotspot.join_code()
 		Ink.text(self, "JOIN CODE" if here != "" else "NO WI-FI", Vector2(middle, 40), 28, GOLD)
 		if here != "":
 			Ink.text(self, "%s %s" % [here.left(3), here.right(3)], Vector2(middle, 100), 84)

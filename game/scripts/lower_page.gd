@@ -391,7 +391,7 @@ func _draw_host() -> void:
 	if not page._qr.is_empty():
 		codes.append([page._qr, "1. JOIN THE HOTSPOT", "%s    %s" % [Hotspot.network(), Hotspot.password()]])
 	if not page._page_qr.is_empty():
-		codes.append([page._page_qr, "2. PLAY IN A BROWSER" if not codes.is_empty() else "PLAY IN A BROWSER", page._page])
+		codes.append([page._page_qr, "2. PLAY IN A BROWSER" if not codes.is_empty() else "PLAY IN A BROWSER", page._page.trim_prefix("https://")])
 	if codes.is_empty():
 		Ink.text(self, "GET ON WI-FI OR START A HOTSPOT", size / 2, 44)
 		return

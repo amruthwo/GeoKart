@@ -286,6 +286,11 @@ func _ready() -> void:
 		# This page came from a friend's phone, so go straight to joining their game.
 		_visited = true
 		open_page = Menu.Page.MULTI
+	elif not _visited:
+		_visited = true
+		MultiPage.invited = RtcDoor.invited()
+		if MultiPage.invited != "":
+			open_page = Menu.Page.MULTI
 	Updates.look(get_tree())
 	LowerScreen.on = bool(saved.get_value("video", "lower", true))
 	LowerScreen.shared(get_tree()).page.game = self

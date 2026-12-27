@@ -85,6 +85,7 @@ settings["mainPack"] = names[0]
 del settings["fileSizes"]["index.pck"]
 settings["fileSizes"] |= {names[0]: len(whole), names[1]: len(small)}
 choose = f"\nif (/iPad|iPhone|iPod|Android/.test(navigator.userAgent)) GODOT_CONFIG.mainPack = '{names[1]}';"
+html = html.replace("</head>", "<script>\n" + (pathlib.Path(__file__).resolve().parent.parent / "rtc" / "page.js").read_text() + "</script>\n</head>", 1)
 (web / "index.html").write_text(html.replace(config[0], f"const GODOT_CONFIG = {json.dumps(settings)};{choose}"))
 worker = (web / "index.service.worker.js").read_text()
 assert worker.count('"index.pck"') == 1

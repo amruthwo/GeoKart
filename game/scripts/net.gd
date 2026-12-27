@@ -69,6 +69,7 @@ var _answer: PacketPeerUDP
 var _ask_wait := 0.0
 var _join_wait := 0.0
 var _load_wait := 0.0
+var _visit := ""                      ## in a browser: whose page to go to if connecting from here doesn't work
 var _lost := ""                       ## the connection dropped, and what to tell the player
 var _track_bytes := PackedByteArray() ## host: the shared track, packed. Guest: what has come so far
 var _track_size := 0
@@ -95,12 +96,10 @@ static func page_host() -> String:
 	return str(JavaScriptBridge.eval("window.GEOKART_HOST || ''", true)) if OS.has_feature("web") else ""
 
 
-## The website is a secure page, and most browsers don't let those talk to a phone nearby. What always works is
-## going to the page the phone itself hands out. Chrome on computers can connect directly once the player agrees.
+## The website reaches a phone by itself, through RtcDoor. A page from one phone can't reach another phone, but the
+## browser can go to the page that one hands out.
 static func must_visit(address: String) -> bool:
-	if not OS.has_feature("web") or page_host() == address:
-		return false
-	return page_host() != "" or not bool(JavaScriptBridge.eval("!!(navigator.userAgentData && !navigator.userAgentData.mobile && navigator.userAgentData.brands.some((b) => b.brand == 'Chromium' && +b.version >= 147))", true))
+	return page_host() != "" and page_host() != address
 
 
 static func visit(address: String) -> void:
@@ -149,6 +148,8 @@ func host(entry: Dictionary) -> bool:
 		door = GuestDoor.new()
 		if not door.open():
 			door = null
+	if _web_server:
+		RtcDoor.open(web_port)
 	stop_looking()
 	_hold_radio(true)
 	changed.emit()
@@ -167,6 +168,8 @@ func join(address: String, entry: Dictionary) -> bool:
 		role = Role.JOINING
 		me = tidy_player(entry)
 		_join_wait = 25.0 if OS.has_feature("web") and page_host() == "" else 6.0
+		# Hosts from before 0.2.2 only have their own page.
+		_visit = address if OS.has_feature("web") and page_host() == "" else ""
 		changed.emit()
 		return true
 	_peer = ClassDB.instantiate("ENetMultiplayerPeer")
@@ -204,6 +207,8 @@ func leave(why := "") -> void:
 	if _web_server:
 		_web_server.stop()
 		_web_server = null
+	if role == Role.HOST:
+		RtcDoor.close()
 	if door:
 		door.close()
 		door = null
@@ -378,6 +383,10 @@ func poll(dt := 0.0) -> void:
 	_poll_links(dt)
 	# Only now, because letting go of the connection while it's busy polling crashes the game.
 	if role != Role.OFF and _lost != "":
+		if role == Role.JOINING and _visit != "" and not _greeted:
+			visit(_visit)
+			leave("GOING TO YOUR FRIEND'S PHONE...")
+			return
 		leave(_lost)
 		return
 	if role == Role.JOINING:
