@@ -50,6 +50,8 @@ var logo: Texture2D = preload("res://logo.png")
 var _rows := {}
 var _go: InkButton
 var _from := 0                     ## first saved track shown
+var _update: InkButton             ## on the settings page
+var _news := ""                    ## the newer version the main menu knows about
 var _note := ""                    ## under the list of maps
 var _sure := ""                    ## the track whose delete button was pressed once
 
@@ -70,6 +72,11 @@ func _exit_tree() -> void:
 	_clear_below()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and is_inside_tree():
+		Updates.look(get_tree())
+
+
 ## The garage's buttons, while they're on the lower screen.
 func _below() -> GaragePage:
 	var lower := LowerScreen.now()
@@ -87,6 +94,11 @@ func _process(_dt: float) -> void:
 	# A browser's window shrinks for the keyboard. Starting over then would take the text box away.
 	if size != _laid_out and not get_viewport().gui_get_focus_owner() is LineEdit:
 		open(page)
+	if visible and page == Page.HOME and _news != Updates.newer:
+		open(page)
+	if page == Page.SETTINGS and _update:
+		_update.words = "GET VERSION " + Updates.newer if Updates.newer != "" else "CHECK FOR UPDATES"
+		_update.color = GREEN if Updates.newer != "" else PURPLE
 	if visible:
 		queue_redraw()
 
@@ -145,6 +157,8 @@ func open(value: Page) -> void:
 		Hotspot.stop()   # It stays on between games, so friends only join it once.
 	_go = null
 	_page = null
+	_update = null
+	_news = Updates.newer
 	_rows.clear()
 	_sure = ""
 	_note = ""
@@ -166,6 +180,12 @@ func open(value: Page) -> void:
 			if LowerScreen.possible():
 				rows.append("lower")
 			_add_rows(rows, 168, 54 if rows.size() < 11 else 50)
+			if Updates.possible():
+				_update = _add("CHECK FOR UPDATES", Rect2(size.x - 400, size.y - 104, 340, 62), PURPLE, func() -> void:
+					if Updates.newer != "":
+						Updates.get_it()
+					else:
+						Updates.check(get_tree()), 30)
 		Page.PAUSE:
 			_add_rows(["assist", "tilt", "camera", "station", "music", "sound", "style", "smooth"], 138, 56)
 			if not online:
@@ -490,6 +510,13 @@ func _draw() -> void:
 		var title: String = {Page.SETUP: track_name, Page.MAPS: "YOUR MAPS", Page.MULTI: "MULTIPLAYER" if net.role in [Net.Role.OFF, Net.Role.JOINING] else "LOBBY", Page.GARAGE: "GARAGE", Page.SETTINGS: "SETTINGS", Page.PAUSE: "PAUSED", Page.DONE: ("FINAL STANDINGS" if Cups.last_race() else "AFTER RACE %d" % (int(Cups.run["race"]) + 1)) if in_cup and not Cups.run.is_empty() else "RESULTS"}[page]
 		Ink.text(self, title, Vector2(354, 140 if page != Page.PAUSE and page != Page.DONE else 90), mini(64, int(900.0 / maxf(title.length(), 1.0))), Color(1.0, 0.85, 0.25))
 	match page:
+		Page.SETTINGS:
+			var middle := Vector2(size.x - 230, size.y - 178 if Updates.possible() else size.y - 60)
+			var tall := 100.0 if Updates.possible() and Updates.said != "" else 60.0
+			Ink.plate(self, Rect2(middle - Vector2(190, 30), Vector2(380, tall)), Color(0.12, 0.07, 0.3, 0.92), 10)
+			Ink.text(self, "GEOKART " + Updates.version(), middle, 36, Color(1.0, 0.85, 0.25), 8)
+			if Updates.possible():
+				Ink.text(self, Updates.said, middle + Vector2(0, 42), 24, Color.WHITE, 8)
 		Page.MAPS:
 			if TrackShelf.all().is_empty():
 				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)

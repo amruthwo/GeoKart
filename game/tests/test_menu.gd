@@ -85,5 +85,20 @@ func _run() -> void:
 	check(at() == "STEERING HELP" and seen.size() >= 5, "pause: the top is the top")
 	m._menu.open(Menu.Page.MULTI)
 	check(at() == "HOST A GAME" and await walk([D, U]) == "HOST A GAME", "multiplayer starts on HOST A GAME (%s)" % at())
+	m._menu.open(Menu.Page.SETTINGS)
+	for i in 14:
+		await press(D)
+	check(at() == "CHECK FOR UPDATES", "settings end with the update button")
+	Updates._answer(null)
+	check(Updates.said.begins_with("COULDN'T") and Updates.newer == "", "no answer about updates says so")
+	Updates._answer({"tag_name": "v" + Updates.version(), "html_url": "https://github.com/x"})
+	check(Updates.said == "YOU HAVE THE LATEST" and Updates.newer == "", "this version is the latest")
+	Updates._answer({"tag_name": "v99.1.0", "html_url": "https://github.com/x"})
+	await process_frame
+	await process_frame
+	check(at() == "GET VERSION 99.1.0", "a newer one turns the button into a way to get it")
+	m._menu.open(Menu.Page.HOME)
+	check(m._menu.get_children().any(func(c: Node) -> bool: return c is InkButton and c.words == "GET VERSION 99.1.0"), "and the main menu shows it")
+	Updates._answer({"tag_name": "v0.0.1", "html_url": "https://github.com/x"})
 	print("%d failures" % failed)
 	quit(mini(failed, 1))

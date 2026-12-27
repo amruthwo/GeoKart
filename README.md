@@ -26,7 +26,7 @@ Same. So we took the world's real roads (the Las Vegas Strip, the hairpins of th
 1. Open the [latest release](https://github.com/amruthwo/GeoKart/releases/latest) on your device and download the `.apk` file.
 2. Open it. When Android asks whether to allow installs from your browser, say yes, then tap **Install**.
 
-The game checks GitHub once a day and tells you when there's a new version. It sends nothing about you.
+The game checks GitHub for a new version when you open it, at most once an hour, and shows a button on the main menu when there is one. You can also check yourself under **Settings**, which shows the version you have. It sends nothing about you.
 
 **iPhone, iPad or computer**
 

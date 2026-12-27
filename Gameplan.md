@@ -233,7 +233,7 @@ Multiplayer and web support shape the code from phase 1: driving runs on a fixed
 
 ## Updates
 
-- The released app checks GitHub Releases at most once a day. When there's a newer version, a button on the main menu opens its page.
+- The released app checks GitHub Releases when it opens or comes back, at most once an hour. When there's a newer version, a button on the main menu opens its page. Settings shows the version and has a button to check at any time.
 - **Making a release:** add notes as `releases/v0.2.0.md`, commit, then push a tag with the same name. `.github/workflows/release.yml` tests, builds, signs and publishes it. The signing key is a repository secret. Without it, players would have to uninstall to update.
 - **Still to do:** download and install from inside the game.
 

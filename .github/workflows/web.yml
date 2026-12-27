@@ -55,6 +55,9 @@ jobs:
           export PATH="$HOME/godot:$PATH"
           chmod +x ~/godot/godot
           mkdir -p build/web
+          # The newest release notes say which version this is.
+          name=$(ls releases | sed -n 's/^v\(.*\)\.md$/\1/p' | sort -V | tail -1)
+          sed -i "s|^config/version=.*|config/version=\"$name\"|" game/project.godot
           timeout 600 godot --headless --path game --import
           timeout 120 godot --headless --path game -s ../tools/pack_tracks.gd
           timeout 600 godot --headless --path game --export-release "Web" "$PWD/build/web/index.html"
