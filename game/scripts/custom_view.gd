@@ -133,7 +133,10 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 		if _facade != "victorian":
 			ends = Color(b["t"][0], b["t"][1], b["t"][2]) * dark
 		_mark = 4.0
-		_roof(st, along, across, low - Vector2.ONE * over, high + Vector2.ONE * over, top - 0.1, rise, style != "gable", tone, ends)
+		if _fits(points, along, across, low, high):
+			_roof(st, along, across, low - Vector2.ONE * over, high + Vector2.ONE * over, top - 0.1, rise, style != "gable", tone, ends)
+		else:
+			_cut_roof(st, points, along, across, low - Vector2.ONE * over, high + Vector2.ONE * over, over, top - 0.1, rise, style != "gable", tone, ends)
 		_mark = 2.0
 	elif boxy and minf(size.x, size.y) > 7.0:
 		# Flat roofs get a stair house, and in the city a water tank.
@@ -215,6 +218,92 @@ func _roof(st: SurfaceTool, u: Vector2, v: Vector2, low: Vector2, high: Vector2,
 		_mark = 2.0
 	_tri(st, c1, c2, r1, (Vector3.UP * 0.6 + side).normalized(), tone if hip else ends, Vector2.ZERO, Vector2(wide, 0), tip)
 	_tri(st, c3, c0, r0, (Vector3.UP * 0.6 - side).normalized(), tone if hip else ends, Vector2.ZERO, Vector2(wide, 0), tip)
+
+
+## Whether a building fills its box right into the corners.
+static func _fits(points: PackedVector2Array, u: Vector2, v: Vector2, low: Vector2, high: Vector2) -> bool:
+	for corner: Vector2 in [low, Vector2(high.x, low.y), high, Vector2(low.x, high.y)]:
+		var at := u * corner.x + v * corner.y
+		var gap := INF
+		for i in points.size():
+			gap = minf(gap, Geometry2D.get_closest_point_to_segment(at, points[i], points[(i + 1) % points.size()]).distance_to(at))
+		if gap > 0.5:
+			return false
+	return true
+
+
+## The same roof cut to the shape of the building, with the walls carried up to meet it.
+func _cut_roof(st: SurfaceTool, points: PackedVector2Array, u: Vector2, v: Vector2, low: Vector2, high: Vector2, over: float, y: float, rise: float, hip: bool, tone: Color, ends: Color) -> void:
+	if high.x - low.x < high.y - low.y:
+		var t := u
+		u = v
+		v = -t
+		var l := Vector2(low.y, -high.x)
+		high = Vector2(high.y, -low.x)
+		low = l
+	var flat := PackedVector2Array()
+	for p in points:
+		flat.append(Vector2(p.dot(u), p.dot(v)))
+	if Geometry2D.is_polygon_clockwise(flat):
+		flat.reverse()
+	var edge := PackedVector2Array()
+	for part in Geometry2D.offset_polygon(flat, over, Geometry2D.JOIN_MITER):
+		if part.size() > edge.size():
+			edge = part
+	var mid := (low.y + high.y) / 2.0
+	var half := (high.y - low.y) / 2.0
+	var inset := minf(half, (high.x - low.x) * 0.45) if hip else 0.0
+	var r0 := Vector2(low.x + inset, mid)
+	var r1 := Vector2(high.x - inset, mid)
+	# Each side of the roof: its outline, a point on its low edge, the way it climbs, and how far.
+	var sides: Array[Array] = [
+		[PackedVector2Array([low, Vector2(high.x, low.y), r1, r0]), low, Vector2.DOWN, half],
+		[PackedVector2Array([high, Vector2(low.x, high.y), r0, r1]), high, Vector2.UP, half]]
+	if hip:
+		sides.append([PackedVector2Array([Vector2(high.x, low.y), high, r1]), high, Vector2.LEFT, inset])
+		sides.append([PackedVector2Array([Vector2(low.x, high.y), low, r0]), low, Vector2.RIGHT, inset])
+	for side in sides:
+		var climb: Vector2 = side[2]
+		var run: float = side[3]
+		var foot: Vector2 = side[1]
+		var up := Vector3(-climb.x * u.x - climb.y * v.x, run / rise, -climb.x * u.y - climb.y * v.y).normalized()
+		var slope := Vector2(run, rise).length() / run
+		var place := func(p: Vector2) -> Vector3:
+			var at := u * p.x + v * p.y
+			return Vector3(at.x, y + clampf((p - foot).dot(climb) / run, 0.0, 1.0) * rise, at.y)
+		for piece in Geometry2D.intersect_polygons(side[0], edge):
+			var uv := func(p: Vector2) -> Vector2:
+				return Vector2(absf((p - foot).dot(Vector2(climb.y, climb.x))), (p - foot).dot(climb) * slope)
+			_mark = 4.0
+			var order := Geometry2D.triangulate_polygon(piece)
+			for i in range(0, order.size(), 3):
+				var a := piece[order[i]]
+				var b := piece[order[i + 1]]
+				var c := piece[order[i + 2]]
+				_tri(st, place.call(a), place.call(b), place.call(c), up, tone, uv.call(a), uv.call(b), uv.call(c))
+			_mark = 2.0
+			for i in piece.size():
+				var a := piece[i]
+				var b := piece[(i + 1) % piece.size()]
+				if a.distance_to(b) < 0.05 or not _on_edge((a + b) / 2.0, edge):
+					continue
+				var top_a: Vector3 = place.call(a)
+				var top_b: Vector3 = place.call(b)
+				if maxf(top_a.y, top_b.y) < y + 0.05:
+					continue
+				var out := (b - a).normalized()
+				out = Vector2(out.y, -out.x) * (-1.0 if Geometry2D.is_polygon_clockwise(piece) else 1.0)
+				if Geometry2D.is_point_in_polygon((a + b) / 2.0 + out * 0.1, edge):
+					out = -out
+				var way := u * out.x + v * out.y
+				_quad(st, Vector3(top_a.x, y, top_a.z), Vector3(top_b.x, y, top_b.z), top_b, top_a, Vector3(way.x, 0, way.y), ends)
+
+
+static func _on_edge(at: Vector2, edge: PackedVector2Array) -> bool:
+	for i in edge.size():
+		if Geometry2D.get_closest_point_to_segment(at, edge[i], edge[(i + 1) % edge.size()]).distance_to(at) < 0.02:
+			return true
+	return false
 
 
 func _block(st: SurfaceTool, u: Vector2, v: Vector2, c: Vector2, size: Vector2, y: float, tall: float, tone: Color) -> void:

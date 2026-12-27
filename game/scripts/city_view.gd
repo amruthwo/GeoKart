@@ -123,7 +123,7 @@ func _build_buildings() -> void:
 	var material := _building_material()
 	# Group neighbors into chunks so whole blocks behind the camera are skipped.
 	var chunks := {}
-	for b: Dictionary in track.city["buildings"]:
+	for b: Dictionary in Overlaps.tidy(track.city["buildings"]):
 		var key := Vector2i(floori(b["p"][0] / CHUNK), floori(b["p"][1] / CHUNK))
 		if not chunks.has(key):
 			chunks[key] = []

@@ -162,3 +162,42 @@ func _test_land() -> void:
 	cover[m._cell_of(at + Vector2(28, 0))] = 2
 	m._ground["cover"] = cover
 	check(not asks.call(), "nothing blocks the view of the water")
+	_buildings()
+
+
+
+func _house(points: Array, y: float, h: float) -> Dictionary:
+	return {"p": points, "y": y, "h": h, "b": 1.0, "s": 0.5, "t": [1.0, 1.0, 1.0]}
+
+
+## Overlapping buildings, and roofs on crooked ones.
+func _buildings() -> void:
+	var block := _house([0, 0, 20, 0, 20, 20, 0, 20], 0.0, 10.0)
+	var same := _house([0, 20, 20, 20, 20, 0, 0, 0], 0.0, 8.0)
+	check(Overlaps.tidy([block, same]) == [block] and Overlaps.tidy([same, block]) == [block], "a house drawn twice is built once")
+	var tower := _house([0, 0, 8, 0, 8, 8, 0, 8], 0.0, 30.0)
+	var both := Overlaps.tidy([block, tower])
+	check(both.size() == 2 and both[0] == block and float(both[1]["p"].min()) > 0.25 and tower["p"][0] == 0, "a tower steps back from the walls of its block")
+	var next := _house([20, 0, 40, 0, 40, 20, 20, 20], 0.0, 10.0)
+	check(Overlaps.tidy([block, next]) == [block, next], "neighbors that only touch stay as they are")
+	var view := CustomView.new()
+	var u := Vector2.RIGHT
+	var v := Vector2.DOWN
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(20, 0), Vector2(20, 12), Vector2(0, 12)])
+	var crooked := PackedVector2Array([Vector2(0, 0), Vector2(20, 0), Vector2(20, 12), Vector2(7, 12)])
+	check(CustomView._fits(square, u, v, Vector2.ZERO, Vector2(20, 12)) and not CustomView._fits(crooked, u, v, Vector2.ZERO, Vector2(20, 12)), "roofs know which buildings are crooked")
+	for hip: bool in [true, false]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		view._cut_roof(st, crooked, u, v, Vector2(-0.5, -0.5), Vector2(20.5, 12.5), 0.5, 10.0, 3.0, hip, Color.WHITE, Color.WHITE)
+		var corners: PackedVector3Array = st.commit_to_arrays()[Mesh.ARRAY_VERTEX]
+		var over := 0.0
+		for c in corners:
+			var at := Vector2(c.x, c.z)
+			if not Geometry2D.is_point_in_polygon(at, crooked):
+				var gap := INF
+				for i in crooked.size():
+					gap = minf(gap, Geometry2D.get_closest_point_to_segment(at, crooked[i], crooked[(i + 1) % 4]).distance_to(at))
+				over = maxf(over, gap)
+		check(corners.size() > 12 and over < 1.1, "a %s roof stays with a crooked building (%.2f m over)" % ["hip" if hip else "gable", over])
+	view.free()
