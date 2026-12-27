@@ -75,7 +75,7 @@ Players can also pick a style kit and add their own landmarks or colors in the t
 
 ## Power-ups
 
-One item is held at a time, from item boxes. Racers further back get stronger items. Three items can be raised: **raise it to guard, let go to attack.** The others work the moment they're used, even with something raised.
+Two items fit, from item boxes: first in, first out, and a raised one counts. Racers further back get stronger items. Three items can be raised: **raise it to guard, let go to attack.** The others work the moment they're used, even with something raised.
 
 - **Touch:** tap the item to raise it, tap again to fire. Swipe the steering side up or down to aim ahead or behind, up to about a second before tapping or just after. A swipe and one tap fires straight away. Tilt steering uses the same swipe area.
 - **Gamepad:** hold the left trigger or bumper to raise, let go to fire, and push the stick up or down to aim.
@@ -122,6 +122,7 @@ Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, ac
 - **Track checks:** `tests/audit_tracks.gd` looks for sea, hills, streets, buildings and trees where karts drive. Run it after building tracks.
 - **Drawn in pieces:** roads, walls, coins and props are split along the route, so whatever is out of view costs nothing.
 - **Side roads:** `maps/side_roads.gd` joins the loose street pieces when a track opens, so older tracks get it too. Streets that meet share a real junction, streets the race cuts through run up to its wall or over it, and raised ends ramp down. Hills are filled in so nothing climbs like a staircase, and scraps that lead nowhere are left out. `tests/test_streets.gd` checks every track.
+- **Hazards:** `hazards.gd` gives each region its own thing in the road (a Daruma in Japan, a tea glass in Turkey, a donut in America), all about the size of a traffic cone because they all hit the same. `tests/shot_hazards.gd` shows them side by side.
 - **Spacing:** `maps/details.gd` sets how far apart two of the same thing must be (a windmill every 1100 m, a tractor every 800). Trees and rocks fill the gaps.
 - **Dirt roads:** the map says which roads aren't paved. They look like dirt, and karts slide more on them, go slightly slower and charge drifts faster.
 - **Steering help:** an optional nudge around corners, in the settings and pause menus.
@@ -152,7 +153,7 @@ Everything happens on the phone, with no GeoKart server. Streets, water, parks a
 - **A to B:** tap a start and a finish.
 - **Stops:** tap up to 12 places, and the game finds a loop through them. It avoids using the same street twice.
 - **Draw:** drag a finger along the streets. Ending near the start makes a loop, otherwise it's A to B.
-- **Gamepad:** a crosshair moves with the D-pad or a stick and presses whatever is under it, map or button. L1 and R1 switch between A to B, stops and draw, L2 and R2 zoom, X undoes, Y searches, Select clears and Start builds. Everything works without sticks.
+- **Gamepad:** a crosshair moves with the D-pad or a stick and presses whatever is under it, map or button. L1 and R1 switch between A to B, stops and draw, L2 and R2 zoom, X undoes, Y searches, L3 clears and Start builds. Everything works without sticks.
 - **Sharing:** SHARE copies a map as text to send any way you like, and PASTE MAP adds it. Guests can also keep a custom map after racing it. A map shows where it was made, so think before sharing your own street.
 - **Your own cups:** pick any four tracks, built in or custom, and race them for a trophy.
 

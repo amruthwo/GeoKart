@@ -114,9 +114,9 @@ static func _static_init() -> void:
 				LAPS.append(t[2])
 
 
-## Godot leaves A and B out of its menu actions.
+## Godot leaves A, B and Select (called Back on some gamepads) out of its menu actions.
 static func _add_pad_buttons() -> void:
-	for pair in [["ui_accept", JOY_BUTTON_A], ["ui_cancel", JOY_BUTTON_B]]:
+	for pair in [["ui_accept", JOY_BUTTON_A], ["ui_cancel", JOY_BUTTON_B], ["ui_cancel", JOY_BUTTON_BACK]]:
 		var press := InputEventJoypadButton.new()
 		press.device = -1
 		press.button_index = pair[1]
@@ -178,6 +178,7 @@ func _ready() -> void:
 	Music.set_volume("Effects", _sound_level)
 	car = clampi(saved.get_value("race", "car", 0), 0, Garage.CARS.size() - 1)
 	get_tree().quit_on_go_back = false
+	BackButton.listen()
 	var theme: String = track.city.get("theme", "las_vegas" if not track.city.is_empty() else "")
 	var look: String = track.city.get("look", "")
 	_night = look == "night" or (theme == "las_vegas" and look == "")
@@ -201,7 +202,7 @@ func _ready() -> void:
 	pickups = Pickups.new(track)
 	_pickup_view = PickupView.new()
 	add_child(_pickup_view)
-	_pickup_view.build(pickups, theme)
+	_pickup_view.build(pickups, track.city.get("region", theme))
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_camera.far = 900
 	_camera.near = 0.06
@@ -952,6 +953,7 @@ func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	_alerts.camera = _camera
+	_alerts.controls = controls
 	layer.add_child(_alerts)
 	layer.add_child(_card)
 	layer.add_child(controls)

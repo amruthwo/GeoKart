@@ -8,6 +8,7 @@ const RED := Color(1.0, 0.2, 0.25)
 
 var race: Race
 var camera: Camera3D
+var controls: Controls
 var _sound := AudioStreamPlayer.new()
 var _quiet_until := 0
 var _danger := 0.0
@@ -145,7 +146,7 @@ func _draw_slipstream() -> void:
 func _draw_hook(kart: KartSim) -> void:
 	if kart.item != Race.Item.HOOK:
 		return
-	var label := Vector2(size.x - 385, size.y - 372)
+	var label := controls.item_label()
 	var target := race.hook_candidate(kart)
 	if target < 0 and race.yank_candidate(kart) >= 0 and kart.rank == 1:
 		Ink.text(self, "GRABS WHOEVER IS BEHIND", label, 28, Color(0.45, 1.0, 0.55), 8)

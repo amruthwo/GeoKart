@@ -119,7 +119,7 @@ func _input(event: InputEvent) -> void:
 		return
 	_set_pad(true)
 	if _card:
-		if event.pressed and event.button_index == JOY_BUTTON_B:
+		if event.pressed and event.button_index in [JOY_BUTTON_B, JOY_BUTTON_BACK]:
 			for b in _card.get_children():
 				if b is InkButton and b.words == "CHANGE IT":
 					b.pressed.emit()
@@ -143,13 +143,13 @@ func _input(event: InputEvent) -> void:
 	if not event.pressed:
 		return
 	match event.button_index:
-		JOY_BUTTON_B:
+		JOY_BUTTON_B, JOY_BUTTON_BACK:
 			if _search.has_focus():
 				_search.release_focus()
 			elif canvas.trace.is_empty():
 				close()
 		JOY_BUTTON_X: undo()
-		JOY_BUTTON_BACK: clear()
+		JOY_BUTTON_LEFT_STICK: clear()
 		JOY_BUTTON_Y:
 			_type()
 		JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
@@ -236,7 +236,7 @@ func _draw_top(top: Control) -> void:
 		Ink.plate(top, Rect2(34, size.y - 104, wide, 46), Color(0.17, 0.11, 0.36), 8)
 		Ink.text(top, words, Vector2(34 + wide / 2, size.y - 81), 28)
 	if _pad and _card == null:
-		var keys := "L1 R1: %s    L2 R2: ZOOM    X: UNDO    Y: SEARCH    SELECT: CLEAR    START: BUILD" % " / ".join(WAY_NAMES)
+		var keys := "L1 R1: %s    L2 R2: ZOOM    X: UNDO    Y: SEARCH    L3: CLEAR    START: BUILD" % " / ".join(WAY_NAMES)
 		var long := Ink.FONT.get_string_size(keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 40
 		Ink.plate(top, Rect2(34, size.y - 150, long, 38), Color(0.17, 0.11, 0.36), 8)
 		Ink.text(top, keys, Vector2(34 + long / 2, size.y - 131), 22, Color(1.0, 0.85, 0.25), 6)

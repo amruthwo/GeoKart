@@ -88,7 +88,7 @@ func _best_lane(kart: KartSim, track: Track) -> float:
 	var coins := track.coming_up(race.pickups.coin_dists, here, 56.0) if kart.coins < KartSim.MAX_COINS else PackedInt32Array()
 	var hazards := track.coming_up(race.pickups.hazard_dists, here, 51.0)
 	var boxes := PackedInt32Array()
-	if kart.item == Race.Item.NONE and kart.item_wait <= 0.0:
+	if kart.has_room() and kart.item_wait <= 0.0:
 		for i in race.boxes.size():
 			var gap := race.ahead_of(here, race.boxes[i].x)
 			if gap > 6.0 and gap < 55.0:

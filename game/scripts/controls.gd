@@ -289,8 +289,15 @@ func _brake_center() -> Vector2:
 	return Vector2(size.x - 355, size.y - 95)
 
 
+## In reach of the thumb on a touch screen, and out of the way in the corner with a gamepad.
 func _item_center() -> Vector2:
-	return Vector2(size.x - 385, size.y - 262)
+	return Vector2(size.x - 132, size.y - 142) if mode == Mode.PAD else Vector2(size.x - 385, size.y - 262)
+
+
+## Where words about the item go, above it and never past the edge.
+func item_label() -> Vector2:
+	var at := _item_center() + Vector2(0, -110)
+	return Vector2(minf(at.x, size.x - 250), at.y)
 
 
 func _pause_center() -> Vector2:
@@ -334,8 +341,8 @@ func _draw_pick(at: Vector2) -> void:
 	var age := (Time.get_ticks_msec() - _aim_shown) / 1000.0
 	var pop := 1.0 + 0.5 * maxf(1.0 - age * 6.0, 0.0)
 	var gold := Color(1.0, 0.82, 0.2)
-	_big_arrow(at + Vector2(-134, -14), way, 34.0 * pop, gold)
-	Ink.text(self, "AHEAD" if way > 0 else "BEHIND", at + Vector2(-134, 40), int(28 * pop), gold)
+	_big_arrow(at + Vector2(-134, 50), way, 34.0 * pop, gold)
+	Ink.text(self, "AHEAD" if way > 0 else "BEHIND", at + Vector2(-134, 104), int(28 * pop), gold)
 	if age < 0.35 and mode != Mode.PAD:
 		var thumb := _steer_pos if _steer_finger != -1 else Vector2(215, size.y - 160)
 		var share := age / 0.35
@@ -395,33 +402,32 @@ func _draw_aim(at: Vector2) -> void:
 		draw_polyline(arrow, Color(1, 1, 1, 0.95 if on else 0.28), 11 if on else 7, true)
 
 
-## The big button shows what the next press will use. A second item waits beside it.
+## The big button shows what the next press will use. The other item waits beside it.
 func _draw_item(at: Vector2) -> void:
 	var now := _instant()
 	var up := kart.guard != 0 and not now
 	var kind := kart.guard if up else kart.item
 	var count := kart.guard_count if up else kart.item_count
 	var shuffle := 1 + int(kart.item_wait * 14.0) % 6
-	if up:
-		# A pulsing ring means the guard is up.
-		draw_circle(at, 92 + 4 * sin(Time.get_ticks_msec() * 0.012), Color(1, 1, 1, 0.22))
-		var spare := at + Vector2(-112, -34)
-		Ink.glass(self, 32, spare, 36)
-		if kart.item != 0 or kart.item_wait > 0.0:
-			ItemArt.icon(self, kart.item if kart.item != 0 else shuffle, spare, 23)
-	elif kart.item_wait > 0.0:
+	var waiting := kart.item if up else kart.guard if kart.guard != 0 else kart.next_item
+	if waiting == 0 and kart.item_wait > 0.0 and kind != 0:
+		waiting = shuffle
+	var rolling := kind == 0 and kart.item_wait > 0.0
+	if rolling:
 		kind = shuffle
-	if now and kart.guard != 0:
-		# What's raised stays up while this one is used.
-		var raised := at + Vector2(-112, -34)
-		draw_circle(raised, 46 + 3 * sin(Time.get_ticks_msec() * 0.012), Color(1, 1, 1, 0.22))
-		Ink.glass(self, 32, raised, 36)
-		ItemArt.icon(self, kart.guard, raised, 23)
+	var beside := at + Vector2(-112, -34)
+	if kart.guard != 0:
+		# A pulsing ring means it's raised. That stays up while the other one is used.
+		var beat := sin(Time.get_ticks_msec() * 0.012)
+		draw_circle(at if up else beside, 92 + 4 * beat if up else 46 + 3 * beat, Color(1, 1, 1, 0.22))
+	Ink.glass(self, 32, beside, 36)
+	if waiting != 0:
+		ItemArt.icon(self, waiting, beside, 23)
 	Ink.glass(self, 40, at, 74, _item_finger != -1)
 	if kind == 0:
 		return
 	ItemArt.icon(self, kind, at, 46)
-	if not up and kart.item_wait > 0.0:
+	if rolling:
 		return
 	if count > 1:
 		Ink.text(self, "x%d" % count, at + Vector2(52, -48), 40, Color(1.0, 0.85, 0.2))

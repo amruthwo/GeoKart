@@ -989,7 +989,7 @@ static func tree(kind: int) -> Node3D:
 
 ## Melts a model down to one mesh, so any number of parts costs one draw. Colors go in the vertices, glow in
 ## UV2.x, and how far it sways in the wind in UV2.y.
-static func bake(model: Node3D, sway := 0.0) -> ArrayMesh:
+static func bake(model: Node3D, sway := 0.0, fine := false) -> ArrayMesh:
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -1002,13 +1002,13 @@ static func bake(model: Node3D, sway := 0.0) -> ArrayMesh:
 		while up != model and up is Node3D:
 			place = (up as Node3D).transform * place
 			up = up.get_parent()
-		var shape: PrimitiveMesh = part.mesh.duplicate()
-		if shape is SphereMesh:
-			var big := maxf(place.basis.x.length(), place.basis.y.length())
+		var shape: Mesh = part.mesh.duplicate()
+		var big := maxf(place.basis.x.length(), place.basis.y.length())
+		if shape is SphereMesh and (not fine or big < 0.22):
 			shape.radial_segments = 14 if big > 3.5 else (9 if big > 0.5 else 6)
 			shape.rings = 6 if big > 3.5 else (4 if big > 0.5 else 2)
-		var paint: StandardMaterial3D = part.material_override if part.material_override else shape.material
-		var arrays := shape.get_mesh_arrays()
+		var paint: StandardMaterial3D = part.material_override if part.material_override else shape.surface_get_material(0)
+		var arrays := shape.surface_get_arrays(0)
 		var first := points.size()
 		var turn := place.basis.inverse().transposed()
 		for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:

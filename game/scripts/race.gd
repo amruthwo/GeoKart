@@ -269,7 +269,7 @@ func _touch_boxes(kart: KartSim) -> void:
 		if box_waits[i] <= 0.0 and absf(ahead_of(kart.hit.dist, boxes[i].x)) < BOX_REACH and absf(kart.hit.lateral - boxes[i].y) < BOX_REACH and kart.pos.y - kart.hit.height < 2.2:
 			box_waits[i] = BOX_RESPAWN
 			events.append(["box", kart.id])
-			if kart.item == Item.NONE and kart.item_wait <= 0.0:
+			if kart.has_room() and kart.item_wait <= 0.0:
 				kart.item_wait = SHUFFLE_TIME
 
 
@@ -309,8 +309,7 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 			kart.guard = kart.item
 			kart.guard_count = kart.item_count
 			kart.guard_time = 0.0
-			kart.item = Item.NONE
-			kart.item_count = 0
+			kart.drop_item()
 			events.append(["guard", kart.id, kart.guard])
 	if kart.guard == Item.NONE:
 		return
@@ -320,13 +319,12 @@ func _update_item(kart: KartSim, input: KartInput, dt: float) -> void:
 
 
 func give(kart: KartSim, item: Item) -> void:
-	kart.item = item
 	if item == Item.RED:
 		red_rest = RED_REST
 	elif item == Item.DRONE:
 		drone_rest = DRONE_REST
 	# The back half of the field gets three small boosts instead of one.
-	kart.item_count = 3 if item == Item.FUEL and kart.rank * 2 > karts.size() else 1
+	kart.hold(item, 3 if item == Item.FUEL and kart.rank * 2 > karts.size() else 1)
 	events.append(["item", kart.id, item])
 
 
@@ -367,9 +365,7 @@ func _use(kart: KartSim, backward := false) -> void:
 			elif not _trade_in(kart):
 				return
 	events.append(["use", kart.id, item])
-	kart.item_count -= 1
-	if kart.item_count <= 0:
-		kart.item = Item.NONE
+	kart.spend_item()
 
 
 ## Meters between a drone and the kart it has locked on to, or INF when it isn't after this one.
@@ -629,10 +625,9 @@ func _rob(kart: KartSim, target: KartSim) -> void:
 	if target.guard != Item.NONE:
 		var item := target.guard as Item
 		target.spend_guard()
-		if kart.item == Item.NONE:
+		if kart.has_room():
 			kart.item_wait = 0.0
-			kart.item = item
-			kart.item_count = 1
+			kart.hold(item, 1)
 		events.append(["snatch", kart.id, item])
 	else:
 		var stolen := mini(target.coins, 2)

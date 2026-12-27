@@ -76,7 +76,9 @@ var pace := 1.0        ## CPU difficulty and catch-up
 var item := 0          ## Race.Item
 var item_count := 0
 var item_wait := 0.0   ## item box still shuffling
-var guard := 0         ## the raised item. Raising one frees the slot above, so another can be collected
+var next_item := 0     ## waits its turn behind the one above
+var next_count := 0
+var guard := 0         ## the raised item. It still counts as one of the two a kart can hold
 var guard_count := 0
 var guard_time := 0.0  ## how long it has been up
 var guard_breaks := 0  ## attacks blocked so far
@@ -208,6 +210,35 @@ func blocked(from_behind := false) -> bool:
 		boost_time = maxf(boost_time, 0.9)
 	spend_guard()
 	return true
+
+
+## Two items fit, counting a raised one.
+func has_room() -> bool:
+	return int(item != 0) + int(next_item != 0) + int(guard != 0) < 2
+
+
+## First in, first out.
+func hold(kind: int, count: int) -> void:
+	if item == 0:
+		item = kind
+		item_count = count
+	else:
+		next_item = kind
+		next_count = count
+
+
+## One of the item in front is used. The next takes its place after the last.
+func spend_item() -> void:
+	item_count -= 1
+	if item_count <= 0:
+		drop_item()
+
+
+func drop_item() -> void:
+	item = next_item
+	item_count = next_count
+	next_item = 0
+	next_count = 0
 
 
 func spend_guard() -> void:

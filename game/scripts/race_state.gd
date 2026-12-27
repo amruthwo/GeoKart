@@ -4,7 +4,7 @@ extends RefCounted
 ## The host sends these so that guests can correct their own copy.
 
 const FLOATS: Array[StringName] = [&"yaw", &"travel", &"speed", &"vertical", &"steer", &"drift_time", &"boost_time", &"stunt_time", &"hit_time", &"shield_time", &"pace", &"item_wait", &"guard_time", &"slick_time", &"red_time", &"hook_time", &"draft_time", &"pass_time", &"finish_time", &"lap_time", &"last_lap", &"progress", &"_ground", &"_tilt", &"_air", &"_pad_window", &"_press_window"]
-const INTS: Array[StringName] = [&"drift_dir", &"wall_hits", &"stunt_kind", &"stunt_dir", &"coins", &"collected", &"hits", &"item", &"item_count", &"guard", &"guard_count", &"guard_breaks", &"guard_broke", &"hook_target", &"rank", &"stunts", &"lap"]
+const INTS: Array[StringName] = [&"drift_dir", &"wall_hits", &"stunt_kind", &"stunt_dir", &"coins", &"collected", &"hits", &"item", &"item_count", &"next_item", &"next_count", &"guard", &"guard_count", &"guard_breaks", &"guard_broke", &"hook_target", &"rank", &"stunts", &"lap"]
 const BOOLS: Array[StringName] = [&"grounded", &"on_grass", &"on_dirt", &"braking", &"hook_robbed", &"drafting", &"_drift_held", &"_hopping", &"_stunt_pending"]
 const TRAP: Array[StringName] = [&"id", &"kind", &"owner", &"dist", &"lateral", &"height", &"speed", &"age", &"life"]
 const CHASER: Array[StringName] = [&"id", &"kind", &"owner", &"target", &"locked", &"back", &"progress", &"lateral", &"height", &"dist", &"age"]
@@ -67,6 +67,7 @@ static func read(race: Race, from: PackedFloat32Array) -> bool:
 			kart.set(key, int(from[at]))
 			at += 1
 		kart.item = clampi(kart.item, 0, Race.Item.size() - 1)
+		kart.next_item = clampi(kart.next_item, 0, Race.Item.size() - 1)
 		if not Race.GUARDS.has(kart.guard):
 			kart.guard = 0
 		kart.hook_target = clampi(kart.hook_target, -1, race.karts.size() - 1)

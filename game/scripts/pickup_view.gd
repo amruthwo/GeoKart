@@ -15,7 +15,7 @@ var _held := 0
 var _hazards: Array[Node3D] = []
 
 
-func build(source: Pickups, theme: String) -> void:
+func build(source: Pickups, place: String) -> void:
 	pickups = source
 	var coin := CylinderMesh.new()
 	coin.top_radius = 0.62
@@ -44,14 +44,16 @@ func build(source: Pickups, theme: String) -> void:
 		add_child(loose)
 		_spill.append(loose)
 		_spill_speed.append(Vector3.ZERO)
+	var paint := ShaderMaterial.new()
+	paint.shader = load("res://scripts/prop.gdshader")
 	for i in pickups.hazards.size():
-		var hazard: Node3D
-		match theme:
-			"las_vegas": hazard = _dice()
-			"san_francisco": hazard = BayPieces.crab()
-			_: hazard = _barrel()
+		var hazard := MeshInstance3D.new()
+		hazard.mesh = Hazards.mesh(Hazards.kind_for(place))
+		hazard.material_override = paint
 		hazard.position = pickups.place(pickups.hazards[i])
-		hazard.rotation.y = i * 1.3
+		# Faces whoever is coming, more or less.
+		var back := pickups.place(pickups.hazards[i] - Vector3(2, 0, 0)) - hazard.position
+		hazard.rotation.y = atan2(back.x, back.z) + sin(i * 2.3) * 0.35
 		add_child(hazard)
 		_hazards.append(hazard)
 	refresh()
@@ -63,41 +65,6 @@ func _stand_up(mesh: Mesh) -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.append_from(mesh, 0, Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3.ZERO))
 	return st.commit()
-
-
-func _dice() -> Node3D:
-	var root := Node3D.new()
-	for i in 2:
-		var box := BoxMesh.new()
-		box.size = Vector3.ONE * 1.5
-		var m := ShaderMaterial.new()
-		m.shader = load("res://scripts/dice.gdshader")
-		m.set_shader_parameter("size", 1.5)
-		box.material = m
-		var die := MeshInstance3D.new()
-		die.mesh = box
-		die.position = Vector3(i * 1.5 - 0.75, 0.76, i * 0.7)
-		die.rotation.y = i * 0.8
-		root.add_child(die)
-	return root
-
-
-func _barrel() -> Node3D:
-	var root := Node3D.new()
-	for i in 3:
-		var drum := CylinderMesh.new()
-		drum.top_radius = 0.62 - i * 0.06
-		drum.bottom_radius = 0.68 - i * 0.06
-		drum.height = 0.5
-		drum.radial_segments = 14
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.95, 0.95, 0.95) if i == 1 else Color(1.0, 0.38, 0.05)
-		drum.material = m
-		var node := MeshInstance3D.new()
-		node.mesh = drum
-		node.position.y = 0.25 + i * 0.5
-		root.add_child(node)
-	return root
 
 
 func refresh() -> void:

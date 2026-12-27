@@ -83,7 +83,7 @@ func _items(track: Track) -> void:
 	race.give(race.karts[0], Race.Item.CONE)
 	_send(race, true, false)
 	_run(race, 30)
-	check(race.karts[0].guard == Race.Item.CONE and race.karts[0].item == 0 and race.traps.is_empty(), "raising an item keeps it up and frees the slot")
+	check(race.karts[0].guard == Race.Item.CONE and race.karts[0].item == 0 and race.traps.is_empty(), "raising an item keeps it up")
 	race.give(race.karts[0], Race.Item.OIL)
 	_send(race, true, false)
 	check(race.karts[0].guard == Race.Item.CONE and race.karts[0].item == Race.Item.OIL, "a second item can wait behind a raised one")
@@ -91,6 +91,18 @@ func _items(track: Track) -> void:
 	check(race.traps.size() == 1 and race.karts[0].guard == 0 and race.karts[0].item == Race.Item.OIL, "firing uses the raised one first")
 	_run(race, 90)
 	check(race.traps.size() == 1 and race.ahead_of(162.0, race.traps[0].dist) > 20.0, "cones fly forward and land")
+
+	race = _pair(track, 60.0)
+	var holder := race.karts[0]
+	race.give(holder, Race.Item.HONK)
+	check(holder.has_room(), "with one item there's room for another")
+	race.give(holder, Race.Item.CONE)
+	check(holder.item == Race.Item.HONK and holder.next_item == Race.Item.CONE and not holder.has_room(), "a second item waits its turn, and two are the most")
+	_send(race, true, false)
+	check(holder.item == Race.Item.CONE and holder.next_item == 0 and holder.has_room(), "first in, first out")
+	race.give(holder, Race.Item.FUEL)
+	_send(race, true, false)
+	check(holder.guard == Race.Item.CONE and holder.item == Race.Item.FUEL and not holder.has_room(), "a raised item counts as one of the two")
 
 	race = _pair(track, -20.0)
 	_fire(race, Race.Item.CONE, true)
