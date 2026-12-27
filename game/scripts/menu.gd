@@ -519,6 +519,7 @@ func _draw() -> void:
 			Ink.text(self, "GEOKART " + Updates.version(), middle, 36, Color(1.0, 0.85, 0.25), 8)
 			if Updates.possible():
 				Ink.text(self, Updates.said, middle + Vector2(0, 42), 24, Color.WHITE, 8)
+			_draw_diary(middle.y - 50.0)
 		Page.MAPS:
 			if TrackShelf.all().is_empty():
 				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)
@@ -543,6 +544,24 @@ func _draw() -> void:
 		draw_string(Ink.FONT, Vector2(rect.position.x + 16, y), line[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1.0, 0.85, 0.25))
 		draw_string(Ink.FONT, Vector2(rect.position.x + 100, y), line[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 30)
 		draw_string(Ink.FONT, Vector2(rect.position.x, y), line[2], HORIZONTAL_ALIGNMENT_RIGHT, rect.size.x - 16, 30)
+
+
+## In a browser: how the last visits ended, for a screenshot when a phone keeps reloading the page.
+func _draw_diary(bottom: float) -> void:
+	var visits := Diary.told()
+	if visits.is_empty():
+		return
+	var left := 800.0
+	var y := 124.0
+	Ink.text(self, "LAST VISITS: GAME + GRAPHICS + SOUND", Vector2(left + 215, y - 26), 24, Color(1.0, 0.85, 0.25), 8)
+	for visit: Array in visits:
+		var tall := visit.size() * 28.0 + 14.0
+		if y + tall > bottom:
+			break
+		Ink.plate(self, Rect2(left, y, size.x - left - 40, tall), Color(0.12, 0.07, 0.3, 0.92), 8)
+		for i in visit.size():
+			draw_string(Ink.FONT, Vector2(left + 24, y + 29 + i * 28), str(visit[i]), HORIZONTAL_ALIGNMENT_LEFT, size.x - left - 88, 22, Color(1.0, 0.85, 0.25) if i == 0 else Color.WHITE)
+		y += tall + 12.0
 
 
 func _lines(words: Array, top: float) -> void:

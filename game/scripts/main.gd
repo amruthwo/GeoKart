@@ -698,14 +698,19 @@ func _announce() -> void:
 		about = "%s, RACE %d OF 4" % [Cups.all()[Cups.run["cup"]]["name"] + (" CUP" if Cups.run["cup"] < Cups.LIST.size() else ""), int(Cups.run["race"]) + 1]
 	if track.weather > 0:
 		about += ", IN THE " + Weather.NAMES[track.weather]
+	_card.announce(_title(), Cups.where(_here), about)
+
+
+func _title() -> String:
 	var known := TRACKS.find(_here)
-	_card.announce(TRACK_NAMES[known] if known >= 0 else track.name.to_upper(), Cups.where(_here), about)
+	return TRACK_NAMES[known] if known >= 0 else track.name.to_upper()
 
 
 func _process(dt: float) -> void:
 	_watch_speed(dt)
 	if _from_phone:
 		_note_speed(dt)
+	Diary.keep(dt, _title(), "WAITING" if _waiting else ("RACING WITH FRIENDS" if _online else "RACING") if phase == Phase.RACING else Phase.keys()[phase], race.time if phase == Phase.RACING else 0.0)
 	if phase == Phase.RACING and not _waiting and not Curtain.up:
 		_card.pass_time(dt)
 	var pace := clampf(kart.speed / kart.top_speed, 0, 1)
@@ -760,6 +765,7 @@ func _load_track() -> void:
 	else:
 		var mine := TrackShelf.all().filter(func(t: Dictionary) -> bool: return t["id"] == custom_id)
 		Curtain.raise(get_tree(), "CUSTOM MAP" if _net.racing or mine.is_empty() else String(mine[0]["name"]).to_upper())
+	Diary.keep(9.0, TRACK_NAMES[known] if known >= 0 else "CUSTOM MAP", "LOADING", 0.0)
 	# Building a track holds everything up, so let the curtain reach the screen first.
 	for i in 3:
 		await get_tree().process_frame
