@@ -9,6 +9,9 @@ const REPEAT := 12         ## inputs in each message, so losing a few messages c
 const SPARE := 2           ## ticks of input the host should have in hand at the worst moments
 const PATIENCE := 45       ## ticks to run on without news from the host
 const SHARE := 6           ## after a correction, rest this many times as long as it took
+const DOUBT := 30          ## steps to wait for better news while the host is guessing what we do
+const HURRY := 4           ## extra ticks a step while catching up after a pause
+const LOST := 40           ## ticks behind the host that are too many to catch up on
 const SNAP := 7.0          ## meters. A correction this large is shown at once
 
 var race: Race
@@ -24,6 +27,10 @@ var _others: Array[KartInput] = []
 var _fresh := PackedByteArray()
 var _margins: Array[int] = []
 var _settle := 0
+var replays := false       ## the host drives our kart again when our input comes late. Hosts up to 0.2.2 don't
+var _lead := 0             ## how far ahead of the news we run when our input gets there in time
+var _doubt := 0
+var _guessed := false      ## the newest snapshot was made without our latest input
 var _notes: FileAccess     ## development builds only: why our kart was put somewhere else
 var _was := {}             ## tick: what we thought our kart was doing, for the notes
 var _rest := 0             ## steps to go before there's time for the next correction
@@ -98,6 +105,9 @@ func take(bytes: PackedByteArray) -> void:
 	if body.size() < race.karts.size() * INPUT_SIZE or body.size() % 4 != 0:
 		return
 	host_tick = bytes.decode_u32(0)
+	_guessed = bytes.decode_s16(4) < 0
+	if not _guessed:
+		_lead = tick - host_tick
 	_margins.append(bytes.decode_s16(4))
 	_fresh = body
 
@@ -110,10 +120,17 @@ func step(input: KartInput, dt: float) -> int:
 		nudges[i] *= exp(-9.0 * dt)
 		turns[i] *= exp(-9.0 * dt)
 	var before := race.pickups.waits.duplicate()
-	var count := 1 + _drift()
+	# After a pause, get back to the lead we had. Skipping those ticks would leave the host guessing what we did in them.
+	var behind := host_tick + _lead - tick
+	var hurry := replays and _guessed and _lead > 0 and behind > 0 and behind < LOST
+	if hurry:
+		_margins.clear()
+	var count := 1 + (mini(behind, HURRY) if hurry else _drift())
 	# Catching up takes longer the further behind this phone is, so without a limit a slow one would do little else.
 	_rest -= 1
-	if not _fresh.is_empty() and _rest <= 0:
+	# Once our input gets there, the host drives our kart again with it, so what it says before that isn't worth following.
+	_doubt = _doubt + 1 if replays and _guessed else 0
+	if not _fresh.is_empty() and _rest <= 0 and (_doubt == 0 or _doubt > DOUBT or behind >= LOST):
 		var start := Time.get_ticks_usec()
 		_correct(dt)
 		_rest = int((Time.get_ticks_usec() - start) / 1e6 * SHARE / dt)

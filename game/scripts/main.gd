@@ -1285,6 +1285,7 @@ func _restart_online() -> void:
 		_host = HostSync.new(race, guests)
 	else:
 		_guest = GuestSync.new(race, race.me)
+		_guest.replays = _net.race["replays"]
 	_set_up(plan["cars"], plan["looks"])
 	for i in race.humans:
 		race.karts[i].pace = 1.0
@@ -1401,6 +1402,9 @@ func _step_host(dt: float) -> void:
 			one.pace = 1.0
 			inputs.append(theirs if theirs else _own_input())
 	_host.step(inputs, dt)
+	for id: int in _host.nudges:
+		_views[id].nudge = _host.nudges[id]
+		_views[id].turned = _host.turns[id]
 	_heard.append_array(race.events.duplicate(true))
 	if _host.due():
 		var body := _host.snapshot()

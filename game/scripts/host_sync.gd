@@ -6,6 +6,10 @@ extends RefCounted
 const EVERY := 3        ## ticks between snapshots
 const SILENT := 90      ## ticks without a word before a CPU takes the wheel
 const TOO_EARLY := 120  ## ticks ahead that can't be right
+const REDO := 45        ## ticks a kart can be driven again when its input comes late
+const TOUCHED := 0.6    ## meters. Off by more than this, something else moved the kart, so leave it
+const FARTHEST := 6.0   ## meters a kart may be moved by driving it again
+const MOVING: Array[StringName] = [&"pos", &"yaw", &"travel", &"speed", &"vertical", &"shove", &"steer", &"drift_dir", &"drift_time", &"boost_time", &"stunt_time", &"stunt_kind", &"stunt_dir", &"stunts", &"pace", &"coins", &"hit_time", &"slick_time", &"red_time", &"grounded", &"on_grass", &"on_dirt", &"braking", &"hit", &"lap", &"lap_time", &"last_lap", &"progress", &"_drift_held", &"_ground", &"_tilt", &"_air", &"_hopping", &"_stunt_pending", &"_pad_window", &"_press_window"]
 
 class Seat:
 	var waiting := {}               ## tick: KartInput
@@ -14,6 +18,10 @@ class Seat:
 	var newest := 0
 	var heard := 0                  ## when anything last arrived
 	var gone := false
+	var before := {}                ## the kart as it was when input first went missing
+	var since := 0                  ## the last tick before that
+	var used: Array[KartInput] = [] ## what it was driven with from there
+	var real := {}                  ## tick: what turned out to be meant
 
 var race: Race
 var tick := 0
@@ -45,8 +53,10 @@ func take(id: int, bytes: PackedByteArray) -> void:
 				seat.waiting[at] = input
 		elif seat.missed.has(at):
 			seat.missed.erase(at)
+			seat.real[at] = input
 			if input.raise or input.fire:
 				_late[id] = input
+	_redo(id)
 
 
 ## True when a CPU should drive this kart for now.
@@ -79,12 +89,82 @@ func input_for(id: int) -> KartInput:
 
 
 func step(inputs: Array[KartInput], dt: float) -> void:
+	_dt = dt
+	for id: int in nudges:
+		nudges[id] *= exp(-9.0 * dt)
+		turns[id] *= exp(-9.0 * dt)
+	for id: int in seats:
+		var seat: Seat = seats[id]
+		if seat.before.is_empty() and seat.missed.has(tick + 1):
+			seat.since = tick
+			seat.before = _movement(race.karts[id])
+		if not seat.before.is_empty():
+			seat.used.append(inputs[id])
+			if seat.used.size() > REDO:
+				_forget(seat)
 	race.step(inputs, dt)
 	tick += 1
 	_inputs = inputs
 
 
 var _inputs: Array[KartInput] = []
+var _dt := 1.0 / 60.0
+var nudges := {}                    ## kart id: where to draw a kart that was just driven again, relative to where it is
+var turns := {}
+
+
+## A phone that stops for a moment sends its steering late, and by then the kart has gone on with the wheel held
+## still. The guest drove on properly, so it would be pushed sideways to where the host has it. Instead, the host
+## drives that kart again from there with what was really meant.
+func _redo(id: int) -> void:
+	var seat: Seat = seats[id]
+	if seat.before.is_empty():
+		return
+	for i in seat.used.size():
+		if seat.missed.has(seat.since + 1 + i):
+			return
+	var kart := race.karts[id]
+	var guessed := _drive_again(kart, seat, false)
+	var meant := _drive_again(kart, seat, true)
+	_forget(seat)
+	# A bump, a hit or a hook along the way can't be driven again without everyone else.
+	if guessed.pos.distance_to(kart.pos) > TOUCHED or absf(guessed.speed - kart.speed) > 2.0 or guessed.hit_time != kart.hit_time or kart.finish_time > 0.0:
+		return
+	if meant.lap != kart.lap or guessed.lap != kart.lap or meant.pos.distance_to(guessed.pos) > FARTHEST:
+		return
+	var shown: Vector3 = kart.pos + nudges.get(id, Vector3.ZERO)
+	var facing: float = kart.yaw + turns.get(id, 0.0)
+	for key in MOVING:
+		# Only what the steering changed, so a coin or a boost picked up meanwhile stays.
+		if key != &"hit" and meant.get(key) != guessed.get(key):
+			kart.set(key, meant.get(key))
+	kart.hit = race.track.locate(kart.pos, meant.hit.index)
+	nudges[id] = shown - kart.pos
+	turns[id] = wrapf(facing - kart.yaw, -PI, PI)
+
+
+func _drive_again(kart: KartSim, seat: Seat, truly: bool) -> KartSim:
+	var out := KartSim.new()
+	for key: StringName in [&"top_speed", &"accel", &"turn_rate", &"drift_rate", &"grip", &"drift_grip", &"boost_speed", &"weight"]:
+		out.set(key, kart.get(key))
+	for key in MOVING:
+		out.set(key, seat.before[key])
+	for i in seat.used.size():
+		out.step(seat.real.get(seat.since + 1 + i, seat.used[i]) if truly else seat.used[i], race.track, _dt)
+	return out
+
+
+func _movement(kart: KartSim) -> Dictionary:
+	var out := {}
+	for key in MOVING:
+		out[key] = kart.get(key)
+	return out
+
+
+func _forget(seat: Seat) -> void:
+	seat.before = {}
+	seat.used.clear()
+	seat.real.clear()
 
 
 func due() -> bool:

@@ -768,7 +768,7 @@ func start() -> void:
 	if role != Role.HOST or racing:
 		return
 	var spare: Array = range(Garage.CARS.size())
-	var plan := {"cars": [], "looks": [], "names": [], "ups": [], "seed": randi(), "people": players.size(), "laps": rules["laps"], "level": rules["level"], "track": rules["track"], "track_name": rules["track_name"], "look": rules["look"], "weather": Weather.settle(rules["weather"], rules["snowy"]), "mode": rules["mode"]}
+	var plan := {"cars": [], "looks": [], "names": [], "ups": [], "seed": randi(), "people": players.size(), "laps": rules["laps"], "level": rules["level"], "track": rules["track"], "track_name": rules["track_name"], "look": rules["look"], "weather": Weather.settle(rules["weather"], rules["snowy"]), "mode": rules["mode"], "replays": true}
 	for i in players.size():
 		var p := players[i]
 		p["seat"] = i
@@ -1011,7 +1011,7 @@ static func tidy_race(from: Dictionary) -> Dictionary:
 		if i < people:
 			ups.append(p["ups"])
 	var out := tidy_rules(from)
-	out.merge({"cars": cars, "looks": looks, "names": names, "ups": ups, "people": people, "seed": from["seed"], "seat": mini(_whole(from, "seat", SEATS - 1), people - 1)})
+	out.merge({"cars": cars, "looks": looks, "names": names, "ups": ups, "people": people, "seed": from["seed"], "seat": mini(_whole(from, "seat", SEATS - 1), people - 1), "replays": from.get("replays") is bool and from["replays"]})
 	return out
 
 

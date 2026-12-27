@@ -42,6 +42,7 @@ func _initialize() -> void:
 		_test_race("busy Wi-Fi", 0.02, 0.06, 0.05, 0.5)
 		_test_race("terrible Wi-Fi", 0.05, 0.15, 0.15, 1.2)
 		_test_leaving()
+		_test_late_steering()
 	if not "sync" in only:
 		_test_codes()
 		_test_tidy()
@@ -108,6 +109,7 @@ func _test_race(name: String, delay: float, jitter: float, loss: float, limit: f
 	var host := HostSync.new(real, [1])
 	var copy := new_race(track, 9)
 	var guest := GuestSync.new(copy, 1)
+	guest.replays = true
 	var up := Wire.new()
 	var down := Wire.new()
 	for wire: Wire in [up, down]:
@@ -142,7 +144,7 @@ func _test_race(name: String, delay: float, jitter: float, loss: float, limit: f
 			real.give(real.karts[1], (1 + n / 420 % 5) as Race.Item)
 		host.step(inputs, DT)
 		for e in real.events:
-			used += int(e[0] == "use" and e[1] == 1)
+			used += int(e[0] in ["use", "guard"] and e[1] == 1)
 		if host.due():
 			var sent := host.address(1, host.snapshot())
 			biggest = maxi(biggest, sent.size())
@@ -151,10 +153,12 @@ func _test_race(name: String, delay: float, jitter: float, loss: float, limit: f
 			guest.take(bytes)
 		var pressed := hands.drive(copy.karts[1], track)
 		copy.karts[1].pace = 1.0
+		# CPU drivers save their items, so press now and then whatever they think.
+		pressed.fire = pressed.fire or (n % 420 == 60 and copy.karts[1].item > 0)
 		guest.step(pressed, DT)
 		up.send(now, guest.message())
 		for e in guest.events:
-			uses += int(e[0] == "use" and e[1] == 1)
+			uses += int(e[0] in ["use", "guard"] and e[1] == 1)
 		var seen := copy.karts[1].pos + guest.nudges[1]
 		if n > 300:
 			ahead += guest.tick - host.tick
@@ -170,6 +174,46 @@ func _test_race(name: String, delay: float, jitter: float, loss: float, limit: f
 	check(missed < frames * 0.03, "%s: inputs reach the host in time" % name)
 	check(real.karts[1].progress > track.length, "%s: a guest can race" % name)
 	check(used > 4 and absi(uses - used) <= 2, "%s: item presses get through" % name)
+
+
+## Steering that comes late, all at once, should leave the kart where it would have been.
+func _test_late_steering() -> void:
+	var track := Track.load_file("res://tracks/test_loop.json")
+	for shoved: bool in [false, true]:
+		var on_time := HostSync.new(new_race(track, 9), [1])
+		var late := HostSync.new(new_race(track, 9), [1])
+		var kept: Array[PackedByteArray] = []
+		var off := 0.0
+		for n in 200:
+			var bytes := PackedByteArray([0, 0, 0, 0, 1])
+			bytes.encode_u32(0, n + 1)
+			var input := KartInput.new()
+			input.throttle = 1.0
+			input.steer = 0.7 * sin(n / 12.0)
+			bytes.append_array(GuestSync.pack(input))
+			on_time.take(1, bytes)
+			if n >= 150 and n < 170:
+				kept.append(bytes)
+			else:
+				if n == 170:
+					off = late.race.karts[1].pos.distance_to(on_time.race.karts[1].pos)
+					for one in kept:
+						late.take(1, one)
+				late.take(1, bytes)
+			for host: HostSync in [on_time, late]:
+				if n == 160 and shoved and host == late:
+					host.race.karts[1].shove = Vector3(12, 0, 0)
+				var inputs: Array[KartInput] = []
+				for i in 8:
+					inputs.append(host.input_for(1) if i == 1 else KartInput.new())
+				host.step(inputs, DT)
+			if n == 170:
+				var now := late.race.karts[1].pos.distance_to(on_time.race.karts[1].pos)
+				if shoved:
+					check(now > 0.5, "a shove in the meantime isn't undone")
+				else:
+					check(off > 0.2 and now < 0.02, "late steering puts the kart back where it belongs (%.2f m off, then %.3f)" % [off, now])
+					check(late.nudges[1].length() > 0.1, "and it slides there on the host's screen")
 
 
 func _test_leaving() -> void:
