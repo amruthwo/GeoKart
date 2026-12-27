@@ -648,6 +648,10 @@ func _show_step(dt: float) -> void:
 				_note("YANKED BACK %s!" % _name_of(e[2]), 1.6)
 			elif e[0] == "yank" and e[2] == race.me:
 				_note("%s HOOKED YOU!" % _name_of(e[1]), 1.6)
+			elif e[0] == "shoved" and e[1] == race.me:
+				# Whoever did it is often out of sight, and then it feels like a push from nowhere.
+				_note(("%s HONKED AT YOU!" if e[3] == 1 else "%s'S BUBBLES GOT YOU!") % _name_of(e[2]), 1.6)
+				_jolt = maxf(_jolt, 0.6)
 	_music.want = _music_pace()
 	if phase == Phase.TITLE:
 		# The race behind the menus never runs out. Time trials have no last lap, but an A to B road still ends.

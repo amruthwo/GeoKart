@@ -1022,6 +1022,8 @@ static func tidy_events(from: Array) -> Array[Array]:
 		if e is Array and e.size() >= 2 and e[0] is String and e[1] is int and e[1] >= 0 and e[1] < SEATS:
 			if e[0] == "yank" and not (e.size() == 3 and e[2] is int and e[2] >= 0 and e[2] < SEATS):
 				continue
+			if e[0] == "shoved" and not (e.size() == 4 and e[2] is int and e[2] >= 0 and e[2] < SEATS and e[3] is int):
+				continue
 			if e[0] in ["item", "use", "guard", "block", "snatch"] and not (e.size() == 3 and e[2] is int and e[2] >= 0 and e[2] < Race.Item.size()):
 				continue
 			if e[0] == "bump" and not (e.size() == 4 and e[2] is int and e[2] >= 0 and e[2] < SEATS and e[3] is float):

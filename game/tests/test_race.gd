@@ -158,6 +158,7 @@ func _items(track: Track) -> void:
 	_fire(race, Race.Item.HONK)
 	check(race.karts[1].speed < 14.0 and race.karts[1].shove.length() > 5.0 and race.karts[1].coins == 4, "road rage shoves and slows a neighbor")
 	check(race.karts[0].shove.length() < 0.1, "but not the honker")
+	check(["shoved", 1, 0, 1] in race.events, "and the neighbor is told who it was")
 
 	for guard: Race.Item in [Race.Item.NONE, Race.Item.CONE]:
 		race = _pair(track, 60.0)

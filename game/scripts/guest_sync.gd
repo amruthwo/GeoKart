@@ -24,6 +24,8 @@ var _others: Array[KartInput] = []
 var _fresh := PackedByteArray()
 var _margins: Array[int] = []
 var _settle := 0
+var _notes: FileAccess     ## development builds only: why our kart was put somewhere else
+var _was := {}             ## tick: what we thought our kart was doing, for the notes
 var _rest := 0             ## steps to go before there's time for the next correction
 
 
@@ -35,6 +37,8 @@ func _init(source: Race, seat: int) -> void:
 	turns.resize(race.karts.size())
 	for kart in race.karts:
 		_others.append(KartInput.new())
+	if OS.get_name() == "Android" and not OS.has_feature("public"):
+		_notes = FileAccess.open("user://sync_notes.txt", FileAccess.WRITE)
 
 
 # --- Inputs on the wire
@@ -122,6 +126,9 @@ func step(input: KartInput, dt: float) -> int:
 		_mine[tick] = sent
 		_mine.erase(tick - 200)
 		_run(dt)
+		if _notes:
+			_was[tick] = _doing()
+			_was.erase(tick - 200)
 		events.append_array(race.events.duplicate(true))
 		sent = held(sent)
 	race.pickups.changed.clear()
@@ -168,6 +175,8 @@ func _correct(dt: float) -> void:
 	var inputs := race.karts.size() * INPUT_SIZE
 	var ok := RaceState.read(race, _fresh.slice(inputs).to_float32_array())
 	if ok:
+		if _notes and _was.has(host_tick):
+			_compare(_was[host_tick], _doing(), unpack(_fresh, me * INPUT_SIZE))
 		for i in race.karts.size():
 			_others[i] = held(unpack(_fresh, i * INPUT_SIZE))
 		var until := tick
@@ -186,3 +195,29 @@ func _correct(dt: float) -> void:
 				nudges[i] = Vector3.ZERO
 				turns[i] = 0.0
 	_fresh = PackedByteArray()
+
+
+func _doing() -> Dictionary:
+	var k := race.karts[me]
+	return {"side": k.hit.lateral, "dist": k.hit.dist, "yaw": k.yaw, "travel": k.travel, "steer": k.steer, "speed": k.speed, "shove": k.shove.dot(k.hit.right), "drift": k.drift_dir, "hook": k.hook_target, "slick": k.slick_time, "hit": k.hit_time, "coins": k.coins, "air": not k.grounded}
+
+
+## Writes down the moment the host's version of our kart and ours part ways.
+func _compare(ours: Dictionary, theirs: Dictionary, used: KartInput) -> void:
+	var off: float = theirs["side"] - ours["side"]
+	var mine: KartInput = _mine.get(host_tick)
+	var steered := mine.steer if mine else 9.0
+	if absf(off) < 0.15 and absf(theirs["shove"] - ours["shove"]) < 0.5 and absf(steered - used.steer) < 0.1:
+		return
+	var near := []
+	for k in race.karts:
+		if k.id != me and k.pos.distance_to(race.karts[me].pos) < 12.0:
+			near.append([k.id, snappedf(k.pos.distance_to(race.karts[me].pos), 0.1), snappedf(k.hit.lateral - race.karts[me].hit.lateral, 0.1)])
+	var changed := ""
+	for key: String in ours:
+		var a: float = float(ours[key])
+		var b: float = float(theirs[key])
+		if absf(a - b) > 0.01:
+			changed += " %s %.2f>%.2f" % [key, a, b]
+	_notes.store_line("%d ahead %d right %.2f steering sent %.2f used %.2f drift %s/%s margin %s fps %d near %s |%s" % [host_tick, tick - host_tick, off, steered, used.steer, mine.drift if mine else "?", used.drift, _margins.slice(-3), Engine.get_frames_per_second(), near, changed])
+	_notes.flush()

@@ -36,6 +36,8 @@ swap("this._source.buffer=this.getSample().getAudioBuffer();", 'this._source.buf
 swap("this._source.start(this.startTime,this.offset+pauseTime)", "this._source.start(this.startTime,(this.offset+pauseTime)%Math.max(this._source.buffer.duration,0.001))")
 
 swap("updateSize:function(){const isFullscreen=", 'updateSize:function(){if(document.activeElement&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName))return 0;const isFullscreen=')
+# Room for an iPhone's camera, measured by the page itself (see head_include in export_presets.cfg).
+swap("width=Math.floor(window.innerWidth*scale);", "const sides=window.GEOKART_SIDES||[0,0];width=Math.floor((window.innerWidth-sides[0]-sides[1])*scale);canvas.style.marginLeft=`${sides[0]}px`;")
 swap("return GodotDisplayScreen.hidpi?window.devicePixelRatio||1:1", "return GodotDisplayScreen.hidpi?Math.min(window.devicePixelRatio||1,/iPad|iPhone|iPod|Android/.test(navigator.userAgent)?2:9):1")
 # Phones scroll the page to show whatever is being typed in, and iPhones zoom in on small letters. The game draws
 # the text itself, so its hidden text box stays near the top, where the keyboard never reaches.

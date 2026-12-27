@@ -541,6 +541,7 @@ func _shove_nearby(kart: KartSim, reach: float, push: float, slow: float, coins:
 		other.drift_dir = 0
 		other.coins = maxi(other.coins - coins, 0)
 		other.shield_time = 1.0
+		events.append(["shoved", other.id, kart.id, int(coins > 0)])
 
 
 ## Who an R/C car goes after: one place ahead, or one place behind. -1 when there's nobody still racing.

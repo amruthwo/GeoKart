@@ -224,7 +224,7 @@ func _test_tidy() -> void:
 	var p := Net.tidy_player({"name": "<b>Zoë\n; DROP", "car": 900, "paint": -4, "ups": [99, "x"], "seat": 88})
 	check(p["name"] == "BZO DROP" and p["car"] == Garage.CARS.size() - 1 and p["paint"] == 0 and p["ups"] == [4, 0, 0], "odd player details are put right (%s)" % p["name"])
 	check(Net.tidy_race({"cars": [1, 2], "looks": [], "names": [], "ups": [], "seed": 1}).is_empty(), "a broken race plan is refused")
-	check(Net.tidy_events([["hit", 99], ["item", 0, 55], "x", [], ["bump", 0, 1, 3.0], ["hit", 2]]).size() == 2, "odd events are dropped")
+	check(Net.tidy_events([["hit", 99], ["item", 0, 55], "x", [], ["bump", 0, 1, 3.0], ["hit", 2], ["shoved", 1, 99, 1], ["shoved", 1], ["shoved", 1, 0, 1]]).size() == 3, "odd events are dropped")
 	check(not Net.fits("[]".to_utf8_buffer()) and not Net.fits('{"name":"x","points":[[1,2]],"width":9,"verge":2}'.to_utf8_buffer()), "a file that isn't a track is refused")
 	check(Net.tidy_rules({"track": "shared:../../secrets"})["track"] == "", "a shared track can't point at another file")
 
