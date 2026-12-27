@@ -30,7 +30,7 @@ The game checks GitHub once a day and tells you when there's a new version. It s
 
 **iPhone, iPad or computer**
 
-Go to **[amruthwo.github.io/GeoKart](https://amruthwo.github.io/GeoKart/)**. To keep it, use **Share, Add to Home Screen** on an iPhone, or your browser's install button. After the first visit it plays offline. The browser version is brand new and doesn't have multiplayer or tilt steering.
+Go to **[amruthwo.github.io/GeoKart](https://amruthwo.github.io/GeoKart/)**. To keep it, use **Share, Add to Home Screen** on an iPhone, or your browser's install button. After the first visit it plays offline. The browser version doesn't have tilt steering, and it can join a friend's game but not host one.
 
 <h2 align="center"><img src="docs/manual/head_controls.webp" alt="Know your controls" width="900"></h2>
 
@@ -47,6 +47,8 @@ Go to **[amruthwo.github.io/GeoKart](https://amruthwo.github.io/GeoKart/)**. To 
 | **Change camera** | Pause menu | Y | C |
 | **Back on the road** | Pause menu | Select | R |
 | **Pause** | Pause button | Start | Escape |
+
+**Got two screens?** On handhelds like the Ayn Thor, the lower one shows the whole track and who's winning. Between races it holds your trophies, the garage and a bigger map for building tracks.
 
 <h2 align="center"><img src="docs/manual/head_garage.webp" alt="The garage" width="900"></h2>
 
@@ -122,7 +124,7 @@ The hills, streets, water, parks and buildings all come from map data, so you'll
 
 <h2 align="center"><img src="docs/manual/head_friends.webp" alt="Bring a friend" width="900"></h2>
 
-Up to eight players in the same room, each on their own Android device.
+Up to eight players in the same room, each on their own device. An Android phone hosts. Friends on an iPhone or a computer scan its code and race in the browser, even without internet.
 
 - **Same Wi-Fi?** One player taps HOST A GAME. Everyone else sees it, or types the code.
 - **No Wi-Fi?** Tap START A HOTSPOT, and race in a tent, on a train or in the back seat.
