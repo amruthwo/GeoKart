@@ -32,7 +32,7 @@ var _last_speed := 0.0
 var _slide := 0.0
 var _pitch := 0.0
 var _bank := 0.0
-var _skid_word := SkidWord.new()
+var _skid_word: SkidWord     ## only behind the player's own kart
 var _flames: Array[MeshInstance3D] = []
 var _body: Node3D
 var _cockpit: Node3D
@@ -95,6 +95,7 @@ func _ready() -> void:
 		add_child(_rival_engine)
 		_rival_engine.play(randf())
 		return
+	_skid_word = SkidWord.new()
 	add_child(_skid_word)
 	_headlight = SpotLight3D.new()
 	_headlight.position = Vector3(0, 0.9, -1.9)

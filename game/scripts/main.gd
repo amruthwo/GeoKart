@@ -99,6 +99,7 @@ var _coin_icon := CoinIcon.new()
 var _hud: Dictionary[String, Label] = {}
 var _seen_lap := 0
 var _style_quad := MeshInstance3D.new()
+var _world: Node3D
 var view := View.STANDARD
 var style := 1
 
@@ -179,6 +180,7 @@ func _ready() -> void:
 	car = clampi(saved.get_value("race", "car", 0), 0, Garage.CARS.size() - 1)
 	get_tree().quit_on_go_back = false
 	BackButton.listen()
+	GeoStore.sweep()
 	var theme: String = track.city.get("theme", "las_vegas" if not track.city.is_empty() else "")
 	var look: String = track.city.get("look", "")
 	_night = look == "night" or (theme == "las_vegas" and look == "")
@@ -194,6 +196,7 @@ func _ready() -> void:
 		"custom": world = CustomView.new()
 		"san_francisco": world = SanFranciscoView.new()
 		_: world = TrackView.new()
+	_world = world
 	add_child(world)
 	world.build(track)
 	Weather.dim(track.weather, _night, _sun, _env)
@@ -814,6 +817,8 @@ func _open_maker(redo := "", map := {}) -> void:
 	_menu.visible = false
 	get_viewport().disable_3d = true
 	set_physics_process(false)
+	if OS.has_feature("web"):
+		_world.queue_free()   # Memory is short there, and the map needs plenty.
 	_alerts.get_parent().add_child(_maker_screen)
 	if redo != "":
 		_maker_screen.rebuild(redo)
@@ -827,8 +832,12 @@ func _open_maker(redo := "", map := {}) -> void:
 		set_physics_process(true)
 		_maker_screen.queue_free()
 		_maker_screen = null
-		_menu.visible = true
 		Cups.playing = false
+		if OS.has_feature("web"):
+			open_page = Menu.Page.MAPS
+			_load_track()
+			return
+		_menu.visible = true
 		_menu.open(Menu.Page.MAPS))
 
 

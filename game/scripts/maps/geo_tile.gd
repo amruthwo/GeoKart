@@ -94,6 +94,7 @@ func _layer(end: int) -> void:
 			_: _skip(tag & 7)
 	var wanted: Array = WANTED[title]
 	var list := []
+	var known := {}   ## most features have the same few tags as others, so they share them
 	for i in range(0, features.size(), 2):
 		_p = features[i]
 		var stop := features[i + 1]
@@ -106,11 +107,21 @@ func _layer(end: int) -> void:
 				18:
 					var size := _int()
 					var last := _p + size
+					var pairs := _d.slice(_p, last)
+					if known.has(pairs):
+						tags = known[pairs]
+						_p = last
+						continue
 					while _p < last:
 						var key := keys[_int()]
 						var value := _int()
 						if key in wanted:
 							tags[key] = values[value]
+					# The ones left out are often numbers of their own, so what remains is what counts.
+					if not known.has(tags):
+						known[tags] = tags
+					tags = known[tags]
+					known[pairs] = tags
 				24: type = _int()
 				34:
 					var size := _int()

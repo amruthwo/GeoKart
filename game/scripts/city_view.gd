@@ -126,12 +126,15 @@ func _build_buildings() -> void:
 	for b: Dictionary in track.city["buildings"]:
 		var key := Vector2i(floori(b["p"][0] / CHUNK), floori(b["p"][1] / CHUNK))
 		if not chunks.has(key):
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			st.set_material(material)
-			chunks[key] = st
-		_add_building(chunks[key], b)
-	for st: SurfaceTool in chunks.values():
+			chunks[key] = []
+		chunks[key].append(b)
+	# One chunk at a time: unfinished shapes take up a lot of memory, which a browser never gives back.
+	for key: Vector2i in chunks:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_material(material)
+		for b: Dictionary in chunks[key]:
+			_add_building(st, b)
 		var node := MeshInstance3D.new()
 		node.mesh = st.commit()
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -57,8 +57,11 @@ func _exit_tree() -> void:
 
 func _process(_dt: float) -> void:
 	# Lift the page out from behind an on-screen keyboard.
-	var typing := (_name_box and _name_box.has_focus()) or (_code_box and _code_box.has_focus())
-	position.y = -minf(DisplayServer.virtual_keyboard_get_height() * 0.5, 190.0) if typing and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0.0
+	var box: LineEdit = _name_box if _name_box and _name_box.has_focus() else _code_box if _code_box and _code_box.has_focus() else null
+	if OS.has_feature("web"):
+		position.y = -WebKeys.lift(box)
+	else:
+		position.y = -minf(DisplayServer.virtual_keyboard_get_height() * 0.5, 190.0) if box and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0.0
 	queue_redraw()
 	if _wanted != "" and _role == Net.Role.OFF:
 		_find_wanted()
@@ -370,7 +373,7 @@ func _draw_door() -> void:
 	if not Net.can_host():
 		Ink.plate(self, Rect2(middle - 212, 150, 424, 330), Color(0.12, 0.07, 0.3, 0.92), 10)
 		Ink.text(self, "HOW TO JOIN", Vector2(middle, 194), 44, GOLD)
-		var steps := ["A FRIEND HOSTS A GAME", "IN THE ANDROID APP", "", "GET ON THE SAME WI-FI,", "THEN SCAN THEIR QR CODE", "OR TYPE THEIR JOIN CODE"]
+		var steps := ["A FRIEND HOSTS A GAME", "IN THE ANDROID APP", "", "GET ON THE SAME WI-FI,", "THEN TYPE THEIR JOIN CODE", "OR SCAN THEIR QR CODE"]
 		for i in steps.size():
 			Ink.text(self, steps[i], Vector2(middle, 252 + i * 36), 27, Color.WHITE, 6)
 		return
@@ -397,10 +400,10 @@ func _draw_page() -> void:
 	var side := 250.0
 	var at := Vector2(354 - side / 2.0, size.y - side - 170.0)
 	Ink.plate(self, Rect2(at - Vector2(130, 44), Vector2(side + 260, side + 100)), Color(0.12, 0.07, 0.3, 0.96), 10)
-	Ink.text(self, "IPHONE OR LAPTOP? SCAN TO PLAY IN YOUR BROWSER", at + Vector2(side / 2.0, -20), 23, GOLD, 6)
+	Ink.text(self, "IPHONE OR LAPTOP ON THIS WI-FI? SCAN TO PLAY", at + Vector2(side / 2.0, -20), 23, GOLD, 6)
 	QrCode.draw(self, _page_qr, Rect2(at, Vector2.ONE * side))
 	draw_string(PLAIN, at + Vector2(-125, side + 27), _page, HORIZONTAL_ALIGNMENT_CENTER, side + 250, 24)
-	var words := "GET ON THE SAME WI-FI FIRST"
+	var words := "GOT GEOKART ON YOUR HOME SCREEN? TYPE THE JOIN CODE THERE"
 	if net.door and net.door.failed:
 		words = "THIS PHONE COULDN'T GET THE PAGE READY. IS IT FULL?"
 	elif net.door and not net.door.ready:

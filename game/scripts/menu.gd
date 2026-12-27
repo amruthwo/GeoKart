@@ -58,12 +58,12 @@ var _page: Control          ## a page with its own buttons: garage or multiplaye
 var _left := {}             ## page: the button that was highlighted on it
 var _returning := false
 var _garage_below: GaragePage
+var _laid_out := Vector2.ZERO   ## the size the page was made for
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	resized.connect(func() -> void: open(page))
 
 
 func _exit_tree() -> void:
@@ -84,6 +84,9 @@ func _clear_below() -> void:
 
 
 func _process(_dt: float) -> void:
+	# A browser's window shrinks for the keyboard. Starting over then would take the text box away.
+	if size != _laid_out and not get_viewport().gui_get_focus_owner() is LineEdit:
+		open(page)
 	if visible:
 		queue_redraw()
 
@@ -137,6 +140,7 @@ func open(value: Page) -> void:
 		_left[page] = held.words
 	var again := _returning or value == page
 	page = value
+	_laid_out = size
 	if page == Page.HOME:
 		Hotspot.stop()   # It stays on between games, so friends only join it once.
 	_go = null

@@ -124,7 +124,7 @@ The hills, streets, water, parks and buildings all come from map data, so you'll
 
 <h2 align="center"><img src="docs/manual/head_friends.webp" alt="Bring a friend" width="900"></h2>
 
-Up to eight players in the same room, each on their own device. An Android phone hosts. Friends on an iPhone or a computer scan its code and race in the browser, even without internet.
+Up to eight players in the same room, each on their own device. An Android phone hosts. Friends on an iPhone or a computer scan its code and race in the browser, even without internet. With GeoKart on an iPhone's Home Screen, type the join code there instead, and the race stays full screen.
 
 - **Same Wi-Fi?** One player taps HOST A GAME. Everyone else sees it, or types the code.
 - **No Wi-Fi?** Tap START A HOTSPOT, and race in a tent, on a train or in the back seat.

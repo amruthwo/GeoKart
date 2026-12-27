@@ -38,6 +38,7 @@ var _maker: TrackMaker
 var _task := -1
 var _ticket := 0               ## so late answers to old questions are ignored
 var _card: Control
+var _title: LineEdit
 var _made := {}
 var _made_id := ""
 var _held := 0.0              ## how long the D-pad has been down
@@ -212,6 +213,11 @@ static func _stick(id: int, across: JoyAxis, down: JoyAxis) -> Vector2:
 
 func _process(dt: float) -> void:
 	_steer_pad(dt)
+	if OS.has_feature("web"):
+		if _card:
+			_card.position.y = -WebKeys.lift(_title if _title.has_focus() else null)
+		elif _search.has_focus():
+			WebKeys.lift(_search)
 	for i in 3:
 		_tabs[i].color = RED if i == way else PURPLE
 	_undo.disabled = _stops.is_empty() and _line.is_empty()
@@ -547,6 +553,7 @@ func _show_card() -> void:
 	title.size = Vector2(480, 58)
 	title.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.text_submitted.connect(func(_t: String) -> void: title.release_focus())
+	_title = title
 	_card.add_child(title)
 	for i in 3:
 		var pick := InkButton.make(LOOKS[i].to_upper(), Rect2(box.position + Vector2(96 + i * 160, 212), Vector2(146, 54)), RED if LOOKS[i] == _made["city"]["look"] else PURPLE, Callable(), InkButton.Look.PLATE, 28)

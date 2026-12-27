@@ -83,8 +83,11 @@ html = swap(html, "</head>", SHIM + "</head>")
 config = re.search(r"const GODOT_CONFIG = (\{.*\});", html)
 settings = json.loads(config[1])
 settings.pop("serviceWorker", None)
-settings["fileSizes"]["index.pck"] = settings["fileSizes"].pop(settings.pop("mainPack", "index.pck"))
-html = html.replace(config[1], json.dumps(settings))
+settings.pop("mainPack")
+settings["fileSizes"] = {"index.wasm": settings["fileSizes"]["index.wasm"], "index.pck": next(web.glob("phone-*.pck")).stat().st_size}
+# There's only one data file here, already the kind for phones.
+html, cut = re.subn(r"const GODOT_CONFIG = \{.*\};\nif \(.*mainPack = .*;", lambda _: f"const GODOT_CONFIG = {json.dumps(settings)};", html)
+assert cut == 1
 html = re.sub(r'<link[^>]*rel="manifest"[^>]*>', "", html)
 
 (out / "page.html").write_text(html)

@@ -18,7 +18,7 @@ const SERVICES := "https://raw.githubusercontent.com/amruthwo/GeoKart/main/servi
 const AGENT := "User-Agent: GeoKart (github.com/amruthwo/GeoKart)"   ## the services ask apps to say who they are
 const FOLDER := "user://maps/"
 const DEEPEST := 14
-const KEEP := 48             ## tiles held in memory
+static var _keep := 24 if OS.has_feature("web") else 48   ## tiles held in memory
 const KEEP_FILES := 400
 const KEEP_FOUND := 200      ## places looked up before
 const PAUSE := 1100          ## milliseconds between searches, at least
@@ -96,6 +96,14 @@ static func use_services(told: Variant) -> void:
 func _exit_tree() -> void:
 	for id in _tasks:
 		WorkerThreadPool.wait_for_task_completion(id)
+
+
+## Clears out the map tiles that versions before 0.2.1 saved in browsers.
+static func sweep() -> void:
+	if OS.has_feature("web") and DirAccess.dir_exists_absolute(FOLDER):
+		for f in DirAccess.get_files_at(FOLDER):
+			if f.get_extension() in ["pbf", "png", "jpg"]:
+				DirAccess.remove_absolute(FOLDER + f)
 
 
 ## Deletes the oldest downloads when there are many.
@@ -267,7 +275,8 @@ func _run(work: Callable) -> void:
 static func _bytes(path: String, body: PackedByteArray) -> PackedByteArray:
 	if body.is_empty() and FileAccess.file_exists(path):
 		return FileAccess.get_file_as_bytes(path)
-	var file := FileAccess.open(path, FileAccess.WRITE)
+	# A browser remembers downloads by itself, and holds everything the game saves in memory.
+	var file := FileAccess.open(path, FileAccess.WRITE) if not OS.has_feature("web") else null
 	if file:
 		file.store_buffer(body)
 	return body
@@ -287,11 +296,11 @@ func _done_map(key: Vector3i, entry: Dictionary) -> void:
 	entry["mesh"] = mesh
 	entry.erase("arrays")
 	tiles[key] = entry
-	if tiles.size() > KEEP:
+	if tiles.size() > _keep:
 		for old: Vector3i in tiles.keys():
 			if not (old in _wanted) and not (Vector2i(old.x, old.y) in _needs):
 				tiles.erase(old)
-				if tiles.size() <= KEEP * 3 / 4:
+				if tiles.size() <= _keep * 3 / 4:
 					break
 	loaded.emit(key)
 	_check_needs()
