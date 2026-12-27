@@ -1,0 +1,30 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GeoKart connection test</title>
+<style>body{font:20px system-ui;background:#1a0f40;color:#fff;margin:0;padding:24px}input,button{font:inherit;padding:12px;border-radius:8px;border:0;margin:6px 6px 6px 0}button{background:#ffd23f}pre{white-space:pre-wrap;font-size:17px;line-height:1.5}</style></head><body>
+<h2>GeoKart connection test</h2><label>Address on the other phone<br><input id="at" inputmode="decimal" placeholder="192.168.1.20"></label><button id="go">TEST</button><pre id="out"></pre>
+<script>
+const FP="40:C5:25:1C:F6:27:AD:94:B5:E7:F8:1B:0C:32:A6:6B:C0:73:CD:25:60:2A:BE:DC:D3:DF:02:27:1F:65:06:D2",out=document.getElementById('out'),at=document.getElementById('at'),lines=[];
+const say=t=>{lines.push(t);out.textContent=lines.join('\n');console.log('RTC '+t)};
+at.value=location.hash.slice(1)||localStorage.at||'';
+const speed=()=>{const t=performance.now();let x=1;for(let i=0;i<2e7;i++)x=(x*16807+i)|0;window.sink=x;return Math.round(performance.now()-t)};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function echo(ch,name){const trips=[],sent=new Map();let n=0;ch.onmessage=e=>{const k=new Uint32Array(e.data)[0];if(sent.has(k)){trips.push(performance.now()-sent.get(k));sent.delete(k)}};
+ for(let i=0;i<240;i++){const b=new Uint32Array(200);b[0]=++n;sent.set(n,performance.now());ch.send(b.buffer);await wait(33)}
+ await wait(500);trips.sort((a,b)=>a-b);const p=q=>trips.length?trips[Math.floor((trips.length-1)*q)].toFixed(0):'-';
+ say(name+': there and back in '+p(.5)+' ms, 95% under '+p(.95)+', slowest '+p(1)+', lost '+sent.size+' of '+n)}
+async function run(){lines.length=0;const host=at.value.trim();try{localStorage.at=host}catch(e){}
+ say((window.isSecureContext?'Secure':'NOT secure')+' page. Speed test: '+[speed(),speed(),speed()].join(', ')+' ms');
+ if(!/^\d+\.\d+\.\d+\.\d+$/.test(host)){say('Type the address first');return}
+ const rnd=[...crypto.getRandomValues(new Uint8Array(20))].map(b=>(b%36).toString(36)).join(''),name='geokart'+rnd,began=performance.now();
+ const pc=new RTCPeerConnection();window.pc=pc;
+ const sure=pc.createDataChannel('game'),quick=pc.createDataChannel('race',{ordered:false,maxRetransmits:0});sure.binaryType=quick.binaryType='arraybuffer';
+ pc.oniceconnectionstatechange=()=>say('Connection: '+pc.iceConnectionState);
+ const opened=Promise.all([sure,quick].map(c=>new Promise(r=>c.onopen=r)));
+ await pc.setLocalDescription(await pc.createOffer());
+ await pc.setRemoteDescription({type:'answer',sdp:['v=0','o=- 1 1 IN IP4 0.0.0.0','s=-','t=0 0','a=ice-lite','a=group:BUNDLE 0','m=application 24645 UDP/DTLS/SCTP webrtc-datachannel','c=IN IP4 '+host,'a=mid:0','a=ice-ufrag:'+name,'a=ice-pwd:'+name,'a=fingerprint:sha-256 '+FP,'a=setup:passive','a=sctp-port:5000','a=max-message-size:262144','a=candidate:1 1 UDP 2130706431 '+host+' 24645 typ host','a=end-of-candidates',''].join('\r\n')});
+ const ok=await Promise.race([opened.then(()=>1),wait(15000)]);
+ if(!ok){say('FAILED: no connection after 15 seconds');return}
+ say('CONNECTED in '+Math.round(performance.now()-began)+' ms');
+ await echo(sure,'Reliable');await echo(quick,'Quick');
+ say('DONE');sure.send(JSON.stringify([navigator.userAgent,navigator.standalone,...lines]))}
+document.getElementById('go').onclick=()=>run().catch(e=>say('FAILED: '+e));if(location.hash.length>1)run().catch(e=>say('FAILED: '+e));
+</script></body></html>
