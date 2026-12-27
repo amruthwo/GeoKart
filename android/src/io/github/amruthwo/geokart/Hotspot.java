@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * A hotspot for playing where there's no Wi-Fi. It has no internet, and it stops when the game closes.
- * Android 16 lets a game choose the name and password, but Samsung phones say yes and then use their own. From
+ * Android 16 lets a game choose the name and password, but Samsung phones say yes and then use their own, so they start with the next way. From
  * Android 10, Wi-Fi Direct lets us choose too, though Wi-Fi has to be on and the name has to begin with
  * DIRECT-xx. Anything older makes up both.
  */
@@ -36,7 +36,8 @@ public final class Hotspot {
 		final int mine = ++turn;
 		main().post(new Runnable() {
 			@Override public void run() {
-				if (Build.VERSION.SDK_INT >= 36) named(context, wantName, wantPassword, mine);
+				boolean ignoresNames = "samsung".equalsIgnoreCase(Build.MANUFACTURER) && wifi(context).isWifiEnabled();
+				if (Build.VERSION.SDK_INT >= 36 && !ignoresNames) named(context, wantName, wantPassword, mine);
 				else direct(context, wantName, wantPassword, mine);
 			}
 		});

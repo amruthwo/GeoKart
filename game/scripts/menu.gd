@@ -153,8 +153,10 @@ func open(value: Page) -> void:
 	var again := _returning or value == page
 	page = value
 	_laid_out = size
-	if page == Page.HOME:
-		Hotspot.stop()   # It stays on between games, so friends only join it once.
+	# It stays on between games, so friends only join it once. A menu that was just made lays out its home page even
+	# when it's hidden behind a race, and that must not cut everyone off.
+	if page == Page.HOME and net and net.role == Net.Role.OFF:
+		Hotspot.stop()
 	_go = null
 	_page = null
 	_update = null
