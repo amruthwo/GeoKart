@@ -3,6 +3,7 @@ extends Control
 ## Warns about what's coming from behind, shows the slipstream, and marks who a tow hook would grab.
 
 const GOLD := Color(1.0, 0.82, 0.2)
+const LINES := 34
 const RED := Color(1.0, 0.2, 0.25)
 
 var race: Race
@@ -10,6 +11,9 @@ var camera: Camera3D
 var _sound := AudioStreamPlayer.new()
 var _quiet_until := 0
 var _danger := 0.0
+var _pull := 0.0       ## how close the slipstream is to a boost, from 0 to 1
+var _burst := 0.0      ## fades after the boost comes
+var _rush := 0.0       ## how far the lines have run
 
 
 func _ready() -> void:
@@ -21,9 +25,19 @@ func _ready() -> void:
 	add_child(_sound)
 
 
-func _process(_dt: float) -> void:
-	if visible:
-		queue_redraw()
+func _process(dt: float) -> void:
+	if not visible:
+		return
+	if race:
+		var kart := race.karts[race.me]
+		var share := clampf(kart.draft_time / (Race.DRAFT_TIME_HELPED if race.helped else Race.DRAFT_TIME), 0.0, 1.0)
+		if _pull > 0.8 and share < 0.2 and kart.boost_time > 0.0:
+			_burst = 1.0
+			_pull = 0.0
+		_pull = move_toward(_pull, share, dt * 4.0)
+		_burst = move_toward(_burst, 0.0, dt * 2.2)
+		_rush += dt * (0.9 + 2.6 * maxf(_pull, _burst))
+	queue_redraw()
 
 
 func _draw() -> void:
@@ -32,8 +46,7 @@ func _draw() -> void:
 	var kart := race.karts[race.me]
 	var now := Time.get_ticks_msec()
 	var hunted := race.chasers.any(func(c: Race.Chaser) -> bool: return race.drone_gap(c, kart) < INF)
-	if kart.drafting and not hunted:
-		_draw_slipstream(kart)
+	_draw_slipstream()
 	_draw_hook(kart)
 	if kart.red_time > 0.0 and not hunted:
 		ItemArt.icon(self, Race.Item.RED, Vector2(size.x / 2.0, size.y * 0.25), 62.0)
@@ -103,20 +116,30 @@ func _draw_threat(threat: Array, at: Vector2, now: int) -> void:
 	Ink.text(self, Units.near(threat[1]), at + Vector2(0, r + 12), 24)
 
 
-func _draw_slipstream(kart: KartSim) -> void:
-	var share := clampf(kart.draft_time / (Race.DRAFT_TIME_HELPED if race.helped else Race.DRAFT_TIME), 0.0, 1.0)
+## Lines of rushing air around the edges. Few and faint at first, then more, longer and faster until the boost.
+func _draw_slipstream() -> void:
+	var share := maxf(_pull, _burst)
+	if share < 0.02:
+		return
 	var middle := Vector2(size.x / 2.0, size.y * 0.52)
-	var t := Time.get_ticks_msec() * 0.0022
-	for i in 22:
-		var angle := TAU * i / 22.0 + 0.4 * sin(i * 7.3)
-		var run := fmod(t + i * 0.37, 1.0)
-		var way := Vector2(cos(angle) * 1.45, sin(angle))
-		var near := size.y * (0.3 + 0.42 * run)
-		draw_line(middle + way * near, middle + way * (near + 46.0 + 70.0 * share), Color(0.8, 0.95, 1.0, (0.2 + 0.45 * share) * sin(run * PI)), 3.0 + 3.0 * share, true)
-	var at := Vector2(size.x / 2.0, size.y * 0.25)
-	Ink.text(self, "SLIPSTREAM", at, 30, Color(0.75, 0.95, 1.0))
-	draw_rect(Rect2(at + Vector2(-82, 22), Vector2(164, 12)), Color(Ink.DARK, 0.8))
-	draw_rect(Rect2(at + Vector2(-79, 25), Vector2(158 * share, 6)), Color(0.5, 0.9, 1.0))
+	var strong := share * share
+	for i in LINES:
+		# Each line joins in at its own moment. The order jumps around the circle, so they fill in evenly.
+		var here := clampf(share * 1.5 - 0.6 * float(i * 7 % LINES) / LINES, 0.0, 1.0)
+		if here <= 0.0:
+			continue
+		var angle := TAU * i / LINES + 0.4 * sin(i * 7.3)
+		var run := fposmod(_rush + i * 0.37, 1.0)
+		var way := Vector2(cos(angle) * 1.7, sin(angle))
+		var from := middle + way * size.y * (0.37 - 0.09 * strong + 0.2 * run)
+		var to := from + way * size.y * (0.06 + 0.2 * strong + 0.1 * _burst)
+		var across := way.orthogonal().normalized() * (1.8 + 5.7 * strong)
+		var tone := Color(0.72, 0.93, 1.0).lerp(Color.WHITE, strong)
+		var seen := (0.35 + 0.6 * strong) * here * sin(run * PI)
+		# Sharp toward the middle, wide and bright at the outside, with an ink edge to show up against the sky.
+		var edge := across + across.normalized() * (1.0 + 2.5 * strong)
+		draw_polygon(PackedVector2Array([from, to + edge, to - edge]), PackedColorArray([Color(Ink.DARK, 0.0), Color(Ink.DARK, seen * 0.55), Color(Ink.DARK, seen * 0.55)]))
+		draw_polygon(PackedVector2Array([from, to + across, to - across]), PackedColorArray([Color(tone, 0.0), Color(tone, minf(seen * 1.4, 1.0)), Color(tone, minf(seen * 1.4, 1.0))]))
 
 
 func _draw_hook(kart: KartSim) -> void:

@@ -33,7 +33,14 @@ func _run() -> void:
 			0:
 				other.place(m.track, 431.0, 0.0)
 				me.drafting = true
-				me.draft_time = 0.7
+				# Growing stronger, then the moment it pays off.
+				for k in 4:
+					me.draft_time = [0.5, 1.0, 1.65, 0.0][k]
+					me.boost_time = float(k == 3)
+					for f in (2 if k == 3 else 40):
+						await process_frame
+					await RenderingServer.frame_post_draw
+					root.get_texture().get_image().save_png("%s/al_slip_%d.png" % [OS.get_cmdline_user_args()[0], k])
 			1:
 				other.place(m.track, 398.0, -2.0)
 				other.guard = Race.Item.CONE

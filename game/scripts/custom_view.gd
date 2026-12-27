@@ -6,6 +6,8 @@ var _kit := {}
 var _far := Node3D.new()       ## hills and clouds, which stay as far away as the horizon
 var _sky := Node3D.new()
 var _birds: Array[Node3D] = []
+var _side: SideRoads         ## the streets around the race
+var _details: Details
 var _roof_spots := {}          ## what stands on the roofs
 var _prop_paint: ShaderMaterial
 var _facade := "parts"        ## "parts" builds walls from Walls. Others have a shader to themselves
@@ -36,6 +38,7 @@ func _building_material() -> ShaderMaterial:
 func _build_extras() -> void:
 	super._build_extras()
 	_build_streets()
+	_details = Details.make(track, _kit, _side)
 	_build_props()
 	_build_details()
 	_build_spans()
@@ -759,11 +762,11 @@ func _build_ground() -> void:
 
 
 func _build_details() -> void:
-	var details := Details.make(track, _kit)
+	var details := _details
 	for kind: String in details.spots:
 		var small := kind in ["tuft", "wildflowers", "flock", "bin", "bollards", "rock", "bush", "streetsign"]
-		var large := kind in ["barn", "redbarn", "silo", "windpump", "farmhouse", "windmill", "pole", "butte", "arch", "sequoia", "chimney", "geyser", "hoodoo"]
-		var model := Roadside.bake(Roadside.make(kind, _dark()), 0.05 if kind in ["tuft", "wildflowers", "corn"] else 0.0)
+		var large := kind in ["barn", "redbarn", "silo", "windpump", "farmhouse", "windmill", "pole", "butte", "arch", "sequoia", "chimney", "geyser", "hoodoo"] or kind.begins_with("tree")
+		var model := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012) if kind.begins_with("tree") else Roadside.bake(Roadside.make(kind, _dark()), 0.05 if kind in ["tuft", "wildflowers", "corn"] else 0.0)
 		_spread(model, details.spots[kind], 90.0 if small else (420.0 if large else 190.0), large)
 	var wire := BoxMesh.new()
 	wire.size = Vector3.ONE
@@ -776,7 +779,7 @@ func _build_details() -> void:
 
 func _build_props() -> void:
 	var spots := {}
-	for p: Array in track.city.get("props", []):
+	for p: Array in _details.props:
 		if not spots.has(p[0]):
 			spots[p[0]] = [] as Array[Transform3D]
 		spots[p[0]].append(Transform3D(Basis(Vector3.UP, p[4]), Vector3(p[1], p[2], p[3])))
@@ -913,77 +916,67 @@ func _build_bunting(spans: Array[Transform3D]) -> void:
 
 # --- Streets, bridges and tunnels
 func _build_streets() -> void:
+	_side = SideRoads.make(track)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scripts/street.gdshader")
 	m.set_shader_parameter("night", float(_dark()))
-	var chunks := {}
-	var pillars: Array[Transform3D] = []
+	m.set_shader_parameter("noise_tex", _noise)
+	for parts: SideRoads.Chunk in _side.chunks.values():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = parts.spots
+		arrays[Mesh.ARRAY_NORMAL] = parts.ups
+		arrays[Mesh.ARRAY_TEX_UV] = parts.uv
+		arrays[Mesh.ARRAY_TEX_UV2] = parts.uv2
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = m
+		add_child(node)
+	var concrete := Color(0.55, 0.54, 0.55)
+	if not _side.pillars.is_empty():
+		_multimesh(_cone(0.8, 0.8, 1.0, concrete), _side.pillars, Vector3.ZERO)
+	if not _side.beams.is_empty():
+		var beam := BoxMesh.new()
+		beam.material = _flat_material(concrete)
+		_multimesh(beam, _side.beams, Vector3.ZERO)
+	_build_barriers()
+	_park_cars()
+
+
+## Striped boards across the ends of roads that are closed.
+func _build_barriers() -> void:
+	if _side.barriers.is_empty():
+		return
+	var boards: Array[Transform3D] = []
+	var colors := PackedColorArray()
+	for t in _side.barriers:
+		for row in 2:
+			for k in 6:
+				boards.append(t.translated_local(Vector3((k - 2.5) / 6.0, 0.55 + row * 0.55, 0)).scaled_local(Vector3(1.0 / 6.0, 0.36, 0.12)))
+				colors.append(Color(0.95, 0.35, 0.1) if (k + row) % 2 else Color(0.95, 0.95, 0.92))
+	var paint := StandardMaterial3D.new()
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	_colored(BoxMesh.new(), boards, colors, paint)
+
+
+func _park_cars() -> void:
 	var cars: Array[Transform3D] = []
 	var paints := PackedColorArray()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
-	for s: Array in track.city.get("streets", []):
-		var key := Vector2i(floori(s[2] / 170.0), floori(s[4] / 170.0))
-		if not chunks.has(key):
-			var fresh := SurfaceTool.new()
-			fresh.begin(Mesh.PRIMITIVE_TRIANGLES)
-			chunks[key] = fresh
-		var st: SurfaceTool = chunks[key]
-		var half: float = s[0] / 2.0
-		var kind := int(s[1])
-		var count := (s.size() - 2) / 3
-		var walked := 0.0
-		var before := []
-		for i in count:
-			var c := Vector3(s[2 + i * 3], s[3 + i * 3], s[4 + i * 3])
-			var n := mini(i + 1, count - 1)
-			var b := maxi(n - 1, 0)
-			var way := Vector3(s[2 + n * 3] - s[2 + b * 3], 0, s[4 + n * 3] - s[4 + b * 3]).normalized()
-			var right := Vector3(-way.z, 0, way.x)
-			var now := [c - right * half, c + right * half, walked, c]
-			if i > 0:
-				walked += (before[3] as Vector3).distance_to(c)
-				now[2] = walked
-				_street_quad(st, before[0], before[1], now[1], now[0], half, before[2], walked, false)
-				if kind > 0:
-					for side in 2:
-						var a: Vector3 = before[side]
-						var d: Vector3 = now[side]
-						var rail := Vector3.UP * (0.8 if kind == 2 else 0.0)
-						var a_low := a - Vector3.UP * 1.0
-						var d_low := d - Vector3.UP * 1.0
-						if kind == 1 and not _on_track(Vector2(a.x, a.z), track.half_width + track.verge + 4.0, -INF, a.y - 3.0):
-							a_low.y = minf(_ground_at(a.x, a.z) - 1.0, a.y - 0.2)
-							d_low.y = minf(_ground_at(d.x, d.z) - 1.0, d.y - 0.2)
-						_street_quad(st, a_low, a + rail, d + rail, d_low, half, 0, 1, true)
-				if kind == 2:
-					var drop := Vector3.UP
-					_street_quad(st, before[0] - drop, before[1] - drop, now[1] - drop, now[0] - drop, half, 0, 1, true)
-					if i % 4 == 2:
-						var floor_y := _ground_at(c.x, c.z) - 0.5
-						if c.y - floor_y > 2.5 and not _on_track(Vector2(c.x, c.z), track.half_width + track.verge + 1.5):
-							pillars.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1, (c.y - 1.0 - floor_y), 1)), Vector3(c.x, (c.y - 1.0 + floor_y) / 2.0, c.z)))
-				elif kind == 0 and half > 2.4 and i % 2 == 0 and rng.randf() < 0.3 and cars.size() < 260:
-					var side := 1.0 if rng.randf() < 0.5 else -1.0
-					cars.append(Transform3D(Basis(Vector3.UP, atan2(way.x, way.z)), c + right * side * (half - 1.4)))
-					paints.append([Color(0.92, 0.92, 0.94), Color(0.2, 0.22, 0.28), Color(0.75, 0.16, 0.16), Color(0.2, 0.4, 0.75), Color(0.68, 0.7, 0.74), Color(0.95, 0.75, 0.15)][rng.randi() % 6])
-			before = now
-	for st: SurfaceTool in chunks.values():
-		st.generate_normals()
-		var node := MeshInstance3D.new()
-		node.mesh = st.commit()
-		node.material_override = m
-		add_child(node)
-	if not pillars.is_empty():
-		_multimesh(_cone(0.8, 0.8, 1.0, Color(0.55, 0.54, 0.55)), pillars, Vector3.ZERO)
+	for road in _side.roads:
+		for i in range(2, road.spots.size() - 2, 2):
+			var c := road.spots[i]
+			if road.half[i] < 2.5 or road.deck[i] or road.deck[i - 1] or c.y - _ground_at(c.x, c.z) > 1.0 or rng.randf() > 0.3 or cars.size() >= 260:
+				continue
+			var way := (road.spots[i + 1] - c).normalized()
+			var side := (1.0 if rng.randf() < 0.5 else -1.0) * (road.half[i] - 1.4)
+			cars.append(Transform3D(Basis(Vector3.UP, atan2(way.x, way.z)), c + Vector3(-way.z, 0, way.x) * side))
+			paints.append([Color(0.92, 0.92, 0.94), Color(0.2, 0.22, 0.28), Color(0.75, 0.16, 0.16), Color(0.2, 0.4, 0.75), Color(0.68, 0.7, 0.74), Color(0.95, 0.75, 0.15)][rng.randi() % 6])
 	_build_parked(cars, paints)
-
-
-func _street_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, half: float, from: float, to: float, plain: bool) -> void:
-	st.set_uv2(Vector2(half, float(plain)))
-	for v: Array in [[a, -half, from], [b, half, from], [c, half, to], [a, -half, from], [c, half, to], [d, -half, to]]:
-		st.set_uv(Vector2(v[1], v[2]))
-		st.add_vertex(v[0])
 
 
 func _build_parked(spots: Array[Transform3D], colors: PackedColorArray) -> void:

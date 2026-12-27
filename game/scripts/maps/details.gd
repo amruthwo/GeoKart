@@ -4,10 +4,24 @@ extends RefCounted
 ## They are worked out when a track opens, so tracks made earlier get them too, and nothing here can be hit.
 
 const CELL := 4.0
-## Showpieces stay special: at least this many meters between two of a kind.
-const RARE := {"geyser": 260.0, "arch": 110.0, "windmill": 120.0}
+## The same thing over and over looks like a copy. This is how many meters apart two of a kind stay, or two groups.
+const APART := {
+	"windmill": 1100.0, "windpump": 900.0, "torii": 700.0, "barn": 700.0, "redbarn": 600.0, "farmhouse": 600.0, "tractor": 800.0, "scarecrow": 500.0,
+	"parksign": 1300.0, "tent": 600.0, "rv": 800.0, "ger": 500.0, "fountain": 600.0, "statue": 500.0, "foodtruck": 450.0, "jeepney": 400.0, "chickenbus": 500.0, "oldcar": 300.0,
+	"elephant": 900.0, "giraffe": 700.0, "bear": 900.0, "moose": 900.0, "llama": 400.0, "camel": 350.0, "horse": 450.0, "reindeer": 500.0, "longhorn": 450.0, "bison": 500.0, "penguin": 600.0, "flamingo": 400.0,
+	"cow": 380.0, "sheep": 380.0, "hay": 420.0, "fence": 260.0, "stonewall": 260.0, "logs": 380.0, "teagarden": 260.0, "phonebox": 260.0, "boat": 320.0, "barrels": 320.0, "prayerflags": 260.0, "drums": 260.0, "surfboards": 260.0,
+	"geyser": 260.0, "arch": 160.0, "butte": 60.0, "hoodoo": 60.0, "chimney": 34.0, "sequoia": 12.0, "rock": 0.0, "olive": 90.0,
+	"corn": 320.0, "tea": 280.0, "lavender": 200.0, "paddy": 280.0, "vineyard": 240.0, "sunflowers": 320.0, "flowers": 220.0,
+	"bench": 110.0, "bin": 80.0, "planter": 55.0, "bollards": 70.0, "streetsign": 130.0, "flock": 110.0, "bus": 90.0, "cafe": 60.0,
+}
+const USUALLY_APART := 180.0
+## How many of a kind stand together: rows of crops and small herds.
+const GROUP := {"chimney": 6, "hoodoo": 4, "sequoia": 5, "rock": 2, "corn": 5, "tea": 4, "lavender": 6, "paddy": 4, "vineyard": 5, "sunflowers": 4, "flowers": 4, "olive": 4, "fence": 4, "stonewall": 4, "cow": 3, "sheep": 3, "reindeer": 3, "bison": 3, "giraffe": 2, "horse": 2, "llama": 2, "hay": 2}
+## Always there, however many there are.
+const PLAIN: Array[String] = ["lamp", "crowd", "bunting", "fuel", "stadium", "muslim", "christian", "buddhist", "shinto", "hindu", "jewish"]
 
 var spots := {}                          ## kind: Array[Transform3D]
+var props := []                          ## the track's own things, without the ones that repeat
 var walkers: Array[Transform3D] = []
 var wires: Array[Transform3D] = []
 var _track: Track
@@ -17,15 +31,18 @@ var _ground := {}
 var _rng := RandomNumberGenerator.new()
 var _zones := PackedByteArray()          ## land use, on tracks new enough to have it
 var _towns := {}                         ## 40 m squares with buildings in them
+var _seen := {}                          ## kind: where they are, as PackedVector2Array
+var _side: SideRoads
 
 
-static func make(track: Track, kit: Dictionary) -> Details:
+static func make(track: Track, kit: Dictionary, side: SideRoads = null) -> Details:
 	var d := Details.new()
 	d._track = track
 	d._kit = kit
 	d._ground = track.city["ground"]
 	d._rng.seed = hash(track.name)
 	d._zones = Marshalls.base64_to_raw(d._ground.get("u", ""))
+	d._side = side if side else SideRoads.make(track)
 	d._block()
 	d._line_road()
 	d._run_wires()
@@ -76,16 +93,20 @@ func _block() -> void:
 						_busy[_key(Vector2(x, y))] = true
 					y += CELL
 				x += CELL
-	for s: Array in city.get("streets", []):
-		for i in range(2, s.size() - 5, 3):
-			var a := Vector2(s[i], s[i + 2])
-			var c := Vector2(s[i + 3], s[i + 5])
+	for road in _side.roads:
+		for i in road.spots.size() - 1:
+			var a := Vector2(road.spots[i].x, road.spots[i].z)
+			var c := Vector2(road.spots[i + 1].x, road.spots[i + 1].z)
 			var steps := maxi(int(a.distance_to(c) / 3.0), 1)
 			for k in steps + 1:
-				_fill(a.lerp(c, float(k) / steps), s[0] / 2.0)
+				_fill(a.lerp(c, float(k) / steps), road.half[i])
+	for ring in _side.pads:
+		for p in ring:
+			_fill(Vector2(p.x, p.z), 1.0)
 	for t: Array in city.get("trees", []):
 		_busy[_key(Vector2(t[0], t[1]))] = true
-	for p: Array in city.get("props", []):
+	props = _thin_out(city.get("props", []))
+	for p: Array in props:
 		_fill(Vector2(p[1], p[3]), maxf(p[5], 1.0) if p[0] != "bunting" else 0.0)
 	for s: Dictionary in city.get("signs", []):
 		if s.get("style", "") == "gantry":
@@ -93,6 +114,42 @@ func _block() -> void:
 				_fill(_beside(s["at"] * _track.length, way, 0.7), 1.0)
 			continue
 		_fill(_beside(s["at"] * _track.length, s["side"], 1.2 + s["wide"] * 0.45), s["wide"] / 2.0)
+
+
+## Leaves out what stands on a street, or too close to another of its kind.
+func _thin_out(all: Array) -> Array:
+	return all.filter(func(p: Array) -> bool:
+		var at := Vector2(p[1], p[3])
+		var kind: String = p[0]
+		if kind != "bunting" and _side.covers(at):
+			return false
+		if kind in PLAIN or Region.LANDMARKS.any(func(m: Array) -> bool: return m[0] == kind):
+			return true
+		if not _is_new(kind, at):
+			return false
+		_note(kind, at)
+		return true)
+
+
+## Whether it's been long enough since the last one of these.
+func _is_new(kind: String, at: Vector2) -> bool:
+	var gap: float = APART.get(kind, USUALLY_APART)
+	for p: Vector2 in _seen.get(kind, []):
+		if p.distance_squared_to(at) < gap * gap:
+			return false
+	return true
+
+
+func _note(kind: String, at: Vector2) -> void:
+	if not _seen.has(kind):
+		_seen[kind] = [] as Array[Vector2]
+	_seen[kind].append(at)
+
+
+## Something from the list that hasn't been seen for a while, or nothing.
+func _pick_new(from: Array, at: Vector2) -> String:
+	var fresh := from.filter(func(kind: String) -> bool: return _is_new(kind, at))
+	return "" if fresh.is_empty() else _pick(fresh)
 
 
 ## Whether there are no buildings around.
@@ -192,6 +249,10 @@ func _line_road() -> void:
 				_put("hedge", near, turn, 0.1)
 			elif free and n % 3 == 0:
 				var kind := _pick(green_bits if cover(near) == 1 or _lonely(near) else city_bits)
+				if kind in ["bush", "rock", "wildflowers", "tuft", "hedge"] or _is_new(kind, near):
+					_note(kind, near)
+				else:
+					kind = _pick(["bush", "tuft", "wildflowers"] if cover(near) == 1 or _lonely(near) else ["hedge", "bush"])
 				_put(kind, near, turn, 0.1)
 				if kind == "hedge":
 					hedge = 2 + _rng.randi() % 4
@@ -201,8 +262,10 @@ func _line_road() -> void:
 				if absf(height(back) - road) < 3.0 and not _busy.has(_key(back)) and cover(back) < 2 and _clear_of_road(back, 2.6):
 					# Benches and stalls belong in town. Out here, only the wild parks have their own things.
 					var quiet := not _zones.is_empty() and not _kit.has("wild") and _lonely(back)
-					if not quiet and _rng.randf() < 0.42:
-						_put(_pick(things), back, turn + _rng.randf_range(-0.3, 0.3), 0.08)
+					var thing := "" if quiet or _rng.randf() > 0.6 else _pick_new(things, back)
+					if thing != "":
+						_note(thing, back)
+						_put(thing, back, turn + _rng.randf_range(-0.3, 0.3), 0.08)
 						_fill(back, 2.0)
 					elif cover(back) == 1 or _lonely(back):
 						_put(_pick(["bush", "rock", "wildflowers"]), back, _rng.randf() * TAU, 0.1, _rng.randf_range(0.8, 1.3))
@@ -243,11 +306,13 @@ func _run_wires() -> void:
 ## Traffic lights where side streets meet the race.
 func _mark_junctions() -> void:
 	var count := 0
-	for s: Array in _track.city.get("streets", []):
-		if int(s[1]) != 0 or s[0] < 5.0 or count > 60:
-			continue
-		for i: int in [2, s.size() - 3]:
-			var end := Vector3(s[i], s[i + 1], s[i + 2])
+	for road in _side.roads:
+		for e in 2:
+			if road.half[0] < 2.5 or count > 60 or road.cut[e].is_empty():
+				continue
+			var end := road.spots[0 if e == 0 else -1]
+			if absf(end.y - height(Vector2(end.x, end.z))) > 1.5:
+				continue
 			if not _track.passes(Vector2(end.x, end.z), 40.0):
 				continue
 			var hit := _track.locate(end)
@@ -267,25 +332,33 @@ func _farm() -> void:
 	var fields: Array = _kit.get("fields", Region.FIELDS)
 	var big := ["butte", "arch", "barn", "redbarn", "farmhouse", "corn", "tea", "lavender", "paddy", "vineyard"]
 	var same := ""
+	var left := 0
+	var group: Array[Vector2] = []      # not noted until it's complete, or it would keep itself away
 	for lane: float in [-1.0, 1.0, -2.0, 2.0, -3.0, 3.0]:
 		var side := signf(lane)
 		var dist := 25.0 + 6.0 * absf(lane)
-		same = ""
+		left = 0
 		while dist < _track.length - 15.0:
 			dist += 15.0
 			if _spanned(dist):
 				continue
-			if same == "" or _rng.randf() < 0.65:
-				same = _pick(fields)
-			if RARE.has(same):
-				var here := _track.point_at(dist)
-				if spots.get(same, []).any(func(t: Transform3D) -> bool: return t.origin.distance_to(here) < RARE[same]):
-					same = _pick(fields.filter(func(kind: String) -> bool: return not RARE.has(kind)))
+			if left <= 0:
+				for spot in group:
+					_note(same, spot)
+				group.clear()
+				# A few of one thing, then something else, with open country in between.
+				var here := _beside(dist, side, 8.0)
+				same = "" if _rng.randf() < 0.15 else _pick_new(fields, here)
+				left = _rng.randi_range(1, 3) if same == "" else (1 if not GROUP.has(same) else _rng.randi_range(2, GROUP[same]))
+			left -= 1
 			# No crops in the woods, or in the middle of a city park.
 			if _zone(_beside(dist, side, 8.0)) in [TrackMaker.Zone.WOODS, TrackMaker.Zone.OPEN] and not _kit.has("wild"):
 				continue
 			var out := 9.5 if same in big else 5.0
 			var at := _beside(dist, side, out + _rng.randf_range(0.0, 1.5) + (absf(lane) - 1.0) * 17.0)
+			if same == "":
+				_plant(at)
+				continue
 			if not _clear_of_road(at, out - 1.0) or cover(at) > 1 or not (_lonely(at) or (cover(at) == 1 and lane * side < 2.0)):
 				continue
 			var open := true
@@ -296,9 +369,28 @@ func _farm() -> void:
 				continue
 			var way := _track.right_at(dist) * -side
 			_put(same, at, atan2(way.x, way.z), 0.25)
+			group.append(at)
 			_fill(at, 7.0 if same in big else 4.0)
 			if same == "barn" and _rng.randf() < 0.6:
 				_put("silo", at + Vector2(way.z, -way.x) * 7.0, 0.0, 0.3)
+
+
+## A clump of what grows here: a few trees and bushes, or rocks and flowers.
+func _plant(at: Vector2) -> void:
+	var trees: Array = _kit["trees"].filter(func(kind: int) -> bool: return kind < 10)
+	var roll := _rng.randf()
+	if trees.is_empty() or roll < 0.45:
+		return
+	var kind := "tree%d" % trees[_rng.randi() % trees.size()]
+	for k in _rng.randi_range(2, 5):
+		var spot := at + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.0, 7.0)
+		if _busy.has(_key(spot)) or cover(spot) > 1 or not _lonely(spot):
+			continue
+		var small := _pick(["bush", "rock", "wildflowers"])
+		if roll > 0.7 and k < 3 and _clear_of_road(spot, 4.0):
+			_put(kind, spot, _rng.randf() * TAU, 0.4, _rng.randf_range(0.7, 1.35))
+		elif _clear_of_road(spot, 1.5):
+			_put(small, spot, _rng.randf() * TAU, 0.1, _rng.randf_range(0.8, 1.8))
 
 
 ## Grass, flowers, bushes and rocks over the green parts.

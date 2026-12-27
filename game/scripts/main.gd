@@ -630,8 +630,6 @@ func _show_step(dt: float) -> void:
 				_note("YANKED BACK %s!" % _name_of(e[2]), 1.6)
 			elif e[0] == "yank" and e[2] == race.me:
 				_note("%s HOOKED YOU!" % _name_of(e[1]), 1.6)
-			if e[0] == "draft" and e[1] == race.me:
-				_note("SLIPSTREAM!", 0.8)
 	_music.want = _music_pace()
 	if phase == Phase.TITLE:
 		# The race behind the menus never runs out. Time trials have no last lap, but an A to B road still ends.

@@ -121,6 +121,8 @@ Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, ac
 - **Cup grid:** the first race starts with the player near the back. After that, everyone lines up the way they finished.
 - **Track checks:** `tests/audit_tracks.gd` looks for sea, hills, streets, buildings and trees where karts drive. Run it after building tracks.
 - **Drawn in pieces:** roads, walls, coins and props are split along the route, so whatever is out of view costs nothing.
+- **Side roads:** `maps/side_roads.gd` joins the loose street pieces when a track opens, so older tracks get it too. Streets that meet share a real junction, streets the race cuts through run up to its wall or over it, and raised ends ramp down. Hills are filled in so nothing climbs like a staircase, and scraps that lead nowhere are left out. `tests/test_streets.gd` checks every track.
+- **Spacing:** `maps/details.gd` sets how far apart two of the same thing must be (a windmill every 1100 m, a tractor every 800). Trees and rocks fill the gaps.
 - **Dirt roads:** the map says which roads aren't paved. They look like dirt, and karts slide more on them, go slightly slower and charge drifts faster.
 - **Steering help:** an optional nudge around corners, in the settings and pause menus.
 - **Heat:** the game draws 60 frames a second at about 1220 lines by default, with an option for 120. Devices that can't keep up switch themselves to Light detail: three-quarter sharpness, a shorter view and shadows, and a steady 30. On a Mali-G52 handheld this takes the busiest track from 20 to 34 frames a second.
@@ -128,7 +130,7 @@ Bumps swap momentum, so heavy vehicles shove light ones. Every car has speed, ac
 ## Racing help
 
 - **Rubber banding:** rivals far ahead ease off, more so the further they get, and rivals far behind push a little. Nothing changes within 12 m, so passing still takes skill.
-- **Slipstream:** staying within 17 m behind another kart fills a meter that ends in a boost. It takes 1.7 seconds, or 1 second for a lone player.
+- **Slipstream:** staying within 17 m behind another kart ends in a boost. Lines of rushing air around the screen grow stronger until it comes, with no words or meter. It takes 1.7 seconds, or 1 second for a lone player.
 - **Warnings:** icons by the speedometer show who is close behind and what they hold. Red, with a sound, means something is on its way.
 - **Single player only:** better item odds, longer safety after a hit, and rivals show an item for 0.9 seconds before throwing it at the player. None of this applies between human players.
 
