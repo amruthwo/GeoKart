@@ -80,7 +80,7 @@ Drive through a mystery box and see what falls out. The further back you are, th
 <tr><td align="center" width="90"><img src="docs/manual/item_3.webp" alt="" width="70"></td><td><b>BUBBLE WRAP</b><br>Guards every side for 8 seconds. Pop it to shove everyone away.</td></tr>
 <tr><td align="center" width="90"><img src="docs/manual/item_4.webp" alt="" width="70"></td><td><b>PREMIUM FUEL</b><br>One huge boost. If you're near the back, three smaller ones.</td></tr>
 <tr><td align="center" width="90"><img src="docs/manual/item_5.webp" alt="" width="70"></td><td><b>ROAD RAGE</b><br>HOOOONK! Slows everyone around you and clears the road.</td></tr>
-<tr><td align="center" width="90"><img src="docs/manual/item_6.webp" alt="" width="70"></td><td><b>TOW HOOK</b><br>Slings you past whoever's ahead. In first place, it yanks back whoever's behind.</td></tr>
+<tr><td align="center" width="90"><img src="docs/manual/item_6.webp" alt="" width="70"></td><td><b>TOW HOOK</b><br>Slings you past whoever's ahead. In first place, it yanks back whoever's behind. With nobody in reach, it's a small boost.</td></tr>
 <tr><td align="center" width="90"><img src="docs/manual/item_7.webp" alt="" width="70"></td><td><b>RED LIGHT</b><br>Everyone else slows to a crawl. (A boost runs the light. We didn't tell you that.)</td></tr>
 <tr><td align="center" width="90"><img src="docs/manual/item_8.webp" alt="" width="70"></td><td><b>REPO DRONE</b><br>Comes for whoever's in first. Yes, even you.</td></tr>
 <tr><td align="center" width="90"><img src="docs/manual/item_9.webp" alt="" width="70"></td><td><b>R/C CAR</b><br>Chases down the next racer. Adorable. Merciless.</td></tr>

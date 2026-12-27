@@ -188,11 +188,19 @@ func _items(track: Track) -> void:
 	race = _pair(track, 160.0)
 	race._rank()
 	_fire(race, Race.Item.HOOK)
-	check(race.karts[0].item == Race.Item.HOOK, "a hook with nobody in range isn't wasted")
+	check(race.karts[0].rank == 2 and race.karts[0].item == 0 and race.karts[0].boost_time > 0.5, "a hook with nobody in range becomes a boost, so nobody far behind is stuck with it")
+	race = _pair(track, 60.0)
+	race._rank()
+	race.give(race.karts[0], Race.Item.HOOK)
+	var back := _idle(2)
+	back[0].raise = true
+	back[0].aim = -1
+	race.step(back, DT)
+	check(race.karts[0].item == Race.Item.HOOK and race.karts[0].hook_target < 0, "aimed behind at nobody, it's kept for whoever is ahead")
 	race = _pair(track, -160.0)
 	race._rank()
 	_fire(race, Race.Item.HOOK)
-	check(race.karts[0].item == 0 and race.karts[0].boost_time > 0.5, "and becomes a boost for whoever has taken the lead")
+	check(race.karts[0].item == 0 and race.karts[0].boost_time > 0.5, "and the same for whoever has taken the lead")
 	race = _pair(track, -25.0)
 	race.karts[1].speed = 25.0
 	race._rank()
@@ -477,7 +485,7 @@ func _far_reaching(track: Track) -> void:
 	race.karts[1].finish_time = 9.0
 	race._rank()
 	_fire(race, Race.Item.RC)
-	check(race.chasers.is_empty() and race.karts[0].item == Race.Item.RC, "with nobody left to chase it isn't wasted")
+	check(race.chasers.is_empty() and race.karts[0].item == 0 and race.karts[0].boost_time > 0.5, "with nobody left to chase it becomes a boost")
 	race = _pair(track, 700.0)
 	race.boxes.clear()
 	race.box_waits.clear()

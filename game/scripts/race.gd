@@ -344,8 +344,12 @@ func _use(kart: KartSim, backward := false) -> void:
 				kart.hook_time = HOOK_TIME
 			elif behind >= 0 and (backward or kart.rank == 1):
 				_yank(kart, karts[behind])
-			elif not _trade_in(kart):
+			elif target >= 0:
+				# Aimed behind at nobody, but there's someone ahead to use it on.
+				events.append(["miss", kart.id])
 				return
+			else:
+				_trade_in(kart)
 		Item.RED:
 			_red_light(kart)
 		Item.DRONE:
@@ -362,8 +366,8 @@ func _use(kart: KartSim, backward := false) -> void:
 				_launch(kart, item, target, back)
 				if target == 0:
 					spare = SPARE_TIME
-			elif not _trade_in(kart):
-				return
+			else:
+				_trade_in(kart)
 	events.append(["use", kart.id, item])
 	kart.spend_item()
 
@@ -430,14 +434,10 @@ func _leader_ahead_of(owner: int, progress: float) -> int:
 	return -1
 
 
-## With nobody in range, a hook or R/C car is kept for later. Someone who has since taken the lead gets a
-## small boost for it, rather than being stuck with it.
-func _trade_in(kart: KartSim) -> bool:
-	if kart.rank > 1 or karts.size() < 2:
-		events.append(["miss", kart.id])
-		return false
+## With nobody in range, a hook or R/C car is a small boost. Whoever is far behind would otherwise be stuck with
+## it for the rest of the race, with no way to use another item.
+func _trade_in(kart: KartSim) -> void:
 	kart.boost_time = maxf(kart.boost_time, 0.8)
-	return true
 
 
 func _launch(kart: KartSim, kind: Item, target: int, back := false) -> void:

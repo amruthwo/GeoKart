@@ -10,6 +10,10 @@ Typing: a phone's keyboard shrinks the window, which would squash the game while
 Memory: phones get a smaller data file, with each tune at one tempo, because in a browser that whole file stays in
 memory and music.gd never uses the others there. They also draw at most two dots per point, not three.
 
+Graphics: every shape on the screen gets a few graphics objects of its own for one frame, thousands a second. As
+exported, each takes a new number and the lists of objects grow to match, by hundreds of MB in a quarter of an hour,
+until an iPhone closes the page. Deleted objects leave gaps, so new ones can use those numbers again.
+
 Updates: the game's data gets a name of its own in each version, so a browser that saved an older one for offline
 play can never mix the two up.
 """
@@ -38,6 +42,20 @@ swap("return GodotDisplayScreen.hidpi?window.devicePixelRatio||1:1", "return God
 swap("elem.style.height=`${rect.height}px`", "elem.style.height=`${rect.height*0.3}px`")
 swap('elem.style.outline="none";', 'elem.style.outline="none";elem.style.fontSize="16px";for(const[k,v]of[["autocomplete","off"],["autocorrect","off"],["autocapitalize","characters"],["spellcheck","false"],["enterkeyhint","done"]])elem.setAttribute(k,v);')
 swap('"blur",function(evt){elem.style.display="none";', '"blur",function(evt){window.scrollTo(0,0);elem.style.display="none";')
+# Goes round the list looking for gaps. When a whole round finds few, the list grows by half, so looking
+# stays quick.
+swap("getNewId:table=>{var ret=GL.counter++;for(var i=table.length;i<ret;i++){table[i]=null}return ret}", """getNewId:table=>{
+	const gap=(from)=>{while(from<table.length&&table[from])from++;return from};
+	let id=gap(table.nextId||1);
+	if(id>=table.length&&(!table.wholeRound||table.foundIds*2>=table.length)){table.wholeRound=true;table.foundIds=0;id=gap(1)}
+	if(id>=table.length){
+		table.wholeRound=false;
+		id=Math.max(table.length,1);
+		for(let more=Math.max(256,table.length>>1);more>0;more--)table.push(null);
+	}
+	table.nextId=id+1;
+	table.foundIds=(table.foundIds||0)+1;
+	return id}""")
 page.write_text(js)
 
 
