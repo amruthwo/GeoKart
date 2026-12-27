@@ -161,7 +161,7 @@ Every region has its own architecture. Southern France, Japan and the San Franci
 
 Corners are widened until karts can take them, and a route that crosses itself gets a flyover. Loops can be up to 9 km and A to B tracks 20 km, and raced by day, at sunset or at night. Still to come: signs with more jokes.
 
-- **Bridges and tunnels:** the map says which roads are bridges, tunnels and ramps, and how they stack. The race climbs over, dives under, and passes below other streets. Long bridges over water get towers and cables.
+- **Bridges and tunnels:** the map says which roads are bridges, tunnels and ramps, and how they stack. The race climbs over, dives under, and passes below other streets. Long bridges over water get towers and cables. Tunnel lamps are separate, 9 m apart, so they show how fast you go, and their light is painted on walls the sun can't reach. Side streets, their banks and props keep out of tunnels, which `tests/test_streets.gd` checks.
 - **Road signs:** big roads get overhead signs with the real street or route name, in the colors and shields of that part of the world. Small streets get a board by the road.
 - **No cliffs:** some elevation tiles are blank. They're filled in from coarser ones, and the road has a maximum steepness whatever the data says.
 - **Regional looks:** 121 local styles, 18 of them national parks and other wild places, built on 17 base kits. The closest one to the track sets the roofs, colors, balconies, trees, farmland, street life and what hangs on the walls. Adding one is a single line in `region.gd`. `tests/shot_themes.gd` takes pictures of any style.
@@ -245,6 +245,7 @@ Multiplayer and web support shape the code from phase 1: driving runs on a fixed
 - **Draw calls matter:** drawing a hairpin road as thousands of circles halved the frame rate. Roads are baked into one mesh.
 - After changing a track, run `tests/build_shapes.gd` to refresh the outlines. `tests/shot_lower.gd` takes pictures of every page on a computer.
 - **Edge smoothing (MSAA) and the ink don't mix on Adreno chips.** The ink reads the picture's depth back, which then comes out stale: no outlines, or frozen ones, and flashing grids of white and black boxes. Seen on the Thor (Adreno 740). Smoothing is only used without ink. Screens around 1080p draw a little larger instead.
+- **Shaders are never thrown away** (`shaders.gd`). The Thor's graphics chip (Adreno 740, driver 676.53) sometimes drew everything using one shader, such as the road or the buildings, with a grid of 16-pixel black boxes for a frame. It needed a change of track: the old track's shaders were deleted and new ones made, and our best guess is that one of the chip's six shader processors went on running what used to be in that memory. So a new shader must go through a `.gdshader` file or `Shaders.from_code`, never `Shader.new()`. To test it, load Ankara for 4 seconds and then loop Monaco from 185, 345 and 695 m, over and over: 25 to 31 bad frames in 100 seconds with shaders deleted, none with them kept. Loading the same track again hardly shows it. Turning off the lower screen made no difference, and drawing depth first or everything two-sided only made it rarer.
 
 ## Matching the scenery to the place
 

@@ -164,6 +164,19 @@ func _race_near(at: Vector2, reach: float, low := -INF, high := INF) -> bool:
 	return false
 
 
+## The top of the race's tunnel under or around a spot, or -INF where there's none at about that height.
+func _tunnel_top(at: Vector3, room: float) -> float:
+	var top := -INF
+	if not _hidden.has(1):
+		return top
+	var flat := Vector2(at.x, at.z)
+	for i in _track._in_square(flat):
+		var c := _track.centers[i]
+		if _hidden[i] and at.y > c.y - 1.5 and Vector2(c.x, c.z).distance_squared_to(flat) < room * room:
+			top = maxf(top, c.y + Ground.TALL + 0.3)
+	return top
+
+
 func _find_buildings() -> void:
 	for b: Dictionary in _track.city.get("buildings", []):
 		var p: Array = b["p"]
@@ -370,6 +383,10 @@ func _is_cliff(a: Vector3, b: Vector3) -> bool:
 ## Whether a road takes up space the race needs, anywhere between two spots.
 func _blocks_race(a: Vector3, b: Vector3, half: float) -> bool:
 	var long := a.distance_to(b)
+	for k in maxi(ceili(long / 2.0), 1) + 1:
+		var p := a.lerp(b, k / maxf(ceilf(long / 2.0), 1.0))
+		if _tunnel_top(p, _reach + half + 0.6) > p.y - 0.5:
+			return true
 	if not _race_near(Vector2(a.x + b.x, a.z + b.z) / 2.0, minf(_reach + half + long / 2.0, 64.0), minf(a.y, b.y) - 5.0, maxf(a.y, b.y) + 1.0):
 		return false
 	for k in maxi(ceili(long / 2.0), 1) + 1:
@@ -680,6 +697,8 @@ func _meet_race(road: Road) -> bool:
 				p.y = minf(_land(p) + LIFT, wall)
 			corners.append(p)
 		var last := Vector3(middle.x, (corners[0].y + corners[1].y) / 2.0, middle.y)
+		if _tunnel_top(last, _reach + half) > last.y - 0.5:
+			continue   # right beside a tunnel's mouth it would end up inside
 		# Leave out what lies past the wall.
 		while road.spots.size() > 2 and Vector2(road.spots[-1].x - middle.x, road.spots[-1].z - middle.y).dot(way) > -2.0:
 			road.drop_last()
@@ -997,6 +1016,9 @@ func _edge(a: Vector3, b: Vector3, out: Vector3, bridge: bool, close := true) ->
 	if not bridge:
 		deep_a = minf(_land(a) - 0.6, a.y - 0.2)
 		deep_b = minf(_land(b) - 0.6, b.y - 0.2)
+	# Banks over the race's tunnels stop at the roof instead of reaching down into them.
+	deep_a = minf(maxf(deep_a, _tunnel_top(a, _reach + 4.0)), a.y - 0.2)
+	deep_b = minf(maxf(deep_b, _tunnel_top(b, _reach + 4.0)), b.y - 0.2)
 	var rail := RAIL if bridge or a.y - deep_a > 1.8 or b.y - deep_b > 1.8 else 0.0
 	_wall(a, b, deep_a, deep_b, rail, out)
 	if rail > 0.0 and close:

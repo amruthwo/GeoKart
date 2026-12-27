@@ -36,7 +36,7 @@ public final class SecondScreen {
 	private static volatile boolean busy;            // still copying the last picture, so skip this one
 	private static EGLSurface target = EGL14.EGL_NO_SURFACE;   // the rest belongs to that thread
 	private static EGLContext context;
-	private static EGLContext made;                  // the game's context that ours shares with
+	private static EGLContext made;                  // the game's context that ours shares with; a new object each time, so compare with equals
 	private static int drawnTurn = -1;
 	private static int frame;
 	private static boolean told;
@@ -162,7 +162,7 @@ public final class SecondScreen {
 	}
 
 	private static void copy(EGLDisplay display, EGLContext game, long done, int texture, int width, int height) {
-		if (target != EGL14.EGL_NO_SURFACE && (holder == null || drawnTurn != turn || made != game)) {
+		if (target != EGL14.EGL_NO_SURFACE && (holder == null || drawnTurn != turn || !game.equals(made))) {
 			EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
 			EGL14.eglDestroySurface(display, target);
 			EGL14.eglDestroyContext(display, context);

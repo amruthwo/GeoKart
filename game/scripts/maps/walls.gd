@@ -203,9 +203,7 @@ static func shader(walls: Dictionary) -> Shader:
 		elif value is float:
 			words = "%.4f" % value
 		lines.append("#define %s %s" % [{"roofing": "ROOF"}.get(key, key.to_upper()), words])
-	var made := Shader.new()
-	made.code = (load("res://scripts/regional.gdshader") as Shader).code.replace("//DEFINES", "\n".join(lines))
-	return made
+	return Shaders.from_code((load("res://scripts/regional.gdshader") as Shader).code.replace("//DEFINES", "\n".join(lines)))
 
 
 static func _vec(c: Color) -> String:

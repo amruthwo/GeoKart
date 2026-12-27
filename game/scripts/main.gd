@@ -208,6 +208,7 @@ func _ready() -> void:
 	_camera.near = 0.06
 	add_child(_camera)
 	_build_style()
+	Shaders.keep(self)
 	_build_hud()
 	controls.reset_pressed.connect(restart)
 	controls.camera_pressed.connect(func() -> void: set_view((view + 1) % VIEW_NAMES.size() as View))
@@ -859,6 +860,11 @@ func _save_setting(key: String, value: Variant, section := "video") -> void:
 	settings.load(SETTINGS)
 	settings.set_value(section, key, value)
 	settings.save(SETTINGS)
+
+
+## Whatever the race added gets kept too, before the scene is thrown away.
+func _exit_tree() -> void:
+	Shaders.keep(self)
 
 
 func _build_style() -> void:

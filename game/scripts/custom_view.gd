@@ -2,6 +2,9 @@ class_name CustomView
 extends SanFranciscoView
 ## Tracks made on the phone. Everything comes from the track file, dressed for its part of the world.
 
+const LAMP_GAP := 9.0      ## meters from one lamp in a tunnel to the next
+
+var _hidden := PackedByteArray()   ## which samples of the race are in a tunnel
 var _kit := {}
 var _far := Node3D.new()       ## hills and clouds, which stay as far away as the horizon
 var _sky := Node3D.new()
@@ -68,6 +71,19 @@ func _ground_at(x: float, z: float) -> float:
 	var c := clampi(roundi((x - g["x"]) / g["cell"]), 0, cols - 1)
 	var r := clampi(roundi((z - g["z"]) / g["cell"]), 0, h.size() / cols - 1)
 	return h[r * cols + c]
+
+
+## Whether something standing here would reach into one of the race's tunnels.
+func _in_tunnel(at: Vector3) -> bool:
+	if _hidden.is_empty():
+		_hidden = Ground.in_tunnel(track)
+	var flat := Vector2(at.x, at.z)
+	var room := track.half_width + track.verge + 2.0
+	for i in track._in_square(flat):
+		var c := track.centers[i]
+		if _hidden[i] and at.y > c.y - 8.0 and at.y < c.y + Ground.TALL and Vector2(c.x, c.z).distance_squared_to(flat) < room * room:
+			return true
+	return false
 
 
 ## Whether the racing road passes through here at about this height.
@@ -719,6 +735,8 @@ func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool,
 		_prop_paint.shader = load("res://scripts/prop.gdshader")
 	var cells := {}
 	for i in spots.size():
+		if _in_tunnel(spots[i].origin):
+			continue
 		var key := Vector2i((Vector2(spots[i].origin.x, spots[i].origin.z) / 160.0).floor()) if reach > 0.0 else Vector2i.ZERO
 		if not cells.has(key):
 			cells[key] = PackedInt32Array()
@@ -974,6 +992,8 @@ func _park_cars() -> void:
 				continue
 			var way := (road.spots[i + 1] - c).normalized()
 			var side := (1.0 if rng.randf() < 0.5 else -1.0) * (road.half[i] - 1.4)
+			if _in_tunnel(c):
+				continue
 			cars.append(Transform3D(Basis(Vector3.UP, atan2(way.x, way.z)), c + Vector3(-way.z, 0, way.x) * side))
 			paints.append([Color(0.92, 0.92, 0.94), Color(0.2, 0.22, 0.28), Color(0.75, 0.16, 0.16), Color(0.2, 0.4, 0.75), Color(0.68, 0.7, 0.74), Color(0.95, 0.75, 0.15)][rng.randi() % 6])
 	_build_parked(cars, paints)
@@ -1081,31 +1101,59 @@ func _build_suspension(from: float, to: float) -> void:
 	_multimesh(bar, ropes, Vector3.ZERO)
 
 
+## Lamps come one by one, so they tell how fast the car goes. Their light is painted on the walls: the sun
+## has no business in here, and its shadows don't reach far enough to keep it out.
 func _build_tunnel(from: float, to: float) -> void:
 	var x := track.half_width + track.verge + 0.35
 	const TALL := Ground.TALL
 	var concrete := _flat_material(Color(0.52, 0.5, 0.52), 0.12)
 	concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var light := _flat_material(Color(1.0, 0.86, 0.55), 1.6)
-	light.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for part: Array in [[[Vector2(-x, -0.5), Vector2(-x, TALL * 0.7), Vector2(-x * 0.72, TALL), Vector2(x * 0.72, TALL), Vector2(x, TALL * 0.7), Vector2(x, -0.5)], concrete], [[Vector2(-x + 0.05, 3.0), Vector2(-x + 0.05, 3.3)], light], [[Vector2(x - 0.05, 3.0), Vector2(x - 0.05, 3.3)], light]]:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var wide: int = part[0].size()
-		var rings := maxi(int((to - from) / 4.0), 1) + 1
-		for i in rings:
-			var t := _on_road(lerpf(from, to, float(i) / (rings - 1)))
-			for p: Vector2 in part[0]:
-				st.add_vertex(t * Vector3(p.x, p.y, 0))
-		for i in rings - 1:
+	var painted := StandardMaterial3D.new()
+	painted.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	painted.cull_mode = BaseMaterial3D.CULL_DISABLED
+	painted.vertex_color_use_as_albedo = true
+	painted.vertex_color_is_srgb = true
+	var long := to - from
+	var lamps := maxi(roundi(long / LAMP_GAP), 1)
+	var gap := long / lamps
+	const EACH := 6   # rings for each lamp
+	var shape: Array[Vector2] = [Vector2(-x, -0.5), Vector2(-x, 1.6), Vector2(-x, 3.15), Vector2(-x, TALL * 0.7), Vector2(-x * 0.72, TALL), Vector2(0, TALL), Vector2(x * 0.72, TALL), Vector2(x, TALL * 0.7), Vector2(x, 3.15), Vector2(x, 1.6), Vector2(x, -0.5)]
+	var glow: Array[float] = [0.12, 0.45, 1.0, 0.7, 0.32, 0.12, 0.32, 0.7, 1.0, 0.45, 0.12]
+	var wide := shape.size()
+	# Long tunnels come in pieces, so the parts out of view cost nothing.
+	const PIECE := 12
+	for first in range(0, lamps, PIECE):
+		var last := mini(first + PIECE, lamps)
+		var walls := SurfaceTool.new()
+		walls.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(first * EACH, last * EACH + 1):
+			var t := _on_road(from + gap * i / EACH)
+			var near := 0.5 - 0.5 * cos(TAU * i / EACH)
+			for k in wide:
+				var lit := near * glow[k]
+				walls.set_color(Color(0.29, 0.28, 0.33).lerp(Color(0.8, 0.68, 0.5), lit * 0.75))
+				walls.add_vertex(t * Vector3(shape[k].x, shape[k].y, 0))
+		for i in (last - first) * EACH:
 			for k in wide - 1:
 				var a := i * wide + k
 				for v: int in [a, a + wide, a + 1, a + 1, a + wide, a + wide + 1]:
-					st.add_index(v)
-		st.generate_normals()
-		st.set_material(part[1])
+					walls.add_index(v)
+		walls.set_material(painted)
+		var bulbs := SurfaceTool.new()
+		bulbs.begin(Mesh.PRIMITIVE_TRIANGLES)
+		bulbs.set_color(Color(1.0, 0.95, 0.76))
+		for n in range(first, last):
+			for side: float in [-1.0, 1.0]:
+				var ends: Array[Vector3] = []
+				for part: float in [0.32, 0.68]:
+					var t := _on_road(from + gap * (n + part))
+					ends.append(t * Vector3(side * (x - 0.08), 2.95, 0))
+					ends.append(t * Vector3(side * (x - 0.08), 3.35, 0))
+				for v: int in [0, 1, 2, 2, 1, 3]:
+					bulbs.add_vertex(ends[v])
+		bulbs.set_material(painted)
 		var node := MeshInstance3D.new()
-		node.mesh = st.commit()
+		node.mesh = bulbs.commit(walls.commit())
 		add_child(node)
 	for dist: float in [from, to]:
 		var gate := Node3D.new()
@@ -1114,6 +1162,17 @@ func _build_tunnel(from: float, to: float) -> void:
 		_box(gate, Vector3(x * 2.0 + 4.0, 2.2, 1.2), Vector3(0, TALL + 0.9, 0), concrete)
 		for side: float in [-1.0, 1.0]:
 			_box(gate, Vector3(2.0, TALL + 3.0, 1.2), Vector3(side * (x + 1.0), TALL / 2.0 - 1.0, 0), concrete)
+			# The corner between the straight frame and the slanting walls.
+			var fill := SurfaceTool.new()
+			fill.begin(Mesh.PRIMITIVE_TRIANGLES)
+			fill.set_normal(Vector3.BACK)
+			for z: float in [-0.55, 0.55]:
+				for p: Vector2 in [Vector2(x, TALL * 0.7), Vector2(x * 0.72, TALL), Vector2(x, TALL)]:
+					fill.add_vertex(Vector3(side * p.x, p.y, z))
+			fill.set_material(concrete)
+			var corner := MeshInstance3D.new()
+			corner.mesh = fill.commit()
+			gate.add_child(corner)
 
 
 # --- Far away

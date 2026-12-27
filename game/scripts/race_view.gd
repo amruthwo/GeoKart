@@ -173,6 +173,11 @@ func show_step(dt: float) -> void:
 			word.scale = Vector3.ONE * (0.4 + 0.9 * minf(t * 7.0, 1.0) - 0.3 * smoothstep(0.14, 0.3, t))
 			word.modulate.a = 1.0 - smoothstep(0.7, 1.0, t)
 			word.outline_modulate.a = word.modulate.a
+			# Driving into a word would fill the whole screen with it, so it never looks bigger than from 11 m.
+			var eye := get_viewport().get_camera_3d()
+			var away := eye.global_position.distance_to(word.global_position) if eye else 99.0
+			word.scale *= clampf(away / 11.0, 0.01, 1.0)
+			word.visible = away > 3.0
 	_ring_age += dt
 	_ring.visible = _ring_age < 0.45
 	if _ring.visible:

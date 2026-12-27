@@ -18,6 +18,8 @@ func _initialize() -> void:
 	check(GeoStore._at == {"source": GeoStore.SOURCE, "heights": GeoStore.HEIGHTS, "photos": GeoStore.PHOTOS, "finder": GeoStore.FINDER}, "the published services are the usual ones")
 	_test_land()
 	var odd := []
+	var walls := Walls.shader(Walls.of("europe")).get_instance_id()
+	check(Walls.shader(Walls.of("europe")).get_instance_id() == walls, "loading a track again keeps its building shader")
 	for style: String in Walls.KITS.keys() + Walls.PLACES.keys():
 		if not Region.KITS.has(style) and not Region.PLACES.has(style):
 			odd.append(style)
