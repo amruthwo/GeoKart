@@ -1,9 +1,8 @@
-# Builds the browser version and puts it on GitHub Pages, for each release or by hand.
+# Builds the browser version and puts it on GitHub Pages. release.yml starts it after each release,
+# and it can be started by hand. Only main may publish the website, so it doesn't run on tags.
 name: Website
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
