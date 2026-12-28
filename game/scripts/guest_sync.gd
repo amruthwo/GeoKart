@@ -7,11 +7,13 @@ extends RefCounted
 const INPUT_SIZE := 4
 const REPEAT := 12         ## inputs in each message, so losing a few messages costs nothing
 const SPARE := 2           ## ticks of input the host should have in hand at the worst moments
+const REPEAT_MOST := 60    ## the same after a pause, when the host may be missing more
 const PATIENCE := 45       ## ticks to run on without news from the host
 const SHARE := 6           ## after a correction, rest this many times as long as it took
 const DOUBT := 30          ## steps to wait for better news while the host is guessing what we do
 const HURRY := 4           ## extra ticks a step while catching up after a pause
 const LOST := 40           ## ticks behind the host that are too many to catch up on
+const SLIDE := 12.0        ## m/s. The fastest a kart slides to its place
 const SNAP := 7.0          ## meters. A correction this large is shown at once
 
 var race: Race
@@ -29,6 +31,8 @@ var _margins: Array[int] = []
 var _settle := 0
 var replays := false       ## the host drives our kart again when our input comes late. Hosts up to 0.2.2 don't
 var _lead := 0             ## how far ahead of the news we run when our input gets there in time
+var _news := false         ## a snapshot came since the last step
+var _got := 0              ## the host had our input up to here
 var _doubt := 0
 var _guessed := false      ## the newest snapshot was made without our latest input
 var _notes: FileAccess     ## development builds only: why our kart was put somewhere else
@@ -45,6 +49,8 @@ func _init(source: Race, seat: int) -> void:
 	for kart in race.karts:
 		_others.append(KartInput.new())
 	if OS.get_name() == "Android" and not OS.has_feature("public"):
+		if FileAccess.file_exists("user://sync_notes.txt"):
+			DirAccess.rename_absolute("user://sync_notes.txt", "user://sync_notes_before.txt")
 		_notes = FileAccess.open("user://sync_notes.txt", FileAccess.WRITE)
 
 
@@ -85,7 +91,8 @@ static func held(input: KartInput) -> KartInput:
 func message() -> PackedByteArray:
 	var out := PackedByteArray([0, 0, 0, 0, 0])
 	out.encode_u32(0, tick)
-	for i in REPEAT:
+	# Everything the host didn't have yet when it last wrote, in case the messages with it were lost.
+	for i in clampi(tick - _got + 4, REPEAT, REPEAT_MOST) if _got > 0 else REPEAT:
 		if not _mine.has(tick - i):
 			break
 		out.append_array(pack(_mine[tick - i]))
@@ -106,8 +113,8 @@ func take(bytes: PackedByteArray) -> void:
 		return
 	host_tick = bytes.decode_u32(0)
 	_guessed = bytes.decode_s16(4) < 0
-	if not _guessed:
-		_lead = tick - host_tick
+	_got = mini(host_tick, host_tick + bytes.decode_s16(4))
+	_news = true
 	_margins.append(bytes.decode_s16(4))
 	_fresh = body
 
@@ -117,25 +124,36 @@ func take(bytes: PackedByteArray) -> void:
 func step(input: KartInput, dt: float) -> int:
 	events.clear()
 	for i in nudges.size():
-		nudges[i] *= exp(-9.0 * dt)
+		# Large ones take longer, or the slide would look like the leap it's there to hide.
+		nudges[i] -= (nudges[i] * (1.0 - exp(-9.0 * dt))).limit_length(SLIDE * dt)
 		turns[i] *= exp(-9.0 * dt)
 	var before := race.pickups.waits.duplicate()
 	# After a pause, get back to the lead we had. Skipping those ticks would leave the host guessing what we did in them.
+	if _news and not _guessed:
+		# News from during a pause comes all at once and would make it look like we never had a lead, so forget slowly.
+		_lead = maxi(tick - host_tick, _lead - 1)
+	_news = false
 	var behind := host_tick + _lead - tick
-	var hurry := replays and _guessed and _lead > 0 and behind > 0 and behind < LOST
+	var unsure := replays and (_guessed or tick < host_tick)
+	var hurry := unsure and _lead > 0 and behind > 0 and behind < LOST
 	if hurry:
 		_margins.clear()
 	var count := 1 + (mini(behind, HURRY) if hurry else _drift())
 	# Catching up takes longer the further behind this phone is, so without a limit a slow one would do little else.
 	_rest -= 1
 	# Once our input gets there, the host drives our kart again with it, so what it says before that isn't worth following.
-	_doubt = _doubt + 1 if replays and _guessed else 0
+	_doubt = _doubt + 1 if unsure else 0
 	if not _fresh.is_empty() and _rest <= 0 and (_doubt == 0 or _doubt > DOUBT or behind >= LOST):
 		var start := Time.get_ticks_usec()
 		_correct(dt)
 		_rest = int((Time.get_ticks_usec() - start) / 1e6 * SHARE / dt)
 	if tick - host_tick > PATIENCE + SPARE:
 		count = 0
+	var shown := PackedVector3Array()
+	var facing := PackedFloat32Array()
+	for i in race.karts.size():
+		shown.append(race.karts[i].pos + nudges[i] + race.karts[i].velocity() * dt)
+		facing.append(race.karts[i].yaw + turns[i])
 	# What was sent is what counts, so use exactly that here too.
 	var sent := unpack(pack(input))
 	for i in count:
@@ -148,6 +166,14 @@ func step(input: KartInput, dt: float) -> int:
 			_was.erase(tick - 200)
 		events.append_array(race.events.duplicate(true))
 		sent = held(sent)
+	if _notes and race.karts[me].finish_time <= 0.0 and absi(count - 1) > 1:
+		_notes.store_line("%d CAUGHT UP %d ticks, ahead %d lead %d guessed %s slide %.2f m fps %d" % [tick, count - 1, tick - host_tick, _lead, _guessed, shown[me].distance_to(race.karts[me].pos), Engine.get_frames_per_second()])
+		_notes.flush()
+	if count != 1:
+		# Several ticks at once would show as a leap, so slide there instead.
+		for i in race.karts.size():
+			nudges[i] = shown[i] - race.karts[i].pos
+			turns[i] = wrapf(facing[i] - race.karts[i].yaw, -PI, PI)
 	race.pickups.changed.clear()
 	for i in before.size():
 		if (before[i] > 0.0) != (race.pickups.waits[i] > 0.0):
@@ -192,7 +218,7 @@ func _correct(dt: float) -> void:
 	var inputs := race.karts.size() * INPUT_SIZE
 	var ok := RaceState.read(race, _fresh.slice(inputs).to_float32_array())
 	if ok:
-		if _notes and _was.has(host_tick):
+		if _notes and _was.has(host_tick) and race.karts[me].finish_time <= 0.0:
 			_compare(_was[host_tick], _doing(), unpack(_fresh, me * INPUT_SIZE))
 		for i in race.karts.size():
 			_others[i] = held(unpack(_fresh, i * INPUT_SIZE))
@@ -206,9 +232,11 @@ func _correct(dt: float) -> void:
 			if corrections.size() > 600:
 				corrections = corrections.slice(300)
 		for i in race.karts.size():
+			var slide := nudges[i]
 			nudges[i] = shown[i] - race.karts[i].pos
 			turns[i] = wrapf(facing[i] - race.karts[i].yaw, -PI, PI)
-			if nudges[i].length() > SNAP:
+			# Still sliding from before is fine. Only a large correction means the kart was put somewhere else.
+			if nudges[i].distance_to(slide) > SNAP:
 				nudges[i] = Vector3.ZERO
 				turns[i] = 0.0
 	_fresh = PackedByteArray()

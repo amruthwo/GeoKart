@@ -101,6 +101,7 @@ func step(inputs: Array[KartInput], dt: float) -> void:
 		if not seat.before.is_empty():
 			seat.used.append(inputs[id])
 			if seat.used.size() > REDO:
+				outcomes["given up"] += 1
 				_forget(seat)
 	race.step(inputs, dt)
 	tick += 1
@@ -111,6 +112,7 @@ var _inputs: Array[KartInput] = []
 var _dt := 1.0 / 60.0
 var nudges := {}                    ## kart id: where to draw a kart that was just driven again, relative to where it is
 var turns := {}
+var outcomes := {"driven again": 0, "given up": 0, "touched": 0, "too far": 0}   ## for tests
 
 
 ## A phone that stops for a moment sends its steering late, and by then the kart has gone on with the wheel held
@@ -129,9 +131,12 @@ func _redo(id: int) -> void:
 	_forget(seat)
 	# A bump, a hit or a hook along the way can't be driven again without everyone else.
 	if guessed.pos.distance_to(kart.pos) > TOUCHED or absf(guessed.speed - kart.speed) > 2.0 or guessed.hit_time != kart.hit_time or kart.finish_time > 0.0:
+		outcomes["touched"] += 1
 		return
 	if meant.lap != kart.lap or guessed.lap != kart.lap or meant.pos.distance_to(guessed.pos) > FARTHEST:
+		outcomes["too far"] += 1
 		return
+	outcomes["driven again"] += 1
 	var shown: Vector3 = kart.pos + nudges.get(id, Vector3.ZERO)
 	var facing: float = kart.yaw + turns.get(id, 0.0)
 	for key in MOVING:

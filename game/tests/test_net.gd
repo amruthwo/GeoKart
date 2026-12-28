@@ -41,6 +41,7 @@ func _initialize() -> void:
 		_test_race("good Wi-Fi", 0.004, 0.01, 0.0, 0.25)
 		_test_race("busy Wi-Fi", 0.02, 0.06, 0.05, 0.5)
 		_test_race("terrible Wi-Fi", 0.05, 0.15, 0.15, 1.2)
+		_test_race("a phone that stops now and then", 0.02, 0.03, 0.03, 0.5, 14)
 		_test_leaving()
 		_test_late_steering()
 	if not "sync" in only:
@@ -103,7 +104,7 @@ func check_quiet(ok: bool, label: String) -> void:
 		check(ok, label)
 
 
-func _test_race(name: String, delay: float, jitter: float, loss: float, limit: float) -> void:
+func _test_race(name: String, delay: float, jitter: float, loss: float, limit: float, stops := 0) -> void:
 	var track := Track.load_file("res://tracks/test_loop.json")
 	var real := new_race(track, 9)
 	var host := HostSync.new(real, [1])
@@ -151,6 +152,8 @@ func _test_race(name: String, delay: float, jitter: float, loss: float, limit: f
 			down.send(now, sent)
 		for bytes in down.arrived(now):
 			guest.take(bytes)
+		if stops > 0 and n > 300 and n % 240 < stops:
+			continue
 		var pressed := hands.drive(copy.karts[1], track)
 		copy.karts[1].pace = 1.0
 		# CPU drivers save their items, so press now and then whatever they think.
@@ -171,7 +174,8 @@ func _test_race(name: String, delay: float, jitter: float, loss: float, limit: f
 	print("  %s: %d%% of corrections under %.2f m, runs %.1f ticks ahead, %d of %d inputs late, biggest hop %.2f m, items %d/%d, finished %.1f" % [name, 97, usual, float(ahead) / frames, missed, frames, jump, uses, used, real.karts[1].finish_time])
 	check(biggest < 1390, "%s: a snapshot fits in one packet (%d bytes at most)" % [name, biggest])
 	check(usual < limit, "%s: steering on a guest matches the host" % name)
-	check(missed < frames * 0.03, "%s: inputs reach the host in time" % name)
+	check(jump < 1.2, "%s: nobody sees their own car leap (%.2f m)" % [name, jump])
+	check(stops > 0 or missed < frames * 0.03, "%s: inputs reach the host in time" % name)
 	check(real.karts[1].progress > track.length, "%s: a guest can race" % name)
 	check(used > 4 and absi(uses - used) <= 2, "%s: item presses get through" % name)
 
