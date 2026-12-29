@@ -108,7 +108,13 @@ choose = f"\nif (/iPad|iPhone|iPod|Android/.test(navigator.userAgent)) GODOT_CON
 html = html.replace("<head>", "<head>\n<script>\n" + pathlib.Path(__file__).with_name("diary.js").read_text() + "</script>", 1)
 assert "GEOKART_DIARY" in html
 html = html.replace("</head>", "<script>\n" + pathlib.Path(__file__).with_name("links.js").read_text() + "</script>\n</head>", 1)
-(web / "ghost.html").write_text(pathlib.Path(__file__).with_name("ghost.html").read_text())
+link = pathlib.Path(__file__).with_name("ghost.html").read_text()
+(web / "ghost.html").write_text(link)
+for old, new, times in (("Beat my ghost in GeoKart", "Race my map in GeoKart", 2), ("A friend dares you to beat their lap.", "A friend made a track on real roads.", 2),
+                        ("BEAT MY GHOST!", "RACE MY MAP!", 1), ("A friend sent you a lap to race against.", "A friend sent you a track on real roads.", 1)):
+    assert link.count(old) == times, old
+    link = link.replace(old, new)
+(web / "map.html").write_text(link)
 html = html.replace("</head>", "<script>\n" + (pathlib.Path(__file__).resolve().parent.parent / "rtc" / "page.js").read_text() + "</script>\n</head>", 1)
 (web / "index.html").write_text(html.replace(config[0], f"const GODOT_CONFIG = {json.dumps(settings)};{choose}"))
 worker = (web / "index.service.worker.js").read_text()

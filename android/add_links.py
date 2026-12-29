@@ -3,7 +3,7 @@
 
     android/add_links.py AndroidManifest.xml     changes the file in place
 
-geokart://ghost/... always works. The website's own links only open the app without asking once the site lists the
+geokart://ghost/... and geokart://map/... always work. The website's own links only open the app without asking once the site lists the
 app's key in .well-known/assetlinks.json, and until then Android shows the page, which has a button for it.
 """
 import struct, sys
@@ -14,7 +14,9 @@ NAMES = {"scheme": 0x01010027, "host": 0x01010028, "pathPrefix": 0x0101002B, "au
 VIEW = [("action", {"name": "android.intent.action.VIEW"}), ("category", {"name": "android.intent.category.DEFAULT"}),
         ("category", {"name": "android.intent.category.BROWSABLE"})]
 FILTERS = [({}, VIEW + [("data", {"scheme": "geokart", "host": "ghost"})]),
-           ({"autoVerify": True}, VIEW + [("data", {"scheme": "https", "host": "amruthwo.github.io", "pathPrefix": "/GeoKart/ghost.html"})])]
+           ({}, VIEW + [("data", {"scheme": "geokart", "host": "map"})]),
+           ({"autoVerify": True}, VIEW + [("data", {"scheme": "https", "host": "amruthwo.github.io", "pathPrefix": "/GeoKart/ghost.html"})]),
+           ({"autoVerify": True}, VIEW + [("data", {"scheme": "https", "host": "amruthwo.github.io", "pathPrefix": "/GeoKart/map.html"})])]
 
 old = open(sys.argv[1], "rb").read()
 kind, head, size, count, styles, flags, start, _ = struct.unpack_from("<HHIIIIII", old, 8)

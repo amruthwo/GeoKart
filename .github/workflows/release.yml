@@ -105,6 +105,7 @@ jobs:
           tools/make_guest_page.py build/web
           timeout 600 godot --headless --path game --export-pack "Android" "$PWD/build/check.pck"
           timeout 200 godot --headless --main-pack build/check.pck -s "$PWD/game/tests/check_door.gd"
+          timeout 100 godot --headless --main-pack build/check.pck -s "$PWD/game/tests/check_scripts.gd"
           rm build/check.pck
 
       - name: Build

@@ -233,7 +233,7 @@ func _draw_top(top: Control) -> void:
 	elif _busy == "route":
 		words = "FINDING THE WAY..."
 	elif _busy == "build":
-		words = "%s %d%%" % ["BUILDING YOUR TRACK" if _redo.is_empty() else "UPDATING YOUR TRACK", int(_maker.progress * 100.0)]
+		words = "%s %d%%" % ["BUILDING YOUR TRACK" if _redo.is_empty() else "BUILDING THE MAP" if _redo["id"] == "" else "UPDATING YOUR TRACK", int(_maker.progress * 100.0)]
 	elif not _route.is_empty() and Time.get_ticks_msec() >= _hint_until:
 		var meters: float = _route["length"] * TrackMaker.SCALE
 		words = "%s, ABOUT %s" % ["LOOP" if _route["loop"] else "A TO B", Units.far(meters)]

@@ -110,10 +110,70 @@ func _own_cups() -> void:
 		var back := MapCode.read("hello\n%s\nbye" % code)
 		var got: Array = back.get("recipe", {}).get("line" if way == 2 else "stops", [])
 		check(back.get("name") == "Şile Yolu" and back["look"] == "night" and back["recipe"]["way"] == way and absf(got[0][0] - spots[0][0]) < 1e-8 and absf(got[-1][0] - spots[-1][0]) < 1e-8, "a map survives being sent as text (%d letters)" % code.length())
+	_links()
 	var bad := true
 	for words: String in ["", "hello", MapCode.MARK, MapCode.MARK + "AAAA", MapCode.MARK + "zzzzzzzzzzzzzzzzzzzzzz", MapCode.MARK + "__________8"]:
 		bad = bad and MapCode.read(words).is_empty()
 	check(bad, "nonsense isn't taken for a map")
+
+
+## Maps as links, alone or with a ghost, and finding the ones that are here already.
+func _links() -> void:
+	var road := Track.load_file("res://tracks/monaco.json")
+	var g := Ghost.new()
+	var bot := AutoDriver.new()
+	var kart := KartSim.new()
+	kart.place(road, road.grid_at(9.0))
+	for i in 1200:
+		g.note(kart)
+		kart.step(bot.drive(kart, road), road, 1.0 / 60.0)
+	g.track = "map:0:1,2:3,4"
+	g.length = roundi(road.lap_length)
+	g.time = 20.0
+	g.name = "TESTER"
+	g.look = {"paint": 0, "rims": 0, "graphic": 0}
+	var lap := GhostCode.write(g, road)
+	for way in 3:
+		var spots := []
+		for i in (500 if way == 2 else 2 + way * 5):
+			spots.append([0.5123456789 + i * 0.0000012 + sin(i * 0.3) * 0.0000004, 0.3512345678 - i * 0.0000007])
+		var recipe := {"way": way, "stops": spots if way < 2 else [], "line": spots if way == 2 else []}
+		var map := {"name": "Şile Yolu", "city": {"look": "night"}, "recipe": recipe}
+		for ghost: String in ["", lap]:
+			var link := MapCode.link(map, ghost)
+			var back := MapCode.read("Look: %s !" % link)
+			var got: Array = back.get("recipe", {}).get("line" if way == 2 else "stops", [])
+			var off := 0.0
+			for i in got.size():
+				off = maxf(off, maxf(absf(got[i][0] - spots[i][0]), absf(got[i][1] - spots[i][1])) * 4e7)
+			check(back.get("name") == "Şile Yolu" and back["look"] == "night" and got.size() == spots.size() and off < 0.3 and back.has("ghost") == (ghost != ""), "a map%s survives as a link (%d letters, %.2f m off)" % [" with a ghost" if ghost != "" else "", link.length(), off])
+			if ghost != "":
+				check(back["ghost"].name == "TESTER" and GhostCode.fill(back["ghost"], road) and back["ghost"].spots.size() == g.spots.size(), "and so does the lap on it")
+			var card := QrCode.picture(QrCode.make(MapCode.PAGE, GhostCode.digits(link)))
+			card.resize(780, 780, Image.INTERPOLATE_NEAREST)
+			check(MapCode.read(Links.read_picture(card.save_jpg_to_buffer(0.5))).hash() == back.hash() or ghost != "" and MapCode.read(Links.read_picture(card.save_jpg_to_buffer(0.5)))["ghost"].packed == back["ghost"].packed, "and as a card (%d squares)" % QrCode.make(MapCode.PAGE, GhostCode.digits(link)).size())
+			var held := true
+			for i in 60:
+				var at := randi_range(MapCode.PAGE.length(), link.length() - 2)
+				held = held and (MapCode.read(link.left(at) + ("A" if link[at] != "A" else "B") + link.substr(at + 1)).is_empty())
+			check(held and MapCode.read(link.left(link.length() / 2)).is_empty(), "damaged ones are refused")
+		# The same map again, after it was saved.
+		var made: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tracks/monaco.json"))
+		made.merge({"name": "MINE", "length": 1000, "open": false, "climb": 5, "version": TrackMaker.VERSION, "recipe": recipe}, true)
+		var id := TrackShelf.save(made, "test%d" % way)
+		check(TrackShelf.find(MapCode.read(MapCode.link(map))["recipe"]) == id, "a map that's here already is recognized")
+		check(Records.home_of(_of(Records.road_key(id))) == id and MapCode.read(Records.link(id, 0)).is_empty(), "and its ghosts find it")
+		Records.keep(id, 0, g.time, g)
+		var both := MapCode.read(Records.link(id, 0))
+		check(both.has("ghost") and Records.add_friend(both["ghost"], id)[1] == id and Records.ghost(id, 0, true) != null, "sending a ghost from a custom map brings the map")
+		TrackShelf.remove(id)
+	check(Records._same_road("map:1:20,30:40,50", "map:1:21,30:40,49") and not Records._same_road("map:1:20,30:40,50", "map:1:23,30:40,50") and not Records._same_road("map:1:20,30:40,50", "monaco"), "rounding doesn't tell roads apart")
+
+
+func _of(road: String) -> Ghost:
+	var g := Ghost.new()
+	g.track = road
+	return g
 
 
 func _race(id: String, laps: int) -> void:

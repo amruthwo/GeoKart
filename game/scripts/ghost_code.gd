@@ -35,13 +35,17 @@ static func write(ghost: Ghost, track: Track) -> String:
 	whole.append_array(out.finish())
 	whole.encode_u16(0, whole.size())
 	whole.append_array(_check(whole))
-	# Chat apps can leave a dash at the end out of a link, so it ends in a letter that doesn't matter.
+	return letters(whole)
+
+
+## Chat apps can leave a dash at the end out of a link, so it ends in a letter that doesn't matter.
+static func letters(whole: PackedByteArray) -> String:
 	return Marshalls.raw_to_base64(whole).replace("+", "-").replace("/", "_").replace("=", "") + "z"
 
 
 ## The same as digits, which make smaller QR codes: 17 for every 7 bytes.
 static func digits(link: String) -> String:
-	var whole := _bytes(link.trim_prefix(PAGE))
+	var whole := _bytes(link.get_slice("#", 1))
 	var out := ""
 	for i in range(0, whole.size(), 7):
 		var n := 0
@@ -77,21 +81,29 @@ static func _bytes(code: String) -> PackedByteArray:
 
 ## Finds a ghost in a message or a link, or returns null. It has no spots yet, see fill.
 static func read(words: String) -> Ghost:
+	return open(_bytes(code_in(words, ["ghost.html#", "geokart://ghost/", "#ghost="])))
+
+
+## The code after one of these marks, or "".
+static func code_in(words: String, marks: Array) -> String:
 	var from := -1
-	for mark: String in ["ghost.html#", "geokart://ghost/", "#ghost="]:
+	for mark: String in marks:
 		if from < 0 and words.contains(mark):
 			from = words.find(mark) + mark.length()
 	if from < 0:
-		return null
+		return ""
 	var code := ""
 	for c in words.substr(from, LONGEST):
 		if (c >= "A" and c <= "Z") or (c >= "a" and c <= "z") or (c >= "0" and c <= "9") or c == "-" or c == "_":
 			code += c
 		elif c != "\n" and c != "\r":
 			break
-	var whole := _bytes(code)
+	return code
+
+
+static func open(whole: PackedByteArray) -> Ghost:
 	var size := whole.size()
-	if size == 0 or whole[2] != FORM or _check(whole.slice(0, size - 2)) != whole.slice(size - 2):
+	if size < 14 or whole.decode_u16(0) + 2 != size or whole[2] != FORM or _check(whole.slice(0, size - 2)) != whole.slice(size - 2):
 		return null
 	var data := StreamPeerBuffer.new()
 	data.data_array = whole

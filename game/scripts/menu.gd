@@ -33,6 +33,7 @@ const PER_PAGE := 5
 
 static var from_tiles := false     ## this single race was picked from all the tracks
 static var from_trial := false
+var _making := false        ## a card is being drawn
 static var _last_words := ""       ## the message a ghost was last taken from
 static var arrived := ""           ## said on the next page about ghosts
 static var cup := 0                ## the cup being looked at; survives loading a track
@@ -503,29 +504,26 @@ func _share_ghost(as_card: bool) -> void:
 		Links.share(words + " " + link)
 		ghost_note = "" if Links.sheets() else "COPIED. PASTE IT INTO A MESSAGE TO A FRIEND"
 		return
+	if _making:
+		return
+	_making = true
+	ghost_note = "DRAWING THE CARD..."
 	var card: Image = await GhostCard.make(get_tree(), track_id, next_weather)
+	_making = false
 	ghost_note = Links.share_picture(card, words, GhostCard.file_name(track_id, next_weather)) if card else "THIS LAP IS TOO LONG FOR A CARD. SHARE THE LINK"
 
 
 ## From a copied message, or else from a picture. Browsers ask which.
 func _add_ghost() -> void:
 	if OS.has_feature("web"):
-		Links.paste(_take_ghost, true)
+		Links.paste(_take, true)
 		return
 	var words := DisplayServer.clipboard_get()
-	if words != _last_words and GhostCode.read(words):
+	if words != _last_words and (GhostCode.read(words) or MapCode.read(words).has("ghost")):
 		_last_words = words
-		_take_ghost(words)
+		_take(words)
 	else:
-		Links.pick_picture(_take_ghost)
-
-
-func _take_ghost(words: String) -> void:
-	var ghost := GhostCode.read(words)
-	if ghost:
-		ghost_pasted.emit(ghost)
-	else:
-		ghost_note = "NO GHOST IN THAT. ASK FOR IT AGAIN"
+		Links.pick_picture(_take)
 
 
 func _draw_times() -> void:
@@ -588,16 +586,13 @@ func _maps() -> void:
 	for i in range(_from, mini(_from + PER_PAGE, tracks.size())):
 		var t := tracks[i]
 		var y := 196.0 + (i - _from) * 78.0
-		var pick := _add("%s   %s" % [t["name"], Units.far(t["length"])], Rect2(74, y, 450, 58), PURPLE, func() -> void:
+		var words := "%s   %s" % [t["name"], Units.far(t["length"])]
+		var pick := _add(words, Rect2(74, y, 368, 58), PURPLE, func() -> void:
 			from_tiles = false
-			_one_race(t["id"]), 30)
+			_one_race(t["id"]), mini(30, int(640.0 / words.length())))
 		pick.name = "Track%d" % i
-		var send := _add("SHARE", Rect2(542, y, 104, 58), GREEN, Callable(), 26)
-		send.pressed.connect(func() -> void:
-			var code := TrackShelf.code(t["id"])
-			if code != "":
-				Links.share("%s, a GeoKart track. Copy this whole message, then CUSTOM MAPS > PASTE MAP: %s" % [t["name"], code])
-			send.words = "CAN'T" if code == "" else "SHARE" if Links.sheets() else "COPIED!")
+		_add("LINK", Rect2(460, y, 88, 58), GREEN, _share_map.bind(t, false), 26)
+		_add("CARD", Rect2(562, y, 88, 58), GREEN, _share_map.bind(t, true), 26)
 		var drop := _add("X", Rect2(664, y, 74, 58), RED, Callable(), 30)
 		drop.pressed.connect(func() -> void:
 			# Ask once before deleting.
@@ -612,14 +607,47 @@ func _maps() -> void:
 		_add("MORE", Rect2(74, 196 + PER_PAGE * 78, 160, 52), PURPLE, func() -> void:
 			_from = _from + PER_PAGE if _from + PER_PAGE < tracks.size() else 0
 			open(Page.MAPS), 28)
-	_add("PASTE MAP", Rect2(size.x - 300, 100, 230, 58), GREEN, func() -> void:
-		Links.paste(func(words: String) -> void:
-			var map := MapCode.read(words)
-			if map.is_empty():
-				_note = "COPY A FRIEND'S MAP MESSAGE FIRST, THEN PRESS THIS"
-				return
-			code_pasted.emit(map)), 30)
+	if OS.has_feature("web"):
+		_add("ADD A MAP", Rect2(size.x - 356, 100, 286, 58), GREEN, func() -> void: Links.paste(_take, true), 30)
+	else:
+		_add("PASTE LINK", Rect2(size.x - 410, 100, 180, 58), GREEN, func() -> void: Links.paste(_take), 28)
+		_add("ADD CARD", Rect2(size.x - 210, 100, 170, 58), GREEN, func() -> void: Links.pick_picture(_take), 28)
 	_go = _add("NEW MAP", Rect2(size.x - 360, size.y - 340, 306, 306), BLUE, make_pressed.emit, 60, InkButton.Look.BADGE)
+
+
+## Sends one of the player's maps, as a link or a card.
+func _share_map(t: Dictionary, as_card: bool) -> void:
+	var link := TrackShelf.link(t["id"])
+	if link == "":
+		_note = "THIS ONE IS TOO OLD TO SEND. BUILD IT AGAIN FIRST"
+		return
+	var words := "Race my map %s in GeoKart!" % t["name"]
+	if not as_card:
+		Links.share(words + " " + link)
+		_note = "" if Links.sheets() else "COPIED. PASTE IT INTO A MESSAGE TO A FRIEND"
+		return
+	if _making:
+		return
+	_making = true
+	_note = "DRAWING THE CARD..."
+	var card: Image = await GhostCard.make_map(get_tree(), t["id"], player_name)
+	_making = false
+	_note = Links.share_picture(card, words, GhostCard.map_file(t["id"])) if card else "THIS ROUTE IS TOO LONG FOR A CARD. SEND THE LINK"
+
+
+## A map, a ghost, or both, from a message or a card. Any page takes any of them.
+func _take(words: String) -> void:
+	var map := MapCode.read(words)
+	if not map.is_empty():
+		code_pasted.emit(map)
+		return
+	var ghost := GhostCode.read(words)
+	if ghost:
+		ghost_pasted.emit(ghost)
+	elif page == Page.MAPS:
+		_note = "NO MAP IN THAT MESSAGE OR PICTURE"
+	else:
+		ghost_note = "NO GHOST IN THAT. ASK FOR IT AGAIN"
 
 
 # --- Drawing
@@ -675,11 +703,13 @@ func _draw() -> void:
 		Page.SETUP:
 			if solo:
 				_draw_times()
+			elif ghost_note != "":
+				Ink.text(self, ghost_note, Vector2(size.x - 258, 120), mini(26, int(760.0 / ghost_note.length())), Color.WHITE, 8)
 		Page.MAPS:
 			if TrackShelf.all().is_empty():
 				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)
 			if _note != "":
-				Ink.text(self, _note, Vector2(size.x - 330, 190), 22, Color.WHITE, 8)
+				Ink.text(self, _note, Vector2(size.x - 226, 190), mini(22, int(780.0 / _note.length())), Color.WHITE, 8)
 	if page == Page.PAUSE and online:
 		Ink.text(self, "THE RACE KEEPS GOING", Vector2(470, size.y - 88), 26, Color(1.0, 0.85, 0.25), 8)
 	if page == Page.DONE and online and (net.role != Net.Role.HOST or unfinished > 0):

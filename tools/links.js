@@ -1,8 +1,8 @@
-// Links to a friend's ghost, and sheets for sending and pasting. Browsers only share or read what was copied right
+// Links to a friend's ghost or map, and sheets for sending and pasting. Browsers only share or read what was copied right
 // after a tap on something of the page's own, and the game's buttons are just a drawing to them.
 window.GEOKART_LINKS = (() => {
 	let link = '';
-	if (location.hash.startsWith('#ghost=')) {
+	if (/^#(ghost|map)=/.test(location.hash)) {
 		link = location.hash;
 		history.replaceState(null, '', location.pathname + location.search);
 	}
@@ -56,7 +56,7 @@ window.GEOKART_LINKS = (() => {
 			box.oninput = () => done(box.value);
 			const s = sheet("PASTE YOUR FRIEND'S MESSAGE", [box]);
 			if (cards) {
-				s.words.textContent = "PASTE YOUR FRIEND'S MESSAGE, OR PICK THEIR GHOST CARD";
+				s.words.textContent = "PASTE YOUR FRIEND'S MESSAGE, OR PICK THEIR CARD";
 				const pick = document.createElement('input');
 				pick.type = 'file';
 				pick.accept = 'image/*';

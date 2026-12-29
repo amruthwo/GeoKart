@@ -39,10 +39,43 @@ static func outline(points: Array, many := 60) -> PackedVector2Array:
 	return out
 
 
-## The text that lets a friend build the same map, or "".
-static func code(id: String) -> String:
+## The link that lets a friend build the same map, with a ghost's code in it if there is one, or "".
+static func link(id: String, ghost := "") -> String:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path(id)))
-	return MapCode.write(data) if data is Dictionary else ""
+	return MapCode.link(data, ghost) if data is Dictionary else ""
+
+
+## Which of the player's tracks was built from this route already, or "".
+static func find(recipe: Dictionary) -> String:
+	var spots: Array = recipe["stops"] + recipe["line"]
+	for t in all():
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path(t["id"])))
+		if not data is Dictionary or not data.get("recipe") is Dictionary or int(data["recipe"]["way"]) != int(recipe["way"]):
+			continue
+		var own: Array = data["recipe"]["stops"] + (MapCode._thin(data["recipe"]["line"]) if not data["recipe"]["line"].is_empty() else [])
+		if own.size() == spots.size() and range(own.size()).all(func(i: int) -> bool: return absf(own[i][0] - spots[i][0]) < 3e-8 and absf(own[i][1] - spots[i][1]) < 3e-8):
+			return t["id"]
+	return ""
+
+
+## Where a track runs on the map of the world, as [x, y] from 0 to 1. Tracks only know their distance from the corner
+## of some map tile, but also about where they start, and that tells which tile.
+static func on_map(data: Dictionary) -> Array[Array]:
+	var out: Array[Array] = []
+	if not data["city"].get("place") is Array:
+		return out
+	var n := float(1 << RoadNet.ZOOM)
+	var place: Array = data["city"]["place"]
+	var start := Vector2((place[1] + 180.0) / 360.0 * n, (1.0 - asinh(tan(deg_to_rad(place[0]))) / PI) / 2.0 * n)
+	var first: Array = data["points"][0]
+	var corner := Vector2.ZERO
+	var wide := RoadNet.size_at(start.y)
+	for again in 2:
+		corner = (start - Vector2(first[0], first[2]) / TrackMaker.SCALE / wide).round()
+		wide = RoadNet.size_at(corner.y + 0.5)
+	for p: Array in data["points"]:
+		out.append([(corner.x + p[0] / TrackMaker.SCALE / wide) / n, (corner.y + p[2] / TrackMaker.SCALE / wide) / n])
+	return out
 
 
 ## Newest first: [{"id", "name", "length", "open", "climb"}]

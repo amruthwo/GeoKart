@@ -141,9 +141,18 @@ static func home_of(ghost: Ghost) -> String:
 	if not ghost.track.begins_with("map:"):
 		return ghost.track if Main.TRACKS.has(ghost.track) else ""
 	for t in TrackShelf.all():
-		if road_key(t["id"]) == ghost.track:
+		if _same_road(road_key(t["id"]), ghost.track):
 			return t["id"]
 	return ""
+
+
+## Places in links are rounded, so the last digit can be one off.
+static func _same_road(one: String, other: String) -> bool:
+	if one == other:
+		return true
+	var a := one.replace(":", ",").split(",")
+	var b := other.replace(":", ",").split(",")
+	return a.size() == 6 and b.size() == 6 and a[1] == b[1] and range(2, 6).all(func(i: int) -> bool: return absi(int(a[i]) - int(b[i])) < 2)
 
 
 ## Any of this player's tracks.
@@ -151,21 +160,25 @@ static func road(id: String) -> Track:
 	return Track.load_file("res://tracks/%s.json" % id if Track.comes_with(id) else TrackShelf.path(id))
 
 
-## The link for a ghost, or "" when it can't be sent.
+## The link for a ghost, or "" when it can't be sent. On the player's own maps it brings the map along.
 static func link(id: String, weather: int) -> String:
 	var g := ghost(id, weather)
 	if g == null or g.track == "":
 		return ""
 	var there := road(id)
 	var code := GhostCode.write(g, there) if g.fits(there) else ""
-	return GhostCode.PAGE + code if code != "" else ""
+	if code == "":
+		return ""
+	return GhostCode.PAGE + code if Track.comes_with(id) else TrackShelf.link(id, code)
 
 
-## Keeps a friend's ghost that came by link. Returns [what to tell the player, the track or ""].
-static func add_friend(ghost: Ghost) -> Array:
-	var id := home_of(ghost)
+## Keeps a friend's ghost that came by link. Returns [what to tell the player, the track or ""]. "id" is
+## its track when that is known already.
+static func add_friend(ghost: Ghost, id := "") -> Array:
 	if id == "":
-		return ["THAT GHOST IS FROM A MAP YOU DON'T HAVE. ASK FOR THE MAP TOO", ""]
+		id = home_of(ghost)
+	if id == "":
+		return ["THAT GHOST IS FROM A MAP YOU DON'T HAVE. ASK FOR A NEW LINK OR CARD", ""]
 	if not GhostCode.fill(ghost, road(id)):
 		return ["THAT GHOST IS FROM ANOTHER VERSION OF THIS ROAD. YOU BOTH NEED THE NEWEST GEOKART", ""]
 	if ghost.rolling():

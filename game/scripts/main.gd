@@ -247,7 +247,7 @@ func _ready() -> void:
 	_menu.exit_pressed.connect(func() -> void:
 		_save_coins()
 		get_tree().quit())
-	_menu.code_pasted.connect(func(map: Dictionary) -> void: _open_maker("", map.merged({"id": ""})))
+	_menu.code_pasted.connect(_welcome_map)
 	_menu.quit_pressed.connect(func() -> void:
 		_save_coins()
 		if _online:
@@ -903,16 +903,38 @@ func _follow_link() -> void:
 	var words := Links.take()
 	if words == "":
 		return
+	var map := MapCode.read(words)
 	var ghost := GhostCode.read(words)
-	if ghost:
+	if not map.is_empty():
+		_welcome_map(map)
+	elif ghost:
 		_welcome(ghost)
 	else:
-		_said_link("THAT GHOST LINK IS DAMAGED. ASK FOR IT AGAIN")
+		_said_link("THAT LINK IS DAMAGED. ASK FOR IT AGAIN")
+
+
+## A friend's map, maybe with their ghost on it. It's built first, unless it's here already.
+func _welcome_map(map: Dictionary) -> void:
+	if phase != Phase.TITLE or _online or _net.role != Net.Role.OFF or _maker_screen or _leaving:
+		_said_link("OPEN %s AGAIN AFTER THIS" % map["name"].to_upper())
+		return
+	var id := TrackShelf.find(map["recipe"])
+	if id == "":
+		_open_maker("", map.merged({"id": ""}))
+	elif TrackShelf.stale(id):
+		_open_maker(id, map)
+	elif map.has("ghost"):
+		_welcome(map["ghost"], id)
+	else:
+		Menu.arrived = "THIS MAP IS HERE ALREADY"
+		Menu.from_trial = false
+		trial = false
+		pick_track(id)
 
 
 ## Keeps a friend's ghost and goes to its track, unless something is going on that shouldn't be interrupted.
-func _welcome(ghost: Ghost) -> void:
-	var told := Records.add_friend(ghost)
+func _welcome(ghost: Ghost, on := "") -> void:
+	var told := Records.add_friend(ghost, on)
 	var id: String = told[1]
 	if id == "" or phase != Phase.TITLE or _online or _net.role != Net.Role.OFF or _maker_screen or _leaving:
 		_said_link(told[0] if id == "" else "%s ON %s" % [told[0], Cups.row(id)[1]])
@@ -970,7 +992,23 @@ func _open_maker(redo := "", map := {}) -> void:
 		_maker_screen.remake(map)
 	_maker_screen.race_pressed.connect(func(id: String) -> void:
 		get_viewport().disable_3d = false
-		pick_track(id, true))
+		if not map.has("ghost"):
+			pick_track(id, true)
+			return
+		# The friend's lap is waiting on it.
+		_maker_screen.queue_free()
+		_maker_screen = null
+		var told := Records.add_friend(map["ghost"], id)
+		if told[1] != "":
+			weather = map["ghost"].weather
+			_save_setting("weather", weather, "race")
+			Menu.from_trial = true
+			trial = true
+		Cups.playing = false
+		Menu.arrived = told[0]
+		custom_id = id
+		open_page = Menu.Page.SETUP
+		_load_track())
 	_maker_screen.closed.connect(func() -> void:
 		get_viewport().disable_3d = false
 		set_physics_process(true)
