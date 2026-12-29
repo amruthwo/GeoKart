@@ -48,7 +48,7 @@ Go to **[amruthwo.github.io/GeoKart](https://amruthwo.github.io/GeoKart/)**. To 
 | **Back on the road** | Pause menu | Select | R |
 | **Pause** | Pause button | Start | Escape |
 
-**Got two screens?** On handhelds like the Ayn Thor, the lower one shows the whole track and who's winning. Between races it holds your trophies, the garage and a bigger map for building tracks.
+**Got two screens?** On handhelds like the Ayn Thor, the lower one shows the whole track and who's winning. Between races it holds your trophies, your best times, the garage and a bigger map for building tracks.
 
 <h2 align="center"><img src="docs/manual/head_garage.webp" alt="The garage" width="900"></h2>
 
@@ -90,8 +90,6 @@ Drive through a mystery box and see what falls out. The further back you are, th
 
 Ten cups of four races, all on real roads, plus 15 more tracks hiding under ALL TRACKS. Choose from four difficulty levels, or mix your own cup.
 
-Racing the clock? Press **L** or **R** on the cups page, or tap **TIME TRIAL**, for your best times on every track. It's one lap, or once from A to B, from a standing start. Your ghost drives it again next to you, and you can send it to a friend as a link or a picture.
-
 <p align="center"><img src="docs/manual/tour.webp" alt="All ten cups and their forty tracks" width="900"></p>
 
 <p align="center">
@@ -101,9 +99,28 @@ Racing the clock? Press **L** or **R** on the cups page, or tap **TIME TRIAL**, 
 <img src="docs/manual/race_golden.webp" alt="Near the Golden Gate at sunset" width="49%">
 </p>
 
+<h2 align="center"><img src="docs/manual/head_ghosts.webp" alt="Race a ghost" width="900"></h2>
+
+No rivals, no items, no excuses. Press **L** or **R** on the cups page, or tap **TIME TRIAL**, and pick any track. You get one lap, or one run from A to B, from a standing start.
+
+Your best run comes back as a **blue ghost** to race against, with a separate record for clear weather, rain and snow. A friend's ghost is **orange**, and much more satisfying to beat.
+
+<p align="center">
+<img src="docs/manual/ghost_race.webp" alt="A time trial in Monaco against two ghosts" width="49%">
+<img src="docs/manual/ghost_done.webp" alt="A new record, 1.33 seconds faster than the ghost" width="49%">
+</p>
+
+**Haunt your friends.** On a track's page, **SHARE LINK** sends your ghost as a link, and **SHARE CARD** as a picture with the whole lap in its code. To race one, tap the link, scan the card, or save the picture and choose **ADD A FRIEND'S GHOST**.
+
+Here's one to get you started. Scan it, if you dare:
+
+<p align="center"><img src="docs/manual/ghost_card.webp" alt="A ghost card for Monaco with a time of 1:22.37" width="360"></p>
+
 <h2 align="center"><img src="docs/manual/head_weather.webp" alt="Today's forecast" width="900"></h2>
 
 Rain makes you slide. Snow makes you slide more. Dirt roads make you slide and look cool doing it. Sliding charges your drift boost faster, so a storm is really an opportunity. It only snows in places where it really snows.
+
+For a single race, you pick the weather and the time of day.
 
 <p align="center">
 <img src="docs/manual/race_alps.webp" alt="Snow on the Tremola pass in Switzerland" width="49%">
@@ -122,7 +139,7 @@ Rain makes you slide. Snow makes you slide more. Dirt roads make you slide and l
 <img src="docs/manual/maps_card.webp" alt="Your track is ready!" width="32%">
 </p>
 
-The hills, streets, water, parks and buildings all come from map data, so you'll recognize the place. Loops can be about 9 km, and one-way trips 20 km. Send a finished track to a friend, or put it in a cup.
+The hills, streets, water, parks and buildings all come from map data, so you'll recognize the place. On the Las Vegas Strip you even get the casinos. Loops can be about 9 km, and one-way trips 20 km. Send a finished track to a friend, or put it in a cup.
 
 <h2 align="center"><img src="docs/manual/head_friends.webp" alt="Bring a friend" width="900"></h2>
 

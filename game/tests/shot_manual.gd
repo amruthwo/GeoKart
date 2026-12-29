@@ -3,9 +3,10 @@ extends SceneTree
 ## godot --path game --resolution 1280x720 -s res://tests/shot_manual.gd -- race <file.png> <track> <look> <weather> <share of the lap> [shots]
 ## godot --path game -s res://tests/shot_manual.gd -- cards <folder>
 ## godot --path game --resolution 1280x720 -s res://tests/shot_manual.gd -- maps <folder>
+## godot --path game --resolution 1280x720 -s res://tests/shot_manual.gd -- ghosts <folder>   (with an XDG_DATA_HOME of its own)
 ## Add --fixed-fps 30 --write-movie <file.png> before -s, and "film" with a number of seconds after the share, for a clip.
 
-const HEADS := [["story", "THE STORY SO FAR", Color(0.95, 0.25, 0.4)], ["start", "PRESS START", Color(0.12, 0.66, 0.38)], ["controls", "KNOW YOUR CONTROLS", Color(0.1, 0.52, 0.86)], ["garage", "THE GARAGE", Color(0.96, 0.52, 0.1)], ["items", "THINGS TO THROW", Color(0.7, 0.2, 0.8)], ["tour", "THE WORLD TOUR", Color(0.1, 0.6, 0.65)], ["weather", "TODAY'S FORECAST", Color(0.3, 0.38, 0.75)], ["maps", "BUILD YOUR OWN TRACK", Color(0.35, 0.6, 0.15)], ["friends", "BRING A FRIEND", Color(0.85, 0.3, 0.55)], ["tips", "SECRET TIPS", Color(0.85, 0.42, 0.12)], ["notes", "DEVELOPER NOTES", Color(0.35, 0.32, 0.55)], ["credits", "CREDITS", Color(0.35, 0.32, 0.55)]]
+const HEADS := [["story", "THE STORY SO FAR", Color(0.95, 0.25, 0.4)], ["start", "PRESS START", Color(0.12, 0.66, 0.38)], ["controls", "KNOW YOUR CONTROLS", Color(0.1, 0.52, 0.86)], ["garage", "THE GARAGE", Color(0.96, 0.52, 0.1)], ["items", "THINGS TO THROW", Color(0.7, 0.2, 0.8)], ["tour", "THE WORLD TOUR", Color(0.1, 0.6, 0.65)], ["ghosts", "RACE A GHOST", Color(0.25, 0.45, 0.85)], ["weather", "TODAY'S FORECAST", Color(0.3, 0.38, 0.75)], ["maps", "BUILD YOUR OWN TRACK", Color(0.35, 0.6, 0.15)], ["friends", "BRING A FRIEND", Color(0.85, 0.3, 0.55)], ["tips", "SECRET TIPS", Color(0.85, 0.42, 0.12)], ["notes", "DEVELOPER NOTES", Color(0.35, 0.32, 0.55)], ["credits", "CREDITS", Color(0.35, 0.32, 0.55)]]
 
 var _args: PackedStringArray
 
@@ -67,6 +68,78 @@ func _race() -> void:
 		for k in 40:
 			await physics_frame
 		await save(root, _args[1].replace(".png", "_%d.png" % i))
+	quit()
+
+
+## A lap of Monaco with two ghosts, the page after it, and a ghost card that works.
+func _ghosts() -> void:
+	var track := Track.load_file("res://tracks/monaco.json")
+	var laps: Array[Ghost] = []
+	for i in 2:
+		var kart := KartSim.new()
+		kart.place(track, track.grid_at(9.0), 2.7 if i else -2.7)
+		kart.progress = -9.0
+		var bot := AutoDriver.new()
+		var g := Ghost.new()
+		var steps := 0
+		while kart.lap < 1:
+			g.note(kart)
+			kart.step(bot.drive(kart, track), track, 1.0 / 60.0)
+			steps += 1
+		g.spots.append(kart.pos)
+		g.yaws.append(kart.yaw)
+		g.track = "monaco"
+		g.length = roundi(track.lap_length)
+		g.time = steps / 60.0
+		g.name = "INK"
+		g.car = [4, 10][i]
+		g.look = {"paint": 0, "rims": 0, "graphic": 0}
+		laps.append(g)
+	Records.keep("monaco", 0, laps[0].time, laps[0])
+	Records._write(Records.path("monaco", 0, true), laps[1])
+	(await GhostCard.make(self, "monaco", 0)).save_png(_args[1] + "/ghost_card.png")
+	var main: GDScript = load("res://scripts/main.gd")
+	main.track_index = main.TRACKS.find("monaco")
+	main.trial = true
+	change_scene_to_file("res://main.tscn")
+	await process_frame
+	while current_scene == null or not current_scene.is_node_ready() or Curtain.up:
+		await process_frame
+	var m := current_scene
+	m._menu.go_pressed.emit()
+	m.controls.visible = false
+	m.controls.process_mode = Node.PROCESS_MODE_DISABLED
+	m.countdown = 0.01
+	await physics_frame
+	await physics_frame
+	# Into the lap, a little behind both ghosts, which are on either side.
+	var from := float(_args[2]) if _args.size() > 2 else 6.0
+	for i in 2:
+		var g: Ghost = m._ghosts[i].ghost
+		g.spots = laps[i].spots.slice([1, 2][i])
+		g.yaws = laps[i].yaws.slice([1, 2][i])
+		for k in g.spots.size():
+			g.spots[k] += track.right_at(track.locate(g.spots[k]).dist) * [2.6, -2.2][i]
+	var hit := track.locate(laps[0].at(from)[0])
+	m.kart.place(m.track, hit.dist, hit.lateral)
+	m.kart.progress = hit.dist - track.start
+	m.kart.speed = 24.0
+	m.kart.lap_time = from
+	m.race.time = from
+	for i in 12:
+		await physics_frame
+	m._card.scale = Vector2.ZERO   # it shows itself again
+	m.controls.hide()
+	await process_frame
+	await save(root, _args[1] + "/ghost_race.png")
+	m.kart.lap_time = laps[0].time - 1.35
+	m.race.time = m.kart.lap_time
+	m.kart.progress = m.track.lap_length - 0.01
+	while m.phase != m.Phase.DONE:
+		await physics_frame
+	for i in 20:
+		await process_frame
+	await save(root, _args[1] + "/ghost_done.png")
 	quit()
 
 
