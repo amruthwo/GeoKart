@@ -686,9 +686,9 @@ func _show_step(dt: float) -> void:
 		for e in race.events:
 			# It happens behind the player, so say what the hook did.
 			if e[0] == "yank" and e[1] == race.me:
-				_tell("YOU TOWED %s" % _name_of(e[2]))
+				_tell("STAY BACK!")
 			elif e[0] == "yank" and e[2] == race.me:
-				_tell("%s TOWED YOU" % _name_of(e[1]))
+				_tell("%s: STAY BACK!" % _name_of(e[1]))
 			elif e[0] == "cut" and e[1] == race.me:
 				_tell("YOU CUT %s'S HOOK" % _name_of(e[2]))
 			elif e[0] == "cut" and e[2] == race.me:
