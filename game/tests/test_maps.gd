@@ -115,6 +115,14 @@ func _initialize() -> void:
 	check(not GeoStore.has_holes(holed) and absf(fixed.r8 * 256.0 + fixed.g8 - 32768.0 - 900.0) < 2.0, "holes are filled from the coarser map")
 	check(Region.at(39.93, 32.85) == "ankara" and Region.at(41.02, 28.97) == "istanbul" and Region.at(35.68, 139.7) == "japan" and Region.at(41.22, -111.97) == "utah" and Region.at(51.5, -0.12) == "london", "places get the right regional look")
 	check(Region.at(36.06, -112.12) == "grandcanyon" and Region.at(35.2, -111.65) != "grandcanyon", "parks keep to their borders")
+	var lost := []
+	for name: String in Region.PLACES:
+		for spot: Array in Region.PLACES[name]["at"]:
+			# These towns are inside parks, which is fine.
+			if Region.at(spot[0], spot[1]) != name and not spot in [[46.6, 8.2], [20.8, -156.33], [43.48, -110.76]]:
+				lost.append("%s at %s is %s" % [name, spot, Region.at(spot[0], spot[1])])
+	check(lost.is_empty(), "every place gets its own look %s" % [lost])
+	check(Region.at(36.1147, -115.1728) == "vegas" and Region.at(36.14, -115.43) == "redrock" and Hazards.kind_for("vegas") == "dice", "the Strip is Las Vegas, not the desert next to it")
 	var broken := []
 	for name: String in Region.KITS.keys() + Region.PLACES.keys():
 		var kit := Region.kit(name)

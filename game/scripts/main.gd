@@ -1,7 +1,7 @@
+class_name Main
 extends Node3D
 ## Runs a race or time trial: builds the world, steps the race and shows it.
 
-const SAVE := "user://records.cfg"
 const SETTINGS := "user://settings.cfg"
 
 enum Phase { TITLE, RACING, PAUSED, DONE }
@@ -44,6 +44,8 @@ var _start_taps: Array[int] = [0, 0, 0]   ## taps of drift on 1, 2 and 3
 var _start_down := false
 var _launch := 0        ## how many counts were hit, until the race takes it
 var best := 0.0
+var _lap_ghost: Ghost                ## the lap being driven in a time trial
+var _ghosts: Array[GhostView] = []   ## the player's best one here, and a friend's
 
 var _views: Array[KartView] = []
 var _view: KartView
@@ -66,6 +68,8 @@ var _net: Net
 var _online := false     ## in a networked race
 var _here_look := 0
 static var weather := 0         ## the player's choice, which may be a surprise
+static var trial := false        ## a time trial was picked from the list of best times
+static var _looks := {}            ## times of day picked for single races, by track. The player's own maps keep theirs
 static var _race_weather := -1  ## what the next track to load gets, or -1 for the choice
 var _raced := false             ## this track has been raced since it loaded
 var _sky_life := Weather.new()
@@ -97,6 +101,7 @@ var _camera_grade := 0.0
 var _jolt := 0.0
 var _coin_icon := CoinIcon.new()
 var _hud: Dictionary[String, Label] = {}
+var _said_time := 0.0
 var _seen_lap := 0
 var _style_quad := MeshInstance3D.new()
 var _world: Node3D
@@ -148,6 +153,8 @@ func _ready() -> void:
 	if _net.racing and int(_net.race["look"]) > 0:
 		_here_look = _net.race["look"]
 		track.city["look"] = Net.LOOKS[_here_look]
+	elif not _net.racing and not Cups.playing and _looks.has(_track_key()):
+		track.city["look"] = _looks[_track_key()]
 	weather = clampi(saved.get_value("race", "weather", 0), 0, Weather.SURPRISE)
 	track.snowy = track.snowy or _here in Weather.SNOWY
 	if _net.racing:
@@ -156,7 +163,7 @@ func _ready() -> void:
 		track.weather = _race_weather if _race_weather >= 0 else Weather.settle(weather, track.snowy)
 	_race_weather = -1
 	Weather.tell_shaders(track.weather)
-	solo = bool(saved.get_value("race", "solo", false))
+	solo = trial or bool(saved.get_value("race", "solo", false))
 	_name = Net.clean_name(saved.get_value("race", "name", ""))
 	if _name == "":
 		_name = Net.random_name()
@@ -225,6 +232,15 @@ func _ready() -> void:
 	_menu.track_picked.connect(pick_track)
 	_menu.cup_pressed.connect(_play_cup)
 	_menu.race_picked.connect(pick_built_in)
+	_menu.trial_picked.connect(func(id: String) -> void:
+		trial = true
+		if id in TRACKS:
+			pick_built_in(id)
+		else:
+			pick_track(id))
+	_menu.normal_picked.connect(func() -> void: trial = false)
+	_menu.ghost_pasted.connect(func(ghost: Ghost) -> void:
+		_menu.ghost_note = Records.add_friend(ghost))
 	_menu.make_pressed.connect(func() -> void: _open_maker())
 	_menu.exit_pressed.connect(func() -> void:
 		_save_coins()
@@ -263,7 +279,8 @@ func _ready() -> void:
 			# The weather is part of the scenery, so a change means loading the track again.
 			# A surprise is rolled again for every race, but not between loading a track and its first one.
 			var next := track.weather if weather == Weather.SURPRISE and not _raced else Weather.settle(weather, track.snowy)
-			if next != track.weather and not _online:
+			var dressed: bool = _look() == _looks.get(_track_key(), _look()) or Cups.playing
+			if (next != track.weather or not dressed) and not _online:
 				_save_coins()
 				_race_weather = next
 				start_now = true
@@ -277,9 +294,7 @@ func _ready() -> void:
 	settings.load(SETTINGS)
 	set_view(settings.get_value("video", "camera", View.STANDARD))
 	set_style(settings.get_value("video", "style", 1))
-	var config := ConfigFile.new()
-	if config.load(SAVE) == OK:
-		best = config.get_value("best_lap", _record_key(), 0.0)
+	best = Records.best(_track_key(), track.weather)
 	Shop.restore()
 	_connect_net()
 	if not _visited and _from_phone:
@@ -313,10 +328,6 @@ func _ready() -> void:
 static func _saved_level(saved: ConfigFile) -> int:
 	var old: int = saved.get_value("race", "difficulty", -1)
 	return clampi(saved.get_value("race", "skill", old + 1), 0, CpuDriver.LEVELS.size() - 1)
-
-
-func _record_key() -> String:
-	return (custom_id if custom_id != "" else track.name) + ["", " IN RAIN", " IN SNOW"][track.weather]
 
 
 func laps() -> int:
@@ -420,6 +431,24 @@ func _set_detail(light: bool) -> void:
 	_fill_menu()
 
 
+func _track_key() -> String:
+	return custom_id if custom_id != "" else TRACKS[track_index]
+
+
+## The time of day the track was loaded with.
+func _look() -> String:
+	var look: String = track.city.get("look", "")
+	return look if look != "" else "day" if track.city.get("theme", "las_vegas") == "san_francisco" else "night"
+
+
+func _turn_look(by: int) -> void:
+	var all: Array = Net.LOOKS.slice(1)
+	var look: String = all[posmod(all.find(_looks.get(_track_key(), _look())) + by, all.size())]
+	_looks[_track_key()] = look
+	if custom_id != "":
+		TrackShelf.set_look(custom_id, look)
+
+
 func _fill_menu() -> void:
 	_menu.online = _online
 	_menu.in_cup = Cups.playing
@@ -428,11 +457,15 @@ func _fill_menu() -> void:
 	_menu.bank = Shop.bank
 	_menu.track_name = track.name.to_upper() if custom_id != "" else TRACK_NAMES[track_index]
 	_menu.custom = custom_id != ""
+	_menu.track_id = _track_key()
+	_menu.solo = solo
+	_menu.next_weather = track.weather if weather == Weather.SURPRISE else Weather.settle(weather, track.snowy)
 	_menu.values = {
 		"track": _menu.track_name,
 		"solo": MODE_NAMES[int(solo)],
 		"level": "NO RIVALS" if solo else CpuDriver.LEVELS[level]["name"],
 		"weather": Weather.shown(weather, track.snowy or _menu.page == Menu.Page.CUP),
+		"look": Net.LOOK_NAMES[maxi(Net.LOOKS.find(_looks.get(_track_key(), _look())), 0)],
 		"car": Garage.CARS[car]["name"],
 		"camera": VIEW_NAMES[view],
 		"style": STYLE_NAMES[style],
@@ -453,12 +486,14 @@ func _change(key: String, by: int) -> void:
 	match key:
 		"solo":
 			solo = not solo
+			trial = false
 			_save_setting("solo", solo, "race")
 		"level":
 			if solo:
 				return
 			level = posmod(level + by, CpuDriver.LEVELS.size())
 			_save_setting("skill", level, "race")
+		"look": _turn_look(by)
 		"weather":
 			weather = posmod(weather + by, Weather.NAMES.size())
 			_save_setting("weather", weather, "race")
@@ -508,6 +543,8 @@ func _change(key: String, by: int) -> void:
 	if key == "car" and _net.role != Net.Role.OFF:
 		_net.update_me(_profile())
 	_fill_menu()
+	if _menu.page == Menu.Page.SETUP and (key == "solo" or (key == "weather" and solo)):
+		_menu.open(Menu.Page.SETUP)   # its ghosts are different ones now
 
 
 func restart() -> void:
@@ -567,6 +604,8 @@ func _set_up(cars: Array[int], looks: Array[Dictionary]) -> void:
 	_menu.prize = 0
 	_note_time = 0.0
 	_seen_lap = 0
+	_lap_ghost = null
+	_show_ghosts()
 	_camera_yaw = kart.yaw
 
 
@@ -641,16 +680,18 @@ func _show_step(dt: float) -> void:
 			_jolt = 1.0
 	_pickup_view.show_step(kart, dt)
 	_note_time -= dt
+	_said_time -= dt
+	_hud["said"].modulate.a = clampf(_said_time * 3.0, 0.0, 1.0)
 	if phase == Phase.RACING:
 		for e in race.events:
 			# It happens behind the player, so say what the hook did.
 			if e[0] == "yank" and e[1] == race.me:
-				_note("YANKED BACK %s!" % _name_of(e[2]), 1.6)
+				_tell("YANKED BACK %s" % _name_of(e[2]))
 			elif e[0] == "yank" and e[2] == race.me:
-				_note("%s HOOKED YOU!" % _name_of(e[1]), 1.6)
+				_tell("%s HOOKED YOU" % _name_of(e[1]))
 			elif e[0] == "shoved" and e[1] == race.me:
 				# Whoever did it is often out of sight, and then it feels like a push from nowhere.
-				_note(("%s HONKED AT YOU!" if e[3] == 1 else "%s'S BUBBLES GOT YOU!") % _name_of(e[2]), 1.6)
+				_tell(("%s HONKED AT YOU" if e[3] == 1 else "%s'S BUBBLES GOT YOU") % _name_of(e[2]))
 				_jolt = maxf(_jolt, 0.6)
 	_music.want = _music_pace()
 	if phase == Phase.TITLE:
@@ -678,13 +719,44 @@ func _show_step(dt: float) -> void:
 		_save_coins()
 		if solo and not bot and (best == 0.0 or kart.last_lap < best):
 			best = kart.last_lap
-			var config := ConfigFile.new()
-			config.load(SAVE)
-			config.set_value("best_lap", _record_key(), best)
-			config.save(SAVE)
+			if _lap_ghost:
+				_lap_ghost.spots.append(kart.pos)
+				_lap_ghost.yaws.append(kart.yaw)
+				_lap_ghost.time = best
+			Records.keep(_track_key(), track.weather, best, _lap_ghost)
 			_note("NEW RECORD!")
+			_show_ghosts()
 		elif not solo and race.laps > 1 and kart.lap == race.laps - 1:
 			_note("FINAL LAP!")
+		_lap_ghost = null
+	if solo and not bot and phase == Phase.RACING and not (track.open and kart.lap > 0):
+		if _lap_ghost == null:
+			_lap_ghost = Ghost.new()
+			_lap_ghost.track = Records.road_key(_track_key())
+			_lap_ghost.length = roundi(track.lap_length)
+			_lap_ghost.weather = track.weather
+			_lap_ghost.name = _name
+			_lap_ghost.car = car
+			_lap_ghost.look = Shop.outfit(car)
+		_lap_ghost.note(kart)
+		for g in _ghosts:
+			g.show_at(kart.lap_time, kart.pos)
+
+
+## Puts the ghosts for this track and weather on the road.
+func _show_ghosts() -> void:
+	for g in _ghosts:
+		g.queue_free()
+	_ghosts.clear()
+	if not solo or bot or phase == Phase.TITLE:
+		return
+	for friend: bool in [false, true]:
+		var g := Records.ghost(_track_key(), track.weather, friend)
+		# On a map built from newer streets the old lap may not fit anymore.
+		if g and absf(g.length - track.lap_length) < maxf(track.lap_length * 0.01, 5.0):
+			var v := GhostView.make(g, "%s  %s" % [g.name if friend else "YOUR BEST", clock(g.time)], Color(1.0, 0.62, 0.3, 0.32) if friend else Color(0.55, 0.85, 1.0, 0.3))
+			add_child(v)
+			_ghosts.append(v)
 
 
 func _music_pace() -> int:
@@ -788,6 +860,7 @@ func pick_built_in(id: String) -> void:
 
 ## Goes to a cup's next race, or its first.
 func _play_cup(cup: int, fresh: bool) -> void:
+	trial = false
 	if fresh or Cups.run.is_empty():
 		Cups.begin(cup, level, car, RIVALS)
 	Cups.playing = true
@@ -1023,6 +1096,7 @@ func _build_hud() -> void:
 	_map.offset_top = 24
 	_map.offset_bottom = 24 + MiniMap.RADIUS * 2
 	controls.mini_map = _map
+	_label(layer, "said", 30, Control.PRESET_CENTER_TOP, Vector2(-330, 26))
 	_label(layer, "tip", 32, Control.PRESET_CENTER_TOP, Vector2(-330, 262))
 	_label(layer, "start", 28, Control.PRESET_CENTER_BOTTOM, Vector2(-330, -222))
 	_label(layer, "count", 170, Control.PRESET_CENTER, Vector2(-400, -230))
@@ -1037,6 +1111,12 @@ func _name_of(id: int) -> String:
 func _note(words: String, lasts := 1.8) -> void:
 	_hud["count"].text = words
 	_note_time = lasts
+
+
+## Smaller, at the top, for things that happen all the time.
+func _tell(words: String) -> void:
+	_hud["said"].text = words
+	_said_time = 1.8
 
 
 static func ordinal(n: int) -> String:

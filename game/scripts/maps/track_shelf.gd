@@ -58,6 +58,8 @@ static func all() -> Array[Dictionary]:
 
 static func save(track: Dictionary, id := "") -> String:
 	DirAccess.make_dir_recursive_absolute(FOLDER)
+	if id != "" and FileAccess.file_exists(path(id)) and absf(float(_index().get_value(id, "length", 0)) - float(track["length"])) > 5.0:
+		Records.forget(id)   # The road changed, so old times mean nothing.
 	if id == "":
 		id = "t%d" % int(Time.get_unix_time_from_system() * 10.0)
 	var file := FileAccess.open(path(id), FileAccess.WRITE)
@@ -74,6 +76,16 @@ static func save(track: Dictionary, id := "") -> String:
 	return id
 
 
+static func set_look(id: String, look: String) -> void:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path(id)))
+	if not data is Dictionary or not data.get("city") is Dictionary:
+		return
+	data["city"]["look"] = look
+	var file := FileAccess.open(path(id), FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(data))
+
+
 ## Made by an older version, with what's needed to build it again.
 static func stale(id: String) -> bool:
 	var version := int(_index().get_value(id, "version", 0))
@@ -82,6 +94,7 @@ static func stale(id: String) -> bool:
 
 static func remove(id: String) -> void:
 	DirAccess.remove_absolute(path(id))
+	Records.forget(id)
 	var index := _index()
 	if index.has_section(id):
 		index.erase_section(id)

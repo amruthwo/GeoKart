@@ -316,11 +316,79 @@ func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array())
 	_plain_weights()
 	var result := {"error": "NO WAY THROUGH FROM HERE"}
 	if not path.is_empty():
-		result = _finish(_without_spurs(path, loop), loop)
+		result = _finish(_once(_without_spurs(path, loop), loop, ids), loop)
+		# Stops that were left out because the only way there and back is the same road.
+		result["missed"] = []
+		for k in ids.size():
+			var gap := INF
+			var line: PackedVector2Array = result["line"]
+			for i in line.size() - (0 if loop else 1):
+				gap = minf(gap, stops[k].distance_to(Geometry2D.get_closest_point_to_segment(stops[k], line[i], line[(i + 1) % line.size()])))
+			if gap > 400.0:
+				result["missed"].append(k + 1)
 	for id in ids:
 		_star.remove_point(id)
 		_kind_of.erase(id)
 	return result
+
+
+## No road can be driven twice, or the race would meet itself. Whatever lies between the first time and the second
+## is left out, unless starting or finishing at the far end keeps more of the route.
+func _once(path: PackedInt32Array, loop: bool, stops: PackedInt32Array, ends := true) -> PackedInt32Array:
+	var street := {}   # a stop sits partway along a street, and both halves are that street
+	for id in stops:
+		var on := _star.get_point_connections(id)
+		if on.size() == 2:
+			street[id] = Vector2i(mini(on[0], on[1]), maxi(on[0], on[1]))
+	for again in 200:
+		var seen := {}
+		var twice := Vector2i(-1, -1)
+		var steps := path.size() if loop else path.size() - 1
+		for i in steps:
+			var a := path[i]
+			var b := path[(i + 1) % path.size()]
+			var key: Vector2i = street.get(a, street.get(b, Vector2i(mini(a, b), maxi(a, b))))
+			# Going on past a stop is still the first time.
+			if seen.has(key) and i - int(seen[key]) > 1 and not (loop and i == steps - 1 and int(seen[key]) == 0):
+				twice = Vector2i(seen[key], i)
+				break
+			seen[key] = i
+		if twice.x < 0:
+			break
+		var without := path.slice(0, twice.x + 1)
+		without.append_array(path.slice(twice.y + 1))
+		var inside := path.slice(twice.x + 1, twice.y + 1)
+		if loop:
+			path = without if _long(without) > _long(inside) else inside
+		elif ends:
+			var best := PackedInt32Array()
+			for way: PackedInt32Array in [without, path.slice(twice.x + 1), path.slice(0, twice.y + 1)]:
+				var clean := _once(way, false, stops, false)
+				if _long(clean) > _long(best):
+					best = clean
+			return best
+		else:
+			path = without
+		path = _without_spurs(path, loop)
+	# A little ring that comes back to the same crossing leaves no room for a bridge over it.
+	var i := 0
+	while i < path.size():
+		var last := path.rfind(path[i])
+		if last > i:
+			var ring := path.slice(i, last + 1)
+			if _long(ring) < 320.0:
+				ring = path.slice(0, i)
+				ring.append_array(path.slice(last))
+				path = ring
+		i += 1
+	return path
+
+
+func _long(path: PackedInt32Array) -> float:
+	var long := 0.0
+	for i in path.size() - 1:
+		long += _star.get_point_position(path[i]).distance_to(_star.get_point_position(path[i + 1]))
+	return long
 
 
 ## Streets that every stop can reach. The nearest one to a stop may be a scrap that leads nowhere else.

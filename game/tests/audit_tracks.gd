@@ -109,7 +109,7 @@ func _check_water(track: Track, note: Callable) -> void:
 			if d < best:
 				best = d
 				close = k
-		if close >= 0 and not _hidden[close] and h[i] > track.centers[close].y + 1.0:
+		if close >= 0 and not _hidden[close] and h[i] > track.centers[close].y + 2.0:   # ponds can lie a little higher
 			note.call("water above road", track.dists[close], h[i] - track.centers[close].y)
 
 

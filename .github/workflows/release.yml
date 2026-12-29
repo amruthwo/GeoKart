@@ -80,6 +80,7 @@ jobs:
           test res://tests/test_net.gd -- lobby
           test res://tests/test_cups.gd -- points
           test res://tests/test_shop.gd
+          test res://tests/test_ghost.gd
           test res://tests/test_maps.gd
           test res://tests/test_streets.gd
           exit $failed

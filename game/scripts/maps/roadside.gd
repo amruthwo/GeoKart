@@ -21,6 +21,12 @@ static func make(kind: String, night: bool) -> Node3D:
 	var O := func(size: Vector3, at: Vector3, c: Color, glow := 0.16) -> void:
 		SetPieces.ball(p, size, at, _p(c, glow))
 	match kind:
+		"slot", "chips", "cards":
+			SetPieces.prop(p, kind, 1)
+		"dice":
+			var big := Hazards.make("dice")
+			big.scale = Vector3.ONE * 2.6
+			p.add_child(big)
 		"lamp":
 			T.call(0.12, 0.08, 6.4, Vector3(0, 3.2, 0), Color(0.2, 0.22, 0.3), 6)
 			B.call(0.14, 0.14, 1.9, Vector3(0, 6.3, 0.85), Color(0.2, 0.22, 0.3))

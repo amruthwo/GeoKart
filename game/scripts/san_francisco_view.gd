@@ -61,6 +61,7 @@ func _build_landmark(node: Node3D, mark: Dictionary) -> void:
 		"prison": BayPieces.prison(node)
 		"crab": BayPieces.wharf_sign(node)
 		"cablecar": BayPieces.cable_car(node)
+		_: super._build_landmark(node, mark)
 
 
 ## Houses get real cornices and bay windows on the sides facing the road.

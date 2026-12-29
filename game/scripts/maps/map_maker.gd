@@ -459,6 +459,8 @@ func _find_way(keys: Array[Vector2i], wider := true) -> void:
 		_say("THAT'S %s. KEEP %s UNDER %s" % [Units.far(found["length"] * TrackMaker.SCALE), "LOOPS" if loop else "A TO B", Units.far(most)])
 		return
 	_route = found
+	if way != Way.DRAW and not found["missed"].is_empty():
+		_say("STOP %d IS LEFT OUT, BECAUSE THE WAY BACK FROM IT IS THE SAME ROAD" % found["missed"][0])
 	canvas.loop = loop
 	var shown: Array[Array] = []
 	var n := float(1 << RoadNet.ZOOM)
@@ -521,6 +523,8 @@ func _built(made: Dictionary) -> void:
 		_say(made["error"])
 		return
 	made["recipe"] = {"way": way, "stops": _stops.duplicate(true), "line": _line.duplicate(true)}
+	if _redo.is_empty() and made["city"]["region"] == "vegas":
+		made["city"]["look"] = "night"   # nobody goes there for the daylight
 	_made = made
 	if not _redo.is_empty():
 		var id := TrackShelf.save(made, _redo["id"])
@@ -539,12 +543,14 @@ func _show_card() -> void:
 	_card.mouse_filter = MOUSE_FILTER_STOP
 	add_child(_card)
 	move_child(_card, get_child_count() - 2)
-	var box := Rect2(size / 2.0 - Vector2(330, 215), Vector2(660, 430))
+	var box := Rect2(size / 2.0 - Vector2(330, 262), Vector2(660, 524))
 	_card.draw.connect(func() -> void:
 		_card.draw_rect(Rect2(Vector2.ZERO, size), Color(Ink.DARK, 0.55))
 		Ink.plate(_card, box, Color(0.17, 0.11, 0.36), 18)
 		Ink.text(_card, "YOUR TRACK IS READY!", box.position + Vector2(330, 48), 44, Color(1.0, 0.85, 0.25))
-		Ink.text(_card, "%s   %s   %s OF HILLS%s" % ["A TO B" if _made["open"] else "LOOP", Units.far(_made["length"]), Units.near(_made["climb"]), "   FLYOVER!" if _made["city"]["flyovers"] else ""], box.position + Vector2(330, 178), 28))
+		Ink.text(_card, "%s   %s   %s OF HILLS%s" % ["A TO B" if _made["open"] else "LOOP", Units.far(_made["length"]), Units.near(_made["climb"]), "   FLYOVER!" if _made["city"]["flyovers"] else ""], box.position + Vector2(330, 178), 28)
+		for line: Array in [["TIME OF DAY", 222.0], ["WEATHER", 314.0]]:
+			Ink.text(_card, line[0], box.position + Vector2(330, line[1]), 24, Color(1.0, 0.85, 0.25), 8))
 	var title := _search.duplicate() as LineEdit
 	title.placeholder_text = "NAME"
 	title.text = _made["name"]
@@ -555,33 +561,50 @@ func _show_card() -> void:
 	title.text_submitted.connect(func(_t: String) -> void: title.release_focus())
 	_title = title
 	_card.add_child(title)
-	for i in 3:
-		var pick := InkButton.make(LOOKS[i].to_upper(), Rect2(box.position + Vector2(96 + i * 160, 212), Vector2(146, 54)), RED if LOOKS[i] == _made["city"]["look"] else PURPLE, Callable(), InkButton.Look.PLATE, 28)
-		pick.pressed.connect(func() -> void:
-			_made["city"]["look"] = LOOKS[i]
-			for other in _card.get_children():
-				if other is InkButton and other.words in ["DAY", "SUNSET", "NIGHT"]:
-					other.color = RED if other == pick else PURPLE)
-		_card.add_child(pick)
+	_choices(LOOKS.map(func(l: String) -> String: return l.to_upper()), LOOKS.find(_made["city"]["look"]), box.position + Vector2(330, 240), func(i: int) -> void: _made["city"]["look"] = LOOKS[i])
+	# The same weather setting as everywhere else.
+	var settings := ConfigFile.new()
+	settings.load("user://settings.cfg")
+	var kinds: Array = [Weather.CLEAR, Weather.RAIN, Weather.SNOW, Weather.SURPRISE] if Weather.snows_on(_made) else [Weather.CLEAR, Weather.RAIN, Weather.SURPRISE]
+	_choices(kinds.map(func(w: int) -> String: return Weather.NAMES[w]), kinds.find(int(settings.get_value("race", "weather", 0))), box.position + Vector2(330, 332), func(i: int) -> void:
+		var now := ConfigFile.new()
+		now.load("user://settings.cfg")
+		now.set_value("race", "weather", kinds[i])
+		now.save("user://settings.cfg"))
 	var keep := func() -> void:
 		if title.text.strip_edges() != "":
 			_made["name"] = title.text.strip_edges().to_upper() if title.text != _made["name"] else _made["name"]
 		TrackShelf.save(_made, _made_id)
-	_card.add_child(InkButton.make("CHANGE IT", Rect2(box.position + Vector2(50, 318), Vector2(170, 64)), PURPLE, func() -> void:
+	_card.add_child(InkButton.make("CHANGE IT", Rect2(box.position + Vector2(50, 418), Vector2(170, 64)), PURPLE, func() -> void:
 		# Going back to the map drops this version, so the shelf doesn't fill with drafts.
 		TrackShelf.remove(_made_id)
 		_close_card()))
-	_card.add_child(InkButton.make("SAVE", Rect2(box.position + Vector2(246, 318), Vector2(150, 64)), Color(0.95, 0.5, 0.1), func() -> void:
+	_card.add_child(InkButton.make("SAVE", Rect2(box.position + Vector2(246, 418), Vector2(150, 64)), Color(0.95, 0.5, 0.1), func() -> void:
 		keep.call()
 		_close_card()
 		close()))
-	_card.add_child(InkButton.make("RACE!", Rect2(box.position + Vector2(422, 308), Vector2(190, 84)), GREEN, func() -> void:
+	_card.add_child(InkButton.make("RACE!", Rect2(box.position + Vector2(422, 408), Vector2(190, 84)), GREEN, func() -> void:
 		keep.call()
 		_remember()
 		race_pressed.emit(_made_id), InkButton.Look.PLATE, 50))
 	if _pad:
 		InkButton.show_focus = true
 		(_card.get_child(_card.get_child_count() - 1) as InkButton).grab_focus()
+
+
+## A row of buttons on the card where one is chosen.
+func _choices(names: Array, chosen: int, middle: Vector2, picked: Callable) -> void:
+	var wide := minf(146.0, 590.0 / names.size() - 14.0)
+	var row: Array[InkButton] = []
+	for i in names.size():
+		var b := InkButton.make(names[i], Rect2(middle.x + (i - names.size() / 2.0) * (wide + 14.0) + 7.0, middle.y, wide, 54), RED if i == maxi(chosen, 0) else PURPLE, Callable(), InkButton.Look.PLATE, 28)
+		row.append(b)
+		_card.add_child(b)
+	for i in row.size():
+		row[i].pressed.connect(func() -> void:
+			picked.call(i)
+			for other in row:
+				other.color = RED if other == row[i] else PURPLE)
 
 
 func _close_card() -> void:

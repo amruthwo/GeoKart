@@ -16,23 +16,31 @@ signal multi_opened(page: MultiPage)
 signal host_track(id: String)               ## the host picked a track or a cup for everyone
 signal host_cup(cup: int)
 signal exit_pressed
+signal trial_picked(id: String)             ## a time trial on any track
+signal normal_picked                        ## a race instead
+signal ghost_pasted(ghost: Ghost)
 signal code_pasted(map: Dictionary)          ## a friend's map
 
-enum Page { HOME, CUPS, CUP, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE, TRACKS, MY_CUPS, NEW_CUP, HOST_TRACK, HOST_CUP }
-const TILES := {Page.TRACKS: TrackTiles.Kind.TRACK, Page.MY_CUPS: TrackTiles.Kind.MY_CUPS, Page.NEW_CUP: TrackTiles.Kind.FOUR, Page.HOST_TRACK: TrackTiles.Kind.TRACK, Page.HOST_CUP: TrackTiles.Kind.CUP}
+enum Page { HOME, CUPS, CUP, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE, TRACKS, MY_CUPS, NEW_CUP, HOST_TRACK, HOST_CUP, TRIAL }
+const TILES := {Page.TRIAL: TrackTiles.Kind.TIMES, Page.TRACKS: TrackTiles.Kind.TRACK, Page.MY_CUPS: TrackTiles.Kind.MY_CUPS, Page.NEW_CUP: TrackTiles.Kind.FOUR, Page.HOST_TRACK: TrackTiles.Kind.TRACK, Page.HOST_CUP: TrackTiles.Kind.CUP}
 const RED := Color(0.95, 0.25, 0.4)
 const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
 const ORANGE := Color(0.96, 0.52, 0.1)
 const PURPLE := Color(0.27, 0.18, 0.52)
-const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "weather": "WEATHER", "car": "CAR", "camera": "CAMERA", "style": "LOOK", "tilt": "STEERING", "assist": "STEERING HELP", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "lower": "LOWER SCREEN", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
+const LABELS := {"track": "TRACK", "solo": "MODE", "level": "DIFFICULTY", "look": "TIME OF DAY", "weather": "WEATHER", "car": "CAR", "camera": "CAMERA", "style": "ART STYLE", "tilt": "STEERING", "assist": "STEERING HELP", "smooth": "FRAME RATE", "detail": "DETAIL", "units": "UNITS", "lower": "LOWER SCREEN", "station": "RADIO", "music": "MUSIC", "sound": "SOUNDS"}
 const PER_PAGE := 5
 
 static var from_tiles := false     ## this single race was picked from all the tracks
+static var from_trial := false
 static var cup := 0                ## the cup being looked at; survives loading a track
 
 var page := Page.HOME
 var values := {}
+var track_id := ""
+var solo := false
+var next_weather := 0              ## what the next race here would have
+var ghost_note := ""
 var track_name := ""
 var custom := false                ## racing one of the player's own tracks
 var bank := 0
@@ -48,6 +56,8 @@ var online := false                ## in a networked race
 var unfinished := 0                ## people still racing, who the host waits for
 var logo: Texture2D = preload("res://logo.png")
 var _rows := {}
+var _friend_for := []
+var _friend_said := ""
 var _go: InkButton
 var _from := 0                     ## first saved track shown
 var _update: InkButton             ## on the settings page
@@ -108,6 +118,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch or event is InputEventMouseButton:
 		InkButton.show_focus = false
+	elif (event is InputEventKey or event is InputEventJoypadButton) and not event.is_pressed() and _below():
+		# Buttons work on the way up, so the garage below needs to hear that too.
+		_below().get_viewport().push_input(event)
+		accept_event()
 	elif (event is InputEventKey or event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.6)) and event.is_pressed():
 		var below := _below()
 		var lost := (below.get_viewport() if below else get_viewport()).gui_get_focus_owner() == null
@@ -140,7 +154,7 @@ func back() -> bool:
 		net.leave()
 		return true
 	_returning = true
-	open({Page.SETUP: Page.TRACKS if from_tiles else Page.MAPS if custom else Page.CUP, Page.CUP: Page.CUPS if cup < Cups.LIST.size() else Page.MY_CUPS, Page.TRACKS: Page.CUPS, Page.MY_CUPS: Page.CUPS, Page.NEW_CUP: Page.MY_CUPS, Page.HOST_TRACK: Page.MULTI, Page.HOST_CUP: Page.MULTI}.get(page, Page.HOME))
+	open({Page.TRIAL: Page.CUPS, Page.SETUP: Page.TRIAL if from_trial else Page.TRACKS if from_tiles else Page.MAPS if custom else Page.CUP, Page.CUP: Page.CUPS if cup < Cups.LIST.size() else Page.MY_CUPS, Page.TRACKS: Page.CUPS, Page.MY_CUPS: Page.CUPS, Page.NEW_CUP: Page.MY_CUPS, Page.HOST_TRACK: Page.MULTI, Page.HOST_CUP: Page.MULTI}.get(page, Page.HOME))
 	_returning = false
 	return true
 
@@ -164,6 +178,7 @@ func open(value: Page) -> void:
 	_rows.clear()
 	_sure = ""
 	_note = ""
+	ghost_note = ""
 	for child in get_children():
 		child.queue_free()
 	_clear_below()
@@ -174,7 +189,7 @@ func open(value: Page) -> void:
 		Page.SETUP: _setup()
 		Page.MAPS: _maps()
 		Page.MULTI: _multi()
-		Page.TRACKS, Page.MY_CUPS, Page.NEW_CUP, Page.HOST_TRACK, Page.HOST_CUP: _tiles()
+		Page.TRACKS, Page.MY_CUPS, Page.NEW_CUP, Page.HOST_TRACK, Page.HOST_CUP, Page.TRIAL: _tiles()
 		Page.GARAGE: _garage()
 		Page.SETTINGS:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
@@ -215,7 +230,7 @@ func _link() -> void:
 	var lines := [top]
 	var rest := all.filter(func(b: InkButton) -> bool: return b != _go and not b in top and not b in rows)
 	match page:
-		Page.GARAGE, Page.MULTI, Page.TRACKS, Page.MY_CUPS, Page.NEW_CUP, Page.HOST_TRACK, Page.HOST_CUP: return   # these pages do their own
+		Page.GARAGE, Page.MULTI, Page.TRACKS, Page.MY_CUPS, Page.NEW_CUP, Page.HOST_TRACK, Page.HOST_CUP, Page.TRIAL: return   # these pages do their own
 		Page.HOME: lines += [rest.slice(0, 3), rest.slice(3)]
 		Page.CUPS: lines += [rest.slice(0, 5), rest.slice(5, 10), rest.slice(10)]
 		Page.CUP: lines += [rest.slice(0, 4)] + rows.map(func(r: InkButton) -> Array: return [r]) + [rest.slice(4) + [_go]]
@@ -322,8 +337,9 @@ func _cups() -> void:
 			card.art = _trophy.bind(0.42, Cups.MEDALS[won - 1])
 		if Cups.run.get("cup", -1) == i:
 			card.value = "%d/4" % (int(Cups.run["race"]) + 1)
-	_add("ALL TRACKS", Rect2(size.x / 2 - 270, size.y - 80, 250, 58), BLUE, open.bind(Page.TRACKS), 32)
-	_add("MY CUPS", Rect2(size.x / 2 + 20, size.y - 80, 250, 58), GREEN, open.bind(Page.MY_CUPS), 32)
+	_add("ALL TRACKS", Rect2(size.x / 2 - 415, size.y - 80, 250, 58), BLUE, open.bind(Page.TRACKS), 32)
+	_add("TIME TRIAL", Rect2(size.x / 2 - 125, size.y - 80, 250, 58), ORANGE, open.bind(Page.TRIAL), 32)
+	_add("MY CUPS", Rect2(size.x / 2 + 165, size.y - 80, 250, 58), GREEN, open.bind(Page.MY_CUPS), 32)
 
 
 func _cup() -> void:
@@ -360,6 +376,8 @@ func _cup() -> void:
 
 ## A single race, on a built-in track or one of the player's own.
 func _one_race(id: String) -> void:
+	from_trial = false
+	normal_picked.emit()
 	if Track.comes_with(id):
 		race_picked.emit(id)
 	else:
@@ -373,6 +391,10 @@ func _tiles() -> void:
 	here.picked.connect(func(id: String) -> void:
 		if page == Page.HOST_TRACK:
 			host_track.emit(id)
+			return
+		if page == Page.TRIAL:
+			from_trial = true
+			trial_picked.emit(id)
 			return
 		from_tiles = true
 		_one_race(id))
@@ -397,8 +419,48 @@ func _badge_spot() -> Rect2:
 
 func _setup() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
-	_add_rows(["solo", "level", "weather", "car"], 210)
+	_add_rows(["solo", "level", "look", "weather", "car"], 210)
 	_add_go("RACE!")
+	if solo:
+		_ghost_buttons()
+
+
+## Sending and getting ghosts, on a time trial's page.
+func _ghost_buttons() -> void:
+	var left := size.x - 460.0
+	var own := FileAccess.file_exists(Records.path(track_id, next_weather))
+	var send := _add("SHARE GHOST", Rect2(left, 262, 194, 54), GREEN, Callable(), 26)
+	send.disabled = not own
+	send.pressed.connect(func() -> void:
+		var ghost := Records.ghost(track_id, next_weather)
+		if ghost == null or ghost.track == "":
+			ghost_note = "THIS ONE CAN'T BE SENT"
+			return
+		DisplayServer.clipboard_set("Beat my ghost on %s in GeoKart: %s. Copy this whole message, then CUPS > TIME TRIAL, pick a track, PASTE GHOST: %s" % [track_name, Main.clock(ghost.time), ghost.code()])
+		ghost_note = "COPIED. PASTE IT INTO A MESSAGE TO A FRIEND")
+	_add("PASTE GHOST", Rect2(left + 210, 262, 194, 54), BLUE, func() -> void:
+		var ghost := Ghost.read(DisplayServer.clipboard_get())
+		if ghost == null:
+			ghost_note = "COPY A FRIEND'S GHOST MESSAGE FIRST, THEN PRESS THIS"
+			return
+		ghost_pasted.emit(ghost), 26)
+
+
+func _draw_times() -> void:
+	var left := size.x - 460.0
+	Ink.plate(self, Rect2(left, 92, 404, 158), Color(0.12, 0.07, 0.3, 0.92), 12)
+	for w in 3:
+		var y := 122.0 + w * 34.0
+		var best := Records.best(track_id, w)
+		draw_string(Ink.FONT, Vector2(left + 26, y + 10), "BEST IN " + ["CLEAR WEATHER", "RAIN", "SNOW"][w], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE if w == next_weather else Color(1, 1, 1, 0.55))
+		draw_string(Ink.FONT, Vector2(left, y + 10), Main.clock(best), HORIZONTAL_ALIGNMENT_RIGHT, 380, 28, Color(1.0, 0.85, 0.25) if w == next_weather else Color(1, 1, 1, 0.55))
+	if _friend_for != [track_id, next_weather, ghost_note]:
+		_friend_for = [track_id, next_weather, ghost_note]
+		var friend := Records.ghost(track_id, next_weather, true)
+		_friend_said = "%s'S GHOST: %s" % [friend.name, Main.clock(friend.time)] if friend else "NO FRIEND'S GHOST HERE YET"
+	Ink.text(self, _friend_said, Vector2(left + 202, 228), 22, Color(1.0, 0.72, 0.45), 8)
+	if ghost_note != "":
+		Ink.text(self, ghost_note, Vector2(left + 202, 342), mini(22, int(760.0 / maxf(ghost_note.length(), 1.0))), Color.WHITE, 8)
 
 
 func _garage() -> void:
@@ -446,7 +508,7 @@ func _maps() -> void:
 		var y := 196.0 + (i - _from) * 78.0
 		var pick := _add("%s   %s" % [t["name"], Units.far(t["length"])], Rect2(74, y, 450, 58), PURPLE, func() -> void:
 			from_tiles = false
-			track_picked.emit(t["id"]), 30)
+			_one_race(t["id"]), 30)
 		pick.name = "Track%d" % i
 		var send := _add("SHARE", Rect2(542, y, 104, 58), GREEN, Callable(), 26)
 		send.pressed.connect(func() -> void:
@@ -520,6 +582,9 @@ func _draw() -> void:
 			if Updates.possible():
 				Ink.text(self, Updates.said, middle + Vector2(0, 42), 24, Color.WHITE, 8)
 			_draw_diary(middle.y - 50.0)
+		Page.SETUP:
+			if solo:
+				_draw_times()
 		Page.MAPS:
 			if TrackShelf.all().is_empty():
 				_lines(["NOTHING HERE YET", "TAP NEW MAP, FIND A PLACE YOU LOVE,", "AND RACE THROUGH ITS REAL STREETS"], 260)

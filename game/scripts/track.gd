@@ -296,6 +296,41 @@ func closest(at: Vector2) -> Vector2:
 	return spot
 
 
+const LINE_STEP := 4          ## samples between the points of the racing line
+var _line := PackedFloat32Array()
+
+
+## How far to the side a good driver would be here: wide before a corner, close to its inside, and wide again.
+## It's what a rubber band laid along the road and pulled tight would do.
+func line_at(dist: float) -> float:
+	if _line.is_empty():
+		_find_line()
+	var x := on_road(dist) / SPACING / LINE_STEP
+	var i := mini(int(x), _line.size() - 1)
+	var j := mini(i + 1, _line.size() - 1) if open else (i + 1) % _line.size()
+	return lerpf(_line[i], _line[j], x - int(x))
+
+
+func _find_line() -> void:
+	var spots := PackedVector2Array()
+	var ways := PackedVector2Array()
+	for i in range(0, size(), LINE_STEP):
+		spots.append(Vector2(centers[i].x, centers[i].z))
+		ways.append(Vector2(rights[i].x, rights[i].z))
+	var n := spots.size()
+	var most := half_width - 2.2
+	_line.resize(n)
+	var at := spots.duplicate()
+	for turn in 140:
+		for i in n:
+			if open and (i == 0 or i == n - 1):
+				continue
+			var middle := (at[i - 1] + at[(i + 1) % n]) / 2.0
+			# Going a little too far each time gets there sooner.
+			_line[i] = clampf(_line[i] + (middle - at[i]).dot(ways[i]) * 1.6, -most, most)
+			at[i] = spots[i] + ways[i] * _line[i]
+
+
 func point_at(dist: float) -> Vector3:
 	var i := _index_at(dist)
 	var j := (i + 1) % size()

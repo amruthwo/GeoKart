@@ -94,13 +94,18 @@ func show_car(car: int, look: Dictionary) -> void:
 	Shop.dress(_model, car, look)
 
 
+var _rest: Array[float] = [1.0, 1.0]    ## what each trigger reads when nobody touches it
+var _last: Array[float] = [0.0, 0.0]
+var _still: Array[float] = [0.0, 0.0]   ## seconds it has read the same
+
+
 func _process(dt: float) -> void:
 	if not is_visible_in_tree():
 		return
 	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 	if stick.length() > 0.2:
 		_turn(-stick.x * 2.6 * dt, stick.y * 1.4 * dt)
-	var zoom := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
+	var zoom := _squeeze(0, JOY_AXIS_TRIGGER_RIGHT, dt) - _squeeze(1, JOY_AXIS_TRIGGER_LEFT, dt)
 	if absf(zoom) > 0.1:
 		_zoom(1.0 - zoom * dt)
 	_yaw += _spin * dt
@@ -114,6 +119,16 @@ func _process(dt: float) -> void:
 	_eye.look_at(center)
 	_eye.h_offset = -away * menu * wide
 	_eye.position.y = maxf(_eye.position.y, 0.15)
+
+
+## How far a trigger is pressed. Some gamepads report a half-pressed trigger that nobody touches, so a reading that
+## stays the same for a while counts as not pressed.
+func _squeeze(which: int, axis: JoyAxis, dt: float) -> float:
+	var now := Input.get_joy_axis(0, axis)
+	_still[which] = _still[which] + dt if absf(now - _last[which]) < 0.02 else 0.0
+	_last[which] = now
+	_rest[which] = now if _still[which] > 1.5 else minf(_rest[which], now)
+	return now - _rest[which]
 
 
 func _turn(yaw: float, tilt: float) -> void:

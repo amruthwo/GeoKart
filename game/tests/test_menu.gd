@@ -69,16 +69,16 @@ func _run() -> void:
 	check(await walk([B]) == "CROSSROADS", "and back to the same cup")
 	m._menu.open(Menu.Page.CUPS)
 	await walk([D, D, D])
-	check(at() == "ALL TRACKS" and await walk([R]) == "MY CUPS" and await walk([L, A]) == "LAS VEGAS", "all the tracks as tiles")
+	check(at() == "ALL TRACKS" and await walk([R]) == "TIME TRIAL" and await walk([R]) == "MY CUPS" and await walk([L, L, A]) == "LAS VEGAS", "all the tracks as tiles")
 	check(await walk([R]) == "GRAND CANYON" and await walk([U]) in ["CUP TRACKS", "MORE TRACKS"] and await walk([U]) == "BACK", "around the tiles")
-	check(await walk([B]) == "ALL TRACKS" and await walk([R, A]) == "NEW CUP" and await walk([A]) == "LAS VEGAS", "making a cup")
+	check(await walk([B]) == "ALL TRACKS" and await walk([R, R, A]) == "NEW CUP" and await walk([A]) == "LAS VEGAS", "making a cup")
 	await walk([A, R, A, R, A, R, A])
 	check(at() == "SAN FRANCISCO", "choosing four keeps the highlight (%s)" % at())
 	m._menu.open(Menu.Page.HOME)
 	m._menu.visible = true
 	m._menu.open(Menu.Page.PAUSE)
 	check(at() == "RESUME" and await walk([L]) == "LEAVE" and await walk([L]) == "RESTART", "pause: along the bottom")
-	check(await walk([U]) == "FRAME RATE" and await walk([U]) == "LOOK" and await walk([R]) == "LOOK", "pause: up the rows")
+	check(await walk([U]) == "FRAME RATE" and await walk([U]) == "ART STYLE" and await walk([R]) == "ART STYLE", "pause: up the rows")
 	var seen := {}
 	for i in 12:
 		seen[await walk([U])] = true

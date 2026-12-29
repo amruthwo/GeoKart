@@ -108,6 +108,7 @@ static func make(track: Track) -> SideRoads:
 		s._finish_ends()
 	s._drop_islands()
 	s._make_pads()
+	s._smooth_out()
 	for road in s.roads.duplicate():
 		s._keep_clear(road)
 	for road in s.roads:
@@ -439,6 +440,79 @@ func _keep_clear(road: Road, cliffs := false) -> void:
 
 
 ## Adds spots where the ground bends between two others, so it never pokes through the road.
+## The map gives streets as straight pieces with corners between them. This rounds those off.
+func _smooth_out() -> void:
+	# A street that ends in the side of another needs that side to stay where it is.
+	var held := {}
+	for road in roads:
+		for e in 2:
+			if road.joined[e]:
+				var tip := road.spots[0 if e == 0 else -1]
+				held[Vector2i(floori(tip.x / 6.0), floori(tip.z / 6.0))] = true
+	for road in roads:
+		_thin(road)
+		_round(road, held)
+
+
+## Leaves out spots that hardly bend the road. They only make it wobble.
+func _thin(road: Road) -> void:
+	var i := 1
+	while i < road.spots.size() - 1:
+		var a := road.spots[i - 1]
+		var b := road.spots[i]
+		var c := road.spots[i + 1]
+		var long := Vector2(c.x - a.x, c.z - a.z)
+		var part := Vector2(b.x - a.x, b.z - a.z)
+		var share := clampf(part.dot(long) / maxf(long.length_squared(), 0.01), 0.0, 1.0)
+		var level := absf(b.y - lerpf(a.y, c.y, share)) < 0.3 and absf(road.half[i] - lerpf(road.half[i - 1], road.half[i + 1], share)) < 0.3
+		if level and part.distance_to(long * share) < 0.5 and long.length() < 60.0 and road.deck[i] == road.deck[i - 1]:
+			road.spots.remove_at(i)
+			road.half.remove_at(i)
+			road.deck.remove_at(i)
+		else:
+			i += 1
+
+
+func _round(road: Road, held: Dictionary) -> void:
+	var n := road.spots.size()
+	if n < 3:
+		return
+	var spots := PackedVector3Array([road.spots[0]])
+	var half := PackedFloat32Array([road.half[0]])
+	var deck := PackedByteArray([road.deck[0]])
+	for i in range(1, n - 1):
+		var b := road.spots[i]
+		var before := road.spots[i - 1] - b
+		var after := road.spots[i + 1] - b
+		var turn := absf(Vector2(-before.x, -before.z).angle_to(Vector2(after.x, after.z)))
+		var near := false
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				near = near or held.has(Vector2i(floori(b.x / 6.0) + x, floori(b.z / 6.0) + y))
+		var room := minf(minf(before.length(), after.length()) * 0.46, 16.0)
+		# Bridges over the race, and the ramps to them, were measured to clear it as they are.
+		near = near or ((road.deck[i] == 1 or road.deck[i - 1] == 1 or b.y - _land(b) > 1.0) and _race_near(Vector2(b.x, b.z), _reach + 30.0))
+		if turn < 0.06 or near or room < 0.6:
+			spots.append(b)
+			half.append(road.half[i])
+			deck.append(road.deck[i])
+			continue
+		var from := b + before.normalized() * room
+		var to := b + after.normalized() * room
+		var steps := clampi(ceili(turn / 0.16), 2, 10)
+		for k in steps + 1:
+			var t := float(k) / steps
+			spots.append(from.lerp(b, t).lerp(b.lerp(to, t), t))
+			half.append(road.half[i])
+			deck.append(road.deck[i - 1] if t < 0.5 else road.deck[i])
+	spots.append(road.spots[-1])
+	half.append(road.half[-1])
+	deck.append(road.deck[-1])
+	road.spots = spots
+	road.half = half
+	road.deck = deck
+
+
 func _hug(road: Road) -> void:
 	var i := 0
 	var added := 0
@@ -1009,6 +1083,11 @@ func _wall(a: Vector3, b: Vector3, low_a: float, low_b: float, high: float, out:
 	_quad(Vector3(a.x, low_a, a.z), Vector3(b.x, low_b, b.z), b + Vector3.UP * high, a + Vector3.UP * high, out, Vector2(0, low_a - a.y), Vector2(long, low_b - b.y), Vector2(long, high), Vector2(0, high), Vector2(0, CONCRETE))
 
 
+## How far down something solid goes: into the ground, or to the roof of a tunnel the race runs through.
+func _under(p: Vector3) -> float:
+	return minf(maxf(_land(p) - 0.6, _tunnel_top(p, _reach + 4.0)), p.y - 0.1)
+
+
 ## One side of a raised road: a low wall along the top, and below it either the side of a bridge or a solid bank.
 func _edge(a: Vector3, b: Vector3, out: Vector3, bridge: bool, close := true) -> void:
 	var deep_a := a.y - 1.0
@@ -1125,7 +1204,7 @@ func _draw(road: Road) -> void:
 				_pillar(b, next, Vector2(out.x, out.z))
 		if bridge != was_bridge and i > 0 and tall[i] > 0.8:
 			# Where the bank ends and the bridge begins.
-			_wall(left[i], right[i], _land(left[i]) - 0.6, _land(right[i]) - 0.6, -0.1, Vector3(way.x, 0, way.y))
+			_wall(left[i], right[i], _under(left[i]), _under(right[i]), -0.1, Vector3(way.x, 0, way.y))
 		was_bridge = bridge
 		walked += long
 	for e in 2:
@@ -1154,7 +1233,7 @@ func _draw_end(road: Road, e: int, left: PackedVector3Array, right: PackedVector
 	if road.closed[e]:
 		# Nowhere to go from here. Closed for repairs, with something solid below.
 		var side := Vector3(-way.y, 0, way.x) * half
-		var low := _land(p) - 0.6
+		var low := _under(p)
 		if not _race_near(Vector2(p.x, p.z), _reach + half + 0.5, -INF, p.y - 3.0):
 			_wall(p - side, p + side, low, low, RAIL, out)
 		else:

@@ -42,7 +42,7 @@ const RC_LIFE := 60.0       ## it goes any distance, so this only catches one th
 const RC_LOCK := 40.0
 const RC_LOCK_BACK := 75.0  ## coming the other way it closes in much faster, so the warning starts sooner
 const DRONE_LOCK := 48.0   ## it picks its target for good this close, and the target is warned
-const DRONE_LIFE := 25.0
+const DRONE_LIFE := 60.0   ## to find somebody. Once it has, only bubble wrap or the finish line stops it
 const BURST_WINDOW := 9.5  ## bursting bubble wrap with a drone this close is the only way to stop it: about half a second
 const WIND_UP := 0.9       ## how long CPUs show an item before throwing it at the player
 const TRAP_LIFE := 24.0
@@ -466,7 +466,7 @@ func _chase(chaser: Chaser, dt: float) -> bool:
 	chaser.age += dt
 	if flies and not chaser.locked:
 		chaser.target = _leader_ahead_of(chaser.owner, chaser.progress)
-	if chaser.target < 0 or chaser.age > (DRONE_LIFE if flies else RC_LIFE) or karts[chaser.target].finish_time > 0.0:
+	if chaser.target < 0 or (chaser.age > (DRONE_LIFE if flies else RC_LIFE) and not (flies and chaser.locked)) or karts[chaser.target].finish_time > 0.0:
 		return false
 	var target := karts[chaser.target]
 	if chaser.back:
@@ -476,7 +476,7 @@ func _chase(chaser: Chaser, dt: float) -> bool:
 		chaser.locked = true
 		events.append(["lock", target.id])
 	# Fast over long gaps, then slow enough at the end to leave time for a shield.
-	var pace := clampf(target.speed + 18.0 + gap * 0.12, 34.0, 85.0) if flies else clampf(target.speed + 13.0 + gap * 0.12, 30.0, 110.0)
+	var pace := clampf(target.speed + 18.0 + gap * 0.12, 34.0, 130.0) if flies else clampf(target.speed + 13.0 + gap * 0.12, 30.0, 110.0)
 	# Nothing shakes off a drone, but it waits for someone who is already spinning.
 	var closest := 14.0 if flies and target.hit_time > 0.0 else 0.0
 	chaser.progress += minf(pace * dt, maxf(gap - closest, 0.0))

@@ -22,6 +22,8 @@ func build(source: Track) -> void:
 	_kit = Region.kit(source.city.get("region", "europe"))
 	var region: String = source.city.get("region", "europe")
 	_facade = _kit.get("facade", "parts")
+	if _facade == "facade" and source.city.get("look", "") != "night":
+		_facade = "parts"   # casino lights are for the night
 	_walls = Walls.of(region)
 	bays = _walls["bays"] or _facade == "victorian"
 	cornices = _walls["cornices"] or _facade == "victorian"

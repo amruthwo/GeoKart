@@ -13,12 +13,12 @@ const SKIN := Color(1.0, 0.8, 0.64)
 
 ## A region without a line of its own uses the one it's based on, and a cone when that has none either.
 const KINDS := {
-	"las_vegas": "dice", "nevada": "dice", "san_francisco": "crab", "bayarea": "crab", "cascadia": "donut",
+	"las_vegas": "dice", "vegas": "dice", "nevada": "dice", "san_francisco": "crab", "bayarea": "crab", "cascadia": "donut",
 	"mediterranean": "gelato", "spain": "oranges", "portugal": "oranges", "barcelona": "oranges", "tuscany": "barrel", "provence": "barrel",
 	"aegean": "amphora", "anatolia": "tea", "alps": "cheese", "netherlands": "cheese",
 	"germany": "gnome", "bohemia": "gnome", "poland": "gnome", "danube": "barrel", "caucasus": "barrel", "paris": "cheese",
 	"russia": "doll", "ukraine": "doll", "siberia": "doll",
-	"nordic": "puffin", "britain": "teapot", "scotland": "curling", "southafrica": "penguin", "patagonia": "penguin",
+	"nordic": "helmet", "britain": "teapot", "scotland": "curling", "southafrica": "penguin", "patagonia": "penguin",
 	"desert": "amphora", "savanna": "drum", "southasia": "tiffin",
 	"eastasia": "dumplings", "japan": "daruma", "korea": "jar", "mongolia": "drum",
 	"tropics": "coconuts", "hawaii": "pineapple", "polynesia": "pineapple",
@@ -146,7 +146,7 @@ static func make(kind: String) -> Node3D:
 			O.call(Vector3(0.3, 0.3, 0.15), Vector3(0, 0.6, 0.6), RED)
 			for x: float in [-0.11, 0.11]:
 				O.call(Vector3.ONE * 0.08, Vector3(x, 1.27, 0.45), BLACK)
-		"puffin", "penguin":
+		"penguin":
 			O.call(Vector3(0.95, 1.2, 0.9), Vector3(0, 0.66, 0), BLACK)
 			O.call(Vector3(0.72, 1.0, 0.5), Vector3(0, 0.6, 0.24), WHITE)
 			O.call(Vector3.ONE * 0.66, Vector3(0, 1.3, 0), BLACK)
@@ -155,11 +155,19 @@ static func make(kind: String) -> Node3D:
 				O.call(Vector3(0.14, 0.75, 0.45), Vector3(x * 0.48, 0.72, 0), BLACK)
 				O.call(Vector3(0.3, 0.36, 0.2), Vector3(x * 0.15, 1.33, 0.24), WHITE)
 				O.call(Vector3.ONE * 0.1, Vector3(x * 0.15, 1.38, 0.34), BLACK)
-			if kind == "puffin":
-				T.call(0.21, 0.02, 0.44, Vector3(0, 1.22, 0.48), ORANGE, flat, 6)
-				T.call(0.215, 0.16, 0.12, Vector3(0, 1.22, 0.33), GOLD, flat, 6)
-			else:
-				T.call(0.1, 0.01, 0.32, Vector3(0, 1.24, 0.42), GOLD, flat, 6)
+			T.call(0.1, 0.01, 0.32, Vector3(0, 1.24, 0.42), GOLD, flat, 6)
+		"helmet":
+			# A Viking helmet, horns and all. Real ones had none, but nobody would know it.
+			var iron := Color(0.62, 0.66, 0.74)
+			O.call(Vector3(1.3, 1.5, 1.3), Vector3(0, 0.36, 0), iron)
+			T.call(0.7, 0.68, 0.24, Vector3(0, 0.26, 0), GOLD, Vector3.ZERO, 18)
+			B.call(Vector3(0.14, 0.1, 1.36), Vector3(0, 1.02, 0), GOLD)
+			B.call(Vector3(0.14, 0.75, 0.1), Vector3(0, 0.68, 0.6), GOLD, Vector3(-0.42, 0, 0))
+			B.call(Vector3(0.2, 0.42, 0.1), Vector3(0, 0.12, 0.71), GOLD)
+			for x: float in [-1.0, 1.0]:
+				T.call(0.2, 0.17, 0.34, Vector3(x * 0.74, 0.62, 0), WHITE, Vector3(0, 0, -x * 1.3), 10)
+				T.call(0.17, 0.12, 0.36, Vector3(x * 0.98, 0.8, 0), WHITE, Vector3(0, 0, -x * 0.6), 10)
+				T.call(0.12, 0.02, 0.44, Vector3(x * 1.05, 1.16, 0), Color(0.85, 0.72, 0.5), Vector3(0, 0, x * 0.12), 10)
 		"teapot":
 			O.call(Vector3(1.15, 1.0, 1.15), Vector3(0, 0.56, 0), WHITE)
 			T.call(0.4, 0.46, 0.12, Vector3(0, 0.06, 0), Color(0.15, 0.3, 0.7))
@@ -271,13 +279,21 @@ static func make(kind: String) -> Node3D:
 				O.call(Vector3.ONE * 0.27, Vector3(side * 0.56, y + 0.38, 0), green)
 			O.call(Vector3(0.32, 0.22, 0.32), Vector3(0, 1.66, 0), Color(1.0, 0.35, 0.6))
 		"campfire":
+			# Logs leaning together over a tall flame, and marshmallows on a stick.
 			for k in 9:
 				var a := TAU * k / 9.0
-				O.call(Vector3(0.36, 0.3, 0.36), Vector3(sin(a) * 0.68, 0.12, cos(a) * 0.68), Color(0.55, 0.56, 0.62))
-			for k in 4:
-				T.call(0.1, 0.1, 1.05, Vector3(0, 0.25, 0), WOOD, Vector3(1.2, k * PI / 4, 0), 7)
-			for flame: Array in [[0.42, 1.15, RED], [0.32, 0.95, ORANGE], [0.2, 0.7, GOLD]]:
-				SetPieces.tube(p, flame[0], 0.02, flame[1], Vector3(0, 0.25 + flame[1] / 2.0, 0.42 - flame[0]), SetPieces.paint(flame[2], 1.2), Vector3.ZERO, 7)
+				O.call(Vector3(0.38, 0.32, 0.38), Vector3(sin(a) * 0.74, 0.13, cos(a) * 0.74), Color(0.62, 0.63, 0.7))
+			for flame: Array in [[0.44, 1.5, RED, 0.0], [0.34, 1.15, ORANGE, 0.12], [0.22, 0.75, Color(1.0, 0.9, 0.35), 0.24]]:
+				for k in 3:
+					var a := TAU * k / 3.0 + 0.5
+					var tall: float = flame[1] * [1.0, 0.72, 0.84][k]
+					SetPieces.tube(p, flame[0] * 0.7, 0.01, tall, Vector3(sin(a) * (0.14 + flame[3]), 0.2 + tall / 2.0, cos(a) * (0.14 + flame[3])), SetPieces.paint(flame[2], 1.4), Vector3.ZERO, 7)
+			for k in 6:
+				var a := TAU * k / 6.0
+				SetPieces.tube(p, 0.1, 0.08, 1.05, Vector3(sin(a) * 0.36, 0.44, cos(a) * 0.36), SetPieces.paint(Color(0.42, 0.24, 0.12), 0.2), Vector3(-0.6 * cos(a), 0, 0.6 * sin(a)), 7)
+			T.call(0.035, 0.035, 1.5, Vector3(0.62, 1.0, 0.3), WOOD, Vector3(0, 0, 0.75), 6)
+			for k in 3:
+				T.call(0.13, 0.13, 0.17, Vector3(0.28 - k * 0.15, 1.36 + k * 0.16, 0.3), WHITE, Vector3(0, 0, 0.75), 10)
 		"donut":
 			var dough := Color(0.88, 0.6, 0.3)
 			for layer: Array in [[0.0, 0.42, dough], [0.07, 0.4, Color(1.0, 0.5, 0.72)]]:

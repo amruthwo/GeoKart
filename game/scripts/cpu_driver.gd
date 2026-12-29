@@ -47,17 +47,18 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 	if banding and race.mercy > 0.0 and kart.progress > race.karts[0].progress:
 		kart.pace -= float(level["mercy"])
 
+	var slip := 1.0 - minf(kart.hold_of(false) / 9.0, 1.0)   # 0 on a dry road
 	var ahead := kart.hit.dist + 8.0 + kart.speed * 0.32
 	var to := track.point_at(ahead) + track.right_at(ahead) * _aim - kart.pos
-	var error := wrapf(atan2(-to.x, -to.z) - kart.travel, -PI, PI)
+	var error := wrapf(atan2(-to.x, -to.z) - soon(kart, 0.06 + 0.3 * slip), -PI, PI)
 	var input := KartInput.new()
 	input.steer = clampf(-error * 3.0, -1, 1)
 	input.throttle = 1.0
 	if race.time == 0.0 and _rng.randf() < float(level["launch"]):
 		input.launch = _rng.randi_range(1, 2)
-	# Ease off before tight corners.
-	var bend := track.right_at(kart.hit.dist + 8.0).angle_to(track.right_at(kart.hit.dist + 40.0))
-	if bend > 0.9 and kart.speed > 25.0:
+	# Ease off before tight corners, and earlier where the road is slippery.
+	var bend := track.right_at(kart.hit.dist + 8.0).angle_to(track.right_at(kart.hit.dist + 40.0 + 14.0 * slip))
+	if bend > 0.9 - 0.2 * slip and kart.speed > 25.0 - 5.0 * slip:
 		input.throttle = 0.0
 	if track.open and kart.finish_time > 0.0:
 		input.throttle = 0.0

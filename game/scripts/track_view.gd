@@ -23,6 +23,7 @@ func build(source: Track) -> void:
 	_noise.noise = n
 	_build_road()
 	_build_walls()
+	_build_banks()
 	_build_ground()
 	_build_pads()
 	_build_jumps()
@@ -157,6 +158,63 @@ func _build_walls() -> void:
 			band.reverse()
 			_sweep(PackedVector2Array(points), wall, false)
 			_sweep(PackedVector2Array(band), stripe, false)
+
+
+## Mountain roads are cut into the slope, and their outer edge can be far above the ground. Stone walls hold it up.
+func _build_banks() -> void:
+	if not track.city.has("ground"):
+		return
+	var g: Dictionary = track.city["ground"]
+	var skip := PackedByteArray()
+	skip.resize(track.size())
+	for s: Array in track.city.get("spans", []):
+		for i in track.size():
+			if track.dists[i] >= s[0] * track.length - 3.0 and track.dists[i] <= s[1] * track.length + 3.0:
+				skip[i] = 1
+	var x := track.half_width + track.verge + 0.28
+	var top := -1.0
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/stone.gdshader")
+	m.set_shader_parameter("night", float(track.city.get("look", "") == "night"))
+	for side: float in [-1.0, 1.0]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var many := 0
+		var last := []
+		for k in track.size() + (0 if track.open else 1):
+			var i := k % track.size()
+			var edge := track.centers[i] + track.rights[i] * x * side + Vector3.UP * (track.banks[i] * x * side + top)
+			var foot := INF
+			for out: float in [0.0, 3.0, 6.0]:
+				var h := Ground.height(g, edge.x + track.rights[i].x * side * out, edge.z + track.rights[i].z * side * out)
+				if h > -1e5:
+					foot = minf(foot, h)
+			var now := []
+			if not skip[i] and foot < edge.y - 0.5 and not _race_below(i, edge):
+				var along := track.length if k == track.size() else track.dists[i]
+				now = [edge, Vector3(edge.x, maxf(foot - 1.0, edge.y - 45.0), edge.z), along]
+			if not now.is_empty() and not last.is_empty():
+				for v: Array in [[last, 0], [last, 1], [now, 0], [now, 0], [last, 1], [now, 1]] if side > 0 else [[last, 0], [now, 0], [last, 1], [now, 0], [now, 1], [last, 1]]:
+					var p: Vector3 = v[0][v[1]]
+					st.set_uv(Vector2(v[0][2], p.y))
+					st.add_vertex(p)
+				many += 1
+			last = now
+		if many > 0:
+			st.generate_normals()
+			st.index()
+			_add_stretches(st.commit_to_arrays(), m, 6 * STRETCH)
+
+
+## Whether another part of the race passes under the edge of the road here.
+func _race_below(i: int, edge: Vector3) -> bool:
+	for j in track._in_square(Vector2(edge.x, edge.z)):
+		var gap := absf(track.dists[j] - track.dists[i])
+		if not track.open:
+			gap = minf(gap, track.length - gap)
+		if gap > 40.0 and track.centers[j].y < edge.y - 3.0 and Vector2(track.centers[j].x - edge.x, track.centers[j].z - edge.z).length() < track.half_width + track.verge:
+			return true
+	return false
 
 
 func _build_ground() -> void:

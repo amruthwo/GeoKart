@@ -15,6 +15,7 @@ const DIRT_DRIFT := 1.25      ## drifts charge faster there
 const WEATHER_GRIP: Array[float] = [1.0, 0.68, 0.48]
 const WEATHER_LIMIT: Array[float] = [1.0, 1.0, 0.97]
 const WEATHER_DRIFT: Array[float] = [1.0, 1.1, 1.2]
+const HIGHEST := 17.0       ## m/s upward from any ramp or crest, about 5 m high
 const LEAST_GRIP := 0.36      ## however bad it gets
 const RED_LIMIT := 0.55        ## share of top speed at a red light
 const GRASS_BOOST := 0.62      ## share of boost speed
@@ -159,9 +160,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 		rate *= 1.0 + absf(hit.bank)   # Banked corners help a little.
 	var speed_factor := clampf(absf(speed) / 9.0, 0.0, 1.0) * signf(speed)
 	yaw += rate * power() * speed_factor * (1.0 if grounded else 0.35) * dt
-	var hold := (drift_grip if drift_dir != 0 else grip) * (1.0 if grounded else 0.1) * maxf((DIRT_GRIP if on_dirt else 1.0) * WEATHER_GRIP[_weather], LEAST_GRIP)
-	if slick_time > 0.0:
-		hold = 0.25
+	var hold := hold_of(drift_dir != 0, not grounded)
 	travel = lerp_angle(travel, yaw, 1.0 - exp(-hold * dt))
 
 	pos += (Vector3(-sin(travel), 0, -cos(travel)) * speed + shove) * dt
@@ -183,6 +182,13 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 			_pad_window = 0.25
 	if _pad_window > 0.0 and _press_window > 0.0 and not _stunt_pending:
 		_start_stunt(8.8 + _falling())
+
+
+## How quickly the kart starts moving the way its nose points, each second. Low when it slides.
+func hold_of(drifting: bool, in_air := false) -> float:
+	if slick_time > 0.0:
+		return 0.25
+	return (drift_grip if drifting else grip) * (0.1 if in_air else 1.0) * maxf((DIRT_GRIP if on_dirt else 1.0) * WEATHER_GRIP[_weather], LEAST_GRIP)
 
 
 func velocity() -> Vector3:
@@ -438,7 +444,7 @@ func _update_height(dt: float) -> void:
 		# Never faster than the slope itself, though: a jump in height, such as cutting the inside of a
 		# hairpin, must not fire the kart into the sky.
 		var along := speed * hit.forward.dot(Vector3(-sin(travel), 0, -cos(travel)))
-		vertical = minf((hit.height - _ground) / dt, maxf(hit.slope * along, 0.0) + 1.5)
+		vertical = minf(minf((hit.height - _ground) / dt, maxf(hit.slope * along, 0.0) + 1.5), HIGHEST)
 		pos.y = hit.height
 		grounded = true
 		_hopping = false

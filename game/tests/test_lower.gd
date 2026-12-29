@@ -71,6 +71,25 @@ func _run() -> void:
 	check(below() == "STATS", "then goes down to the tabs: " + below())
 	await tap(page.garage._tabs[1])
 	check(GaragePage.tab == "paint" and page.garage._choices.size() > 0, "touch opens a tab")
+	# Try on paint and buy it with nothing but the gamepad.
+	Shop.bank = 100000
+	page.garage._choices[Shop.PAINTS.find_custom(func(p: Dictionary) -> bool: return p["price"] > 500)].grab_focus()
+	for i in 2:
+		await press(JOY_BUTTON_A)
+		await wait()
+	check(below().begins_with("BUY"), "A tries paint on: " + below())
+	await press(JOY_BUTTON_A)
+	await wait()
+	check(Shop.bank < 100000, "and buys it (%d coins left)" % Shop.bank)
+	var e := InputEventJoypadMotion.new()
+	e.axis = JOY_AXIS_TRIGGER_RIGHT
+	e.axis_value = 0.5
+	Input.parse_input_event(e)
+	await create_timer(1.8).timeout
+	m._showroom._zoom(100.0)
+	var reach: float = m._showroom._reach
+	await create_timer(0.5).timeout
+	check(is_equal_approx(m._showroom._reach, reach), "a trigger that rests half pressed doesn't zoom")
 	await press(JOY_BUTTON_B)
 	await wait()
 	check(m._menu.page == Menu.Page.HOME and not is_instance_valid(page.garage), "B leaves the garage and clears it away")

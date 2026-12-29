@@ -14,13 +14,14 @@ const STEEPEST := 0.2
 const CLIMB := 0.11          ## the steepest average slope. Mountains above that are scaled down, road and land together
 const RUN_UP := 50.0        ## road before the start line and after the finish on A to B tracks
 const RUN_OUT := 80.0
+const CREST := 90.0         ## the smallest circle a hilltop follows
 const LIFT := 8.5           ## how far a flyover clears the road below
 const REACH := 230.0
 const SIGHT := 420.0        ## how close famous buildings must be to show up
 const SHORTEST := 450.0
 const LONGEST := 9000.0         ## one lap
 const LONGEST_OPEN := 20000.0   ## A to B
-const VERSION := 5          ## tracks made by older versions are rebuilt when opened
+const VERSION := 6          ## tracks made by older versions are rebuilt when opened
 const DECK := 6.5           ## height of each bridge level
 const RAMP := 0.11          ## how steeply roads climb to bridges and dip into tunnels
 const NEARBY := 170.0       ## how far out streets are drawn
@@ -75,10 +76,19 @@ func make(title: String, route: Dictionary, net: RoadNet, tiles: Dictionary, hei
 	_lay(route["line"], route["kinds"])
 	progress = 0.1
 	var problem := _smooth_out()
+	for again in 3:
+		if problem != "" or not _cut_knots():
+			break
+		problem = _smooth_out()
 	if problem != "":
 		return {"error": problem}
 	progress = 0.4
 	_raise()
+	var spots := PackedVector3Array()
+	for i in _path.size():
+		spots.append(Vector3(_path[i].x, _tall[i], _path[i].y))
+	if tangled(spots, _loop, WIDTH) > 30.0:
+		return {"error": "THE ROAD RUNS OVER ITSELF THERE. TRY MOVING A STOP"}
 	return _dress(title, look)
 
 
@@ -103,6 +113,20 @@ func _lay(line: PackedVector2Array, kinds: PackedByteArray) -> void:
 	if _path.size() > 2 and _path[0].distance_to(_path[-1]) < STEP * 0.5:
 		_path.remove_at(_path.size() - 1)
 		_kinds.remove_at(_kinds.size() - 1)
+
+
+## A sharp corner can round off into a ring that crosses itself, too small for a bridge. Cuts those out.
+func _cut_knots() -> bool:
+	for c in _crossings:
+		if (c.y - c.x) * STEP < 200.0:
+			var rest := _path.slice(0, c.x + 1)
+			rest.append_array(_path.slice(c.y + 1))
+			var how := _kinds.slice(0, c.x + 1)
+			how.append_array(_kinds.slice(c.y + 1))
+			_path = rest
+			_kinds = how
+			return true
+	return false
 
 
 func _at(i: int) -> int:
@@ -377,12 +401,80 @@ func _raise() -> void:
 		var under := c.y if over == c.x else c.x
 		var lift := LIFT - (_tall[over] - _tall[under])
 		if lift > 0.0:
-			for k in range(-26, 27):
+			# Roads that cross at a slant stay over each other for longer, so the bridge is longer too.
+			var ends: Array[int] = [5, 5]
+			for side in 2:
+				while ends[side] < 40 and _above(over + ends[side] * (side * 2 - 1), under):
+					ends[side] += 1
+			for k in range(-ends[0] - 21, ends[1] + 22):
 				if _loop or (over + k >= 0 and over + k < n):
-					_tall[_at(over + k)] += lift * (0.5 + 0.5 * cos(PI * clampf((absf(k) - 5.0) / 21.0, 0.0, 1.0)))
-			_spans.append([over - 9, over + 9, 1])
+					var past := absf(k) - ends[int(k > 0)]
+					_tall[_at(over + k)] += lift * (0.5 + 0.5 * cos(PI * clampf(past / 21.0, 0.0, 1.0)))
+			_spans.append([over - ends[0] - 4, over + ends[1] + 4, 1])
+	_round_crests()
 	_tall = _limit(_tall)
 	_bucket()
+
+
+## Rounds off sharp humps, which would throw a fast car far into the air. Flyovers keep their height.
+func _round_crests() -> void:
+	var n := _path.size()
+	var fixed := PackedByteArray()
+	fixed.resize(n)
+	for c in _crossings:
+		for i: int in [c.x, c.y]:
+			for k in range(-30, 31):
+				fixed[_at(i + k)] = 1
+	var most := pow(3.0 * STEP, 2.0) / CREST
+	for turn in 150:
+		var sharp := false
+		var old := _tall.duplicate()
+		for i in n:
+			var hump := old[i] * 2.0 - old[_at(i - 3)] - old[_at(i + 3)]
+			if hump > most and not fixed[i] and (_loop or (i > 2 and i < n - 3)):
+				_tall[i] = old[i] - (hump - most) * 0.4
+				sharp = true
+		if not sharp:
+			break
+
+
+## Whether this part of a flyover is still over the road it crosses.
+func _above(i: int, under: int) -> bool:
+	if not _loop and (i < 0 or i >= _path.size()):
+		return false
+	for k in range(-45, 46):
+		if _path[_at(i)].distance_to(_path[_at(under + k)]) < SHOULDER * 2.0 + 1.0:
+			return true
+	return false
+
+
+## Meters of road that lie on top of another part of the race at nearly the same height.
+static func tangled(points: PackedVector3Array, loop: bool, wide: float) -> float:
+	var near := {}
+	var n := points.size()
+	if n < 3:
+		return 0.0
+	var step := points[0].distance_to(points[1])
+	var apart := int(wide * 3.4 / step)
+	for i in n:
+		var cell := Vector2i((Vector2(points[i].x, points[i].z) / wide).floor())
+		if not near.has(cell):
+			near[cell] = []
+		near[cell].append(i)
+	var many := 0
+	for i in n:
+		var cell := Vector2i((Vector2(points[i].x, points[i].z) / wide).floor())
+		var bad := false
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for j: int in near.get(cell + Vector2i(x, y), []):
+					var gap := absi(i - j)
+					if gap < apart or (loop and n - gap < apart):
+						continue
+					var way := points[j] - points[i]
+					bad = bad or (absf(way.y) < 4.0 and Vector2(way.x, way.z).length() < wide)
+		many += int(bad)
+	return many * step
 
 
 ## The closest road with no slope steeper than allowed. However bad the elevation data is, there are no cliffs.
@@ -676,6 +768,7 @@ func _dress(title: String, look: String) -> Dictionary:
 	progress = 0.7
 
 	var signs := _street_signs(long)
+	_light_up(signs, long)
 	var clear: Array = []
 	for s: Dictionary in signs:
 		if s["style"] == "gantry":
@@ -697,6 +790,9 @@ func _dress(title: String, look: String) -> Dictionary:
 	props.append_array(_landmarks())
 	for p: Array in props:
 		clear.append([Vector2(p[1], p[3]), p[5]])
+	for s: Array in _sights:
+		if s[0] in Region.LIVE:
+			clear.append([s[1], s[2]])
 	var buildings := _buildings(low, cell, cols, away, nearest, clear)
 	for b: Dictionary in buildings:
 		var square := _block(_middle(b))
@@ -719,7 +815,7 @@ func _dress(title: String, look: String) -> Dictionary:
 	for i in range(0, n, 3):
 		points.append([snappedf(_path[i].x, 0.01), snappedf(_tall[i], 0.01), snappedf(_path[i].y, 0.01)])
 	var city := {
-		"theme": "custom", "look": look, "buildings": buildings, "signs": signs, "landmarks": [], "trees": trees, "flowers": [],
+		"theme": "custom", "look": look, "buildings": buildings, "signs": signs, "landmarks": _live(), "trees": trees, "flowers": [],
 		"region": Region.at(_latitude(), _longitude()), "place": [snappedf(_latitude(), 0.001), snappedf(_longitude(), 0.001)], "streets": streets, "props": props, "horizon": _skyline(), "spans": _span_list(), "dirt": _dirt(long),
 		"flyovers": _crossings.size(),
 		"ground": {"x": snappedf(low.x, 0.1), "z": snappedf(low.y, 0.1), "cell": snappedf(cell, 0.0001), "cols": cols, "h": ground, "g": cover_out, "u": Marshalls.raw_to_base64(_zones), "tint": Marshalls.raw_to_base64(tints)},
@@ -1447,10 +1543,59 @@ func _find_sights() -> Array[Array]:
 func _famous() -> Array:
 	var out := []
 	for s: Array in _sights:
+		if s[0] in Region.LIVE:
+			_claim(s[1], s[2])
+			continue
 		var at: Vector2 = s[1]
 		_claim(at, s[2])
 		out.append([s[0], snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(_toward_road(at), 0.01), s[2]])
 	return out
+
+
+func _live() -> Array:
+	var out := []
+	for s: Array in _sights:
+		if s[0] in Region.LIVE:
+			var at: Vector2 = s[1]
+			out.append({"kind": s[0], "x": snappedf(at.x, 0.1), "y": snappedf(_land(at), 0.1), "z": snappedf(at.y, 0.1), "yaw": snappedf(_toward_road(at), 0.01), "r": minf(s[2], 46.8)})
+	return out
+
+
+## Neon signs beside the road, where it passes the places they belong to.
+func _light_up(signs: Array, long: float) -> void:
+	var n := float(1 << RoadNet.ZOOM)
+	for mark in Region.NEON:
+		var world := Vector2((float(mark[3]) + 180.0) / 360.0, (1.0 - asinh(tan(deg_to_rad(float(mark[2])))) / PI) / 2.0) * n
+		var at := (world - Vector2(_net.origin)) * _net.tile_size * SCALE
+		var road := -1
+		var close := 130.0
+		for i in _path.size():
+			if _path[i].distance_to(at) < close:
+				close = _path[i].distance_to(at)
+				road = i
+		if road < 0 or not _open_sky(road * STEP) or road * STEP < 40.0 or road * STEP > long - 40.0:
+			continue
+		var wide := {"pylon": 5.4, "welcome": 32.3}.get(mark[1], maxf(String(mark[0]).length() * 0.95, 8.0)) as float
+		var dist := road * STEP
+		for step: float in [0.0, 24.0, -24.0, 48.0, -48.0]:
+			var spot := dist + step
+			if spot < 40.0 or spot > long - 40.0 or signs.any(func(s: Dictionary) -> bool: return (s["style"] == "gantry" or s.has("neon")) and absf(float(s["at"]) * long - spot) < 26.0):
+				continue
+			var ahead := _path[_at(int(spot / STEP) + 1)] - _path[_at(int(spot / STEP))]
+			var side := 1.0 if ahead.cross(at - _path[_at(int(spot / STEP))]) > 0.0 else -1.0
+			var placed := false
+			for way: float in [side, -side]:
+				if _gap(_beside(spot, way, 1.2 + wide * 0.45)) > SHOULDER + wide * 0.4:
+					signs.append({"text": mark[0], "color": signs.size() % 5, "style": mark[1], "at": snappedf(spot / long, 0.00001), "side": way, "wide": snappedf(wide, 0.01), "neon": true})
+					placed = true
+					break
+			if placed:
+				break
+	# Street names make room.
+	var neon := signs.filter(func(s: Dictionary) -> bool: return s.has("neon")).map(func(s: Dictionary) -> float: return float(s["at"]) * long)
+	for s: Dictionary in signs.duplicate():
+		if s["style"] == "board" and not s.has("neon") and neon.any(func(d: float) -> bool: return absf(d - float(s["at"]) * long) < 45.0):
+			signs.erase(s)
 
 
 func _landmarks() -> Array:

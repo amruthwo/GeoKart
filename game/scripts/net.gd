@@ -19,7 +19,7 @@ const LOOKS: Array[String] = ["", "day", "sunset", "night"]
 const LOOK_NAMES: Array[String] = ["USUAL", "DAY", "SUNSET", "NIGHT"]
 const VOTE_TIME := 20.0     ## seconds to vote, once there is someone to vote with
 
-const VERSION := 7          ## raise this when messages, tracks or physics change
+const VERSION := 8          ## raise this when messages, tracks or physics change
 const PORT := 24642
 const FIND_PORT := 24643
 const WEB_PORT := 24644     ## where browsers connect

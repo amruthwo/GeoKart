@@ -23,13 +23,21 @@ func _init(source: Track) -> void:
 	var at := track.start + 70.0
 	var last := (track.finish if track.open else track.length) - 40.0
 	while at < last:
-		# Rows weave from side to side, or cut across the road.
+		# On a straight, rows weave from side to side or cut across the road. Around corners they show the best line.
 		var side := 1.0 if group % 2 else -1.0
+		var bend := track.right_at(at - 25.0).angle_to(track.right_at(at + 40.0))
 		for i in GROUP_SIZE:
 			var across: float = [side * 3.6, side * (i - 1.5) * 2.0, side * 3.2 * cos(i * 0.8)][group % 3]
-			coins.append(Vector3(at + i * 5.0, across, 0.75))
+			var best := track.line_at(at + i * 5.0)
+			coins.append(Vector3(at + i * 5.0, snappedf(lerpf(across, best, clampf(bend * 2.5 - 0.5, 0.0, 1.0)), 0.1), 0.75))
 		if group % 3 != 0 and at + 100.0 < last:
-			hazards.append(Vector3(at + 95.0, -side * (2.6 + 1.6 * (group % 3)), 0.0))
+			# Where a good driver is on one side of the road, the hazard waits on the other.
+			var spot := at + 95.0
+			for ahead in range(80, 131, 10):
+				if at + ahead < last and absf(track.line_at(at + ahead)) > absf(track.line_at(spot)) + 0.3:
+					spot = at + ahead
+			var best := track.line_at(spot)
+			hazards.append(Vector3(spot, -signf(best) * 4.0 if absf(best) > 1.5 else -side * (2.6 + 1.6 * (group % 3)), 0.0))
 		at += GROUP_SPACING
 		group += 1
 	waits.resize(coins.size())

@@ -62,6 +62,18 @@ const LANDMARKS: Array[Array] = [
 	["anitkabir", 39.9251, 32.8369, 30.0], ["atakule", 39.8860, 32.8560, 8.0], ["castle", 39.9409, 32.8642, 26.0], ["grandmosque", 39.9168, 32.8608, 26.0],
 	["eiffel", 48.8584, 2.2945, 24.0], ["eiffel", 35.6586, 139.7454, 20.0], ["bigben", 51.5007, -0.1246, 8.0], ["colosseum", 41.8902, 12.4922, 34.0], ["pisa", 43.7230, 10.3966, 9.0],
 	["needle", 47.6205, -122.3493, 9.0], ["obelisk", 38.8895, -77.0353, 7.0], ["liberty", 40.6892, -74.0445, 14.0], ["windmill", 52.3677, 4.9279, 6.0],
+	["orb", 36.1209, -115.1616, 50.0], ["wheel", 36.1176, -115.1682, 14.0], ["tower", 36.1125, -115.1712, 19.0], ["fountain", 36.1129, -115.1743, 34.0], ["temple", 36.1167, -115.1737, 13.0],
+	["campanile", 36.1211, -115.1711, 8.0], ["ship", 36.1246, -115.1712, 14.0], ["needle", 36.1474, -115.1555, 9.0], ["liberty", 36.1015, -115.1737, 14.0],
+]
+## These move or light up, so CityView builds them one by one.
+const LIVE: Array[String] = ["orb", "wheel", "tower", "fountain", "temple", "campanile", "ship"]
+## Neon in front of well-known addresses: [words, style, latitude, longitude].
+const NEON: Array[Array] = [
+	["WELCOME TO FABULOUS-ISH LOST WAGES", "welcome", 36.0820, -115.1728], ["MANDALAZY BAY", "board", 36.0919, -115.1740], ["LUXER", "pylon", 36.0955, -115.1735], ["EXCALI-BURGER", "board", 36.0988, -115.1735],
+	["NEW YORK-ISH", "board", 36.1024, -115.1735], ["LION'S SHARE", "board", 36.1026, -115.1712], ["PLANET JOLLYWOOD", "board", 36.1096, -115.1715], ["PLASTER OF PARIS", "board", 36.1120, -115.1718], ["BELLY-JOE'S", "board", 36.1137, -115.1735],
+	["HORSE SHOO", "pylon", 36.1142, -115.1718], ["FLAMIN' GO", "pylon", 36.1158, -115.1718], ["SALAD PALACE", "board", 36.1170, -115.1735], ["BLINQ", "pylon", 36.1180, -115.1715], ["THE VENUSIAN", "board", 36.1215, -115.1712],
+	["SOFT ROCK", "pylon", 36.1212, -115.1728], ["LEISURE ISLAND", "board", 36.1247, -115.1715], ["WINN-ISH", "pylon", 36.1265, -115.1675], ["CIRCUS SQUARED", "board", 36.1370, -115.1630], ["SA-HORROR", "pylon", 36.1424, -115.1570],
+	["THE STRATOS-FEAR", "board", 36.1470, -115.1562], ["GOLDEN NOUGAT", "board", 36.1702, -115.1446], ["FREE-MONTH STREET", "board", 36.1708, -115.1430], ["FOUR QUEENS-ISH", "pylon", 36.1700, -115.1437], ["THE HARD-WAY EIGHT", "pylon", 36.1125, -115.1580],
 ]
 
 
@@ -154,7 +166,8 @@ const PLACES := {
 	"bayarea": {"fields": ["cow", "horse", "fence", "hay", "vineyard", "barn", "windpump", "logs"], "facade": "victorian", "base": "pacificcoast", "at": [[37.77, -122.42], [37.8, -122.27], [37.34, -121.89], [36.6, -121.89], [38.58, -121.49]], "floors": [2, 4], "things": ["bikes", "foodtruck", "hydrant", "mailbox"], "wall": "flowers"},
 	"sonora": {"fields": ["windpump", "rock", "horse", "fence"], "base": "southwest", "at": [[33.45, -112.07], [32.22, -110.97], [32.51, -117.04], [29.07, -110.96]], "things": ["barrels", "hydrant", "pots"], "roofs": ["ac", "solar"]},
 	"newmexico": {"fields": ["windpump", "rock", "horse", "fence"], "base": "southwest", "at": [[35.08, -106.65], [35.69, -105.94], [31.76, -106.49]], "paint": [Color(0.82, 0.56, 0.42), Color(0.75, 0.49, 0.35), Color(0.88, 0.69, 0.56)], "things": ["pots", "rugs", "barrels"], "trees": [4, 1, 0], "roofs": ["tank"]},
-	"nevada": {"fields": ["windpump", "rock", "horse", "fence"], "base": "southwest", "at": [[36.17, -115.14], [39.53, -119.81]], "things": ["flamingo", "hydrant", "barrels"], "trees": [3, 4, 3], "roofs": ["ac"]},
+	"vegas": {"base": "nevada", "at": [[36.115, -115.172], [36.170, -115.144], [36.143, -115.157], [36.085, -115.173]], "reach": 7, "things": ["slot", "dice", "chips", "flamingo", "cards", "hydrant"], "trees": [3, 3, 4], "roofs": ["ac"], "facade": "facade"},
+	"nevada": {"fields": ["windpump", "rock", "horse", "fence"], "base": "southwest", "at": [[36.27, -115.02], [39.53, -119.81]], "things": ["flamingo", "hydrant", "barrels"], "trees": [3, 4, 3], "roofs": ["ac"]},
 	"utah": {"fields": ["barn", "hay", "windpump", "horse", "fence"], "base": "mountainwest", "at": [[40.76, -111.89], [41.22, -111.97], [40.23, -111.66], [37.1, -113.58]], "things": ["hydrant", "logs", "bench", "mailbox", "hay"]},
 	"rockies": {"fields": ["barn", "hay", "windpump", "horse", "fence"], "base": "mountainwest", "at": [[39.74, -104.99], [39.19, -106.82], [43.62, -116.2], [46.87, -113.99], [43.48, -110.76]], "paint": [Color(0.53, 0.35, 0.22), Color(0.66, 0.47, 0.31), Color(0.85, 0.78, 0.66), Color(0.47, 0.53, 0.49)], "things": ["bear", "logs", "bikes", "hay"]},
 	"banff": {"fields": ["barn", "hay", "windpump", "horse", "fence"], "base": "mountainwest", "at": [[51.05, -114.07], [51.18, -115.57], [53.55, -113.49], [50.45, -104.62], [49.9, -97.14]], "things": ["moose", "logs", "hay"], "trees": [1, 1, 7, 8]},
@@ -182,14 +195,14 @@ const PLACES := {
 	"patagonia": {"base": "nordic", "at": [[-51.73, -72.51], [-54.8, -68.3], [-41.13, -71.31]], "tiles": Color(0.56, 0.31, 0.25), "paint": [Color(0.78, 0.35, 0.25), Color(0.94, 0.78, 0.38), Color(0.35, 0.53, 0.63), Color(0.91, 0.88, 0.82)], "things": ["sheep", "penguin", "logs"], "trees": [1, 0]},
 	# Wild places: only used within "reach" km, with no made-up houses. "strata" bands the rock.
 	"grandcanyon": {"base": "southwest", "wild": true, "reach": 45, "at": [[36.06, -112.12], [36.21, -112.06], [36.04, -111.83]], "things": ["parksign", "bench", "tent", "rv", "barrels", "logs"], "fields": ["hoodoo", "rock", "butte"], "trees": [1, 4, 1], "strata": [Color(0.66, 0.31, 0.19), Color(0.88, 0.71, 0.55), Color(0.54, 0.23, 0.15), Color(0.79, 0.5, 0.35), Color(0.85, 0.75, 0.63), Color(0.58, 0.27, 0.19)]},
-	"redrock": {"base": "southwest", "wild": true, "reach": 40, "at": [[37.25, -112.95], [37.59, -112.19], [38.68, -109.55], [38.57, -109.55], [36.98, -110.1], [38.2, -111.17], [36.14, -115.43]], "things": ["parksign", "tent", "rv"], "fields": ["butte", "arch", "hoodoo", "rock"], "trees": [1, 4, 4], "strata": [Color(0.72, 0.34, 0.18), Color(0.85, 0.54, 0.33), Color(0.56, 0.24, 0.14), Color(0.91, 0.72, 0.53), Color(0.66, 0.29, 0.16), Color(0.79, 0.44, 0.28)]},
+	"redrock": {"base": "southwest", "wild": true, "reach": 40, "at": [[37.25, -112.95], [37.59, -112.19], [38.68, -109.55], [38.57, -109.55], [36.98, -110.1], [38.2, -111.17], [36.14, -115.43, 13]], "things": ["parksign", "tent", "rv"], "fields": ["butte", "arch", "hoodoo", "rock"], "trees": [1, 4, 4], "strata": [Color(0.72, 0.34, 0.18), Color(0.85, 0.54, 0.33), Color(0.56, 0.24, 0.14), Color(0.91, 0.72, 0.53), Color(0.66, 0.29, 0.16), Color(0.79, 0.44, 0.28)]},
 	"yellowstone": {"base": "mountainwest", "wild": true, "reach": 60, "at": [[44.46, -110.83], [44.73, -110.5], [43.79, -110.68]], "things": ["parksign", "tent", "rv", "bear"], "fields": ["geyser", "bison", "bison", "rock"], "trees": [1, 1, 1, 7]},
 	"yosemite": {"base": "mountainwest", "wild": true, "reach": 50, "at": [[37.75, -119.59], [36.56, -118.77], [36.8, -118.55]], "things": ["parksign", "tent", "bear"], "fields": ["sequoia", "rock", "rock"], "trees": [1, 1, 1]},
 	"redwoods": {"base": "cascadia", "wild": true, "reach": 9, "at": [[41.21, -124.0], [37.17, -122.22], [37.89, -122.57]], "things": ["parksign", "bench", "logs"], "fields": ["sequoia", "sequoia", "sequoia"], "trees": [1, 1]},
 	"glacier": {"base": "mountainwest", "wild": true, "reach": 35, "at": [[48.7, -113.72], [46.85, -121.76], [47.8, -123.6], [40.34, -105.68], [52.87, -118.08], [51.42, -116.18]], "things": ["parksign", "tent", "moose"], "fields": ["rock", "sequoia", "moose"], "trees": [1, 1, 7]},
 	"smokies": {"base": "dixie", "wild": true, "reach": 35, "at": [[35.61, -83.49], [38.53, -78.44], [44.34, -68.27]], "things": ["parksign", "bench", "bear"], "fields": ["logs", "bear", "rock"], "trees": [8, 8, 1, 0]},
 	"everglades": {"base": "florida", "wild": true, "reach": 45, "at": [[25.39, -80.6], [25.86, -81.03]], "things": ["parksign", "flamingo", "boat"], "fields": ["flamingo", "flamingo", "wildflowers"], "trees": [3, 3, 2]},
-	"desertpark": {"base": "southwest", "wild": true, "reach": 35, "at": [[36.46, -116.87], [33.88, -115.9], [32.25, -111.17], [32.25, -110.6], [29.25, -103.25]], "things": ["parksign", "rv", "tent"], "fields": ["joshua", "joshua", "rock", "hoodoo"], "trees": [4, 4], "strata": [Color(0.78, 0.63, 0.44), Color(0.86, 0.75, 0.59), Color(0.69, 0.53, 0.36), Color(0.89, 0.81, 0.66)]},
+	"desertpark": {"base": "southwest", "wild": true, "reach": 35, "at": [[36.46, -116.87], [33.88, -115.9], [32.25, -111.17, 12], [32.25, -110.6, 22], [29.25, -103.25]], "things": ["parksign", "rv", "tent"], "fields": ["joshua", "joshua", "rock", "hoodoo"], "trees": [4, 4], "strata": [Color(0.78, 0.63, 0.44), Color(0.86, 0.75, 0.59), Color(0.69, 0.53, 0.36), Color(0.89, 0.81, 0.66)]},
 	"denali": {"base": "alaska", "wild": true, "reach": 90, "at": [[63.33, -150.5], [63.73, -148.91]], "things": ["parksign", "moose", "bear"], "fields": ["moose", "rock", "bear"], "trees": [1, 1, 7]},
 	"volcanoes": {"base": "hawaii", "wild": true, "reach": 22, "at": [[19.42, -155.29], [20.71, -156.25]], "things": ["parksign", "tent", "rock", "rv", "flowers"], "fields": ["rock", "rock"], "trees": [3, 0], "strata": [Color(0.17, 0.15, 0.16), Color(0.27, 0.23, 0.22), Color(0.12, 0.11, 0.12), Color(0.35, 0.23, 0.19)]},
 	"uluru": {"base": "outback", "wild": true, "reach": 50, "at": [[-25.34, 131.04]], "things": ["parksign", "roosign"], "fields": ["butte", "rock"], "trees": [6], "strata": [Color(0.72, 0.34, 0.18), Color(0.85, 0.54, 0.33), Color(0.56, 0.24, 0.14), Color(0.91, 0.72, 0.53), Color(0.66, 0.29, 0.16), Color(0.79, 0.44, 0.28)]},
@@ -208,8 +221,9 @@ static func at(lat: float, lon: float) -> String:
 	var best := "europe"
 	var closest := -2.0
 	for name: String in PLACES:
-		var limit := cos(float(PLACES[name].get("reach", 20000)) / 6371.0)
 		for spot: Array in PLACES[name]["at"]:
+			# A spot next to a city can have a shorter reach of its own.
+			var limit := cos(float(spot[2] if spot.size() > 2 else PLACES[name].get("reach", 20000)) / 6371.0)
 			var near := here.dot(_ball(spot[0], spot[1]))
 			# A park wins over any town inside its borders.
 			if near < limit:
