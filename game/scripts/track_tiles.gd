@@ -7,7 +7,7 @@ signal cup_picked(cup: int)
 signal four_picked(ids: Array)  ## for a cup of the player's own
 signal new_cup
 
-enum Kind { TRACK, CUP, MY_CUPS, FOUR, TIMES }
+enum Kind { TRACK, CUP, MY_CUPS, FOUR }
 const COLS := 4
 const TABS: Array[String] = ["CUP TRACKS", "MORE TRACKS", "MY MAPS"]
 const GOLD := Color(1.0, 0.85, 0.25)
@@ -70,7 +70,7 @@ func _build(keep := "") -> void:
 		child.queue_free()
 	_first = null
 	_empty = ""
-	var picks_tracks := kind in [Kind.TRACK, Kind.FOUR, Kind.TIMES]
+	var picks_tracks := kind in [Kind.TRACK, Kind.FOUR]
 	var tabs: Array[InkButton] = []
 	if picks_tracks:
 		for i in TABS.size():
@@ -97,8 +97,6 @@ func _build(keep := "") -> void:
 			var row: Array = all[i][0]
 			b = tile(row, rect, all[i][1], _pick.bind(row[0]))
 			b.set_meta("id", row[0])
-			if kind == Kind.TIMES:
-				b.art = _times.bind(rect.size, [0, 1, 2].map(func(w: int) -> float: return Records.best(row[0], w)))
 		else:
 			var cup: Dictionary = Cups.all()[all[i]]
 			b = tile(cup["tracks"][0], rect, cup["color"], func() -> void: cup_picked.emit(all[i]))
@@ -142,20 +140,8 @@ func _build(keep := "") -> void:
 	queue_redraw()
 
 
-## The best laps, one line for each kind of weather that has one.
-static func _times(on: CanvasItem, _corner: Vector2, whole: Vector2, best: Array) -> void:
-	var y := whole.y - 70.0
-	if best.max() <= 0.0:
-		Ink.text(on, "NO TIME YET", Vector2(whole.x / 2.0, y), 22, Color(1, 1, 1, 0.8), 8)
-		return
-	for w: int in [2, 1, 0]:
-		if best[w] > 0.0:
-			Ink.text(on, Main.clock(best[w]) + ["", " RAIN", " SNOW"][w], Vector2(whole.x / 2.0, y), 30 if w == 0 else 22, [GOLD, Color(0.6, 0.85, 1.0), Color.WHITE][w], 10)
-			y -= 30.0
-
-
 func _pick(id: String) -> void:
-	if kind == Kind.TRACK or kind == Kind.TIMES:
+	if kind == Kind.TRACK:
 		picked.emit(id)
 		return
 	if id in _chosen:
@@ -181,7 +167,7 @@ func _mark() -> void:
 
 
 func _draw() -> void:
-	var title: String = {Kind.TRACK: "PICK A TRACK", Kind.TIMES: "TIME TRIAL: YOUR BEST LAPS", Kind.CUP: "PICK A CUP", Kind.MY_CUPS: "YOUR CUPS", Kind.FOUR: "PICK FOUR RACES, IN ORDER" if _chosen.size() < 4 else "READY TO SAVE"}[kind]
+	var title: String = {Kind.TRACK: "PICK A TRACK", Kind.CUP: "PICK A CUP", Kind.MY_CUPS: "YOUR CUPS", Kind.FOUR: "PICK FOUR RACES, IN ORDER" if _chosen.size() < 4 else "READY TO SAVE"}[kind]
 	Ink.text(self, title, Vector2(size.x / 2, 52), 50, GOLD)
 	if _empty != "":
 		Ink.text(self, _empty, Vector2(size.x / 2, size.y / 2), 32)

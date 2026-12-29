@@ -69,11 +69,33 @@ func _run() -> void:
 	check(await walk([B]) == "CROSSROADS", "and back to the same cup")
 	m._menu.open(Menu.Page.CUPS)
 	await walk([D, D, D])
-	check(at() == "ALL TRACKS" and await walk([R]) == "TIME TRIAL" and await walk([R]) == "MY CUPS" and await walk([L, L, A]) == "LAS VEGAS", "all the tracks as tiles")
+	check(at() == "ALL TRACKS" and await walk([R]) == "MY CUPS" and await walk([L, A]) == "LAS VEGAS", "all the tracks as tiles")
 	check(await walk([R]) == "GRAND CANYON" and await walk([U]) in ["CUP TRACKS", "MORE TRACKS"] and await walk([U]) == "BACK", "around the tiles")
-	check(await walk([B]) == "ALL TRACKS" and await walk([R, R, A]) == "NEW CUP" and await walk([A]) == "LAS VEGAS", "making a cup")
+	check(await walk([B]) == "ALL TRACKS" and await walk([R, A]) == "NEW CUP" and await walk([A]) == "LAS VEGAS", "making a cup")
 	await walk([A, R, A, R, A, R, A])
 	check(at() == "SAN FRANCISCO", "choosing four keeps the highlight (%s)" % at())
+	m._menu.open(Menu.Page.CUPS)
+	check(await walk([JOY_BUTTON_RIGHT_SHOULDER]) == "LAS VEGAS" and m._menu.page == Menu.Page.TRIAL, "R switches to the time trials")
+	check(await walk([D]) == "GRAND CANYON" and await walk([R, R, L]) != "GRAND CANYON" and TimeList.last == root.gui_get_focus_owner().get_meta("id"), "around the list, a track or a cup at a time")
+	await walk([JOY_BUTTON_LEFT_SHOULDER])
+	check(m._menu.page == Menu.Page.CUPS, "L switches back")
+	for value: float in [0.4, 0.8, 1.0, 0.7, 0.0]:
+		var squeeze := InputEventJoypadMotion.new()
+		squeeze.axis = JOY_AXIS_TRIGGER_RIGHT
+		squeeze.axis_value = value
+		Input.parse_input_event(squeeze)
+		await process_frame
+		await process_frame
+	check(m._menu.page == Menu.Page.TRIAL, "one squeeze of a trigger switches once")
+	var here := TimeList.last
+	check(root.gui_get_focus_owner().get_meta("id") == here, "and the list is where it was")
+	for i in 16:
+		await press(R)
+	await process_frame
+	var end: Control = root.gui_get_focus_owner()
+	check(end == m._menu._page._rows[-1] and m._menu._page._scroll.get_global_rect().encloses(end.get_global_rect()), "the last track can be reached and seen")
+	check(await walk([B]) != "" and m._menu.page == Menu.Page.HOME, "back leaves")
+	TimeList.last = ""
 	m._menu.open(Menu.Page.HOME)
 	m._menu.visible = true
 	m._menu.open(Menu.Page.PAUSE)

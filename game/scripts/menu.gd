@@ -22,7 +22,7 @@ signal ghost_pasted(ghost: Ghost)
 signal code_pasted(map: Dictionary)          ## a friend's map
 
 enum Page { HOME, CUPS, CUP, SETUP, MAPS, MULTI, GARAGE, SETTINGS, PAUSE, DONE, TRACKS, MY_CUPS, NEW_CUP, HOST_TRACK, HOST_CUP, TRIAL }
-const TILES := {Page.TRIAL: TrackTiles.Kind.TIMES, Page.TRACKS: TrackTiles.Kind.TRACK, Page.MY_CUPS: TrackTiles.Kind.MY_CUPS, Page.NEW_CUP: TrackTiles.Kind.FOUR, Page.HOST_TRACK: TrackTiles.Kind.TRACK, Page.HOST_CUP: TrackTiles.Kind.CUP}
+const TILES := {Page.TRACKS: TrackTiles.Kind.TRACK, Page.MY_CUPS: TrackTiles.Kind.MY_CUPS, Page.NEW_CUP: TrackTiles.Kind.FOUR, Page.HOST_TRACK: TrackTiles.Kind.TRACK, Page.HOST_CUP: TrackTiles.Kind.CUP}
 const RED := Color(0.95, 0.25, 0.4)
 const GREEN := Color(0.15, 0.72, 0.35)
 const BLUE := Color(0.1, 0.52, 0.86)
@@ -70,6 +70,7 @@ var _page: Control          ## a page with its own buttons: garage or multiplaye
 var _left := {}             ## page: the button that was highlighted on it
 var _returning := false
 var _garage_below: GaragePage
+var _squeezed := {}             ## triggers held down
 var _laid_out := Vector2.ZERO   ## the size the page was made for
 
 
@@ -118,6 +119,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch or event is InputEventMouseButton:
 		InkButton.show_focus = false
+	elif _flips(event):
+		InkButton.show_focus = true
+		open(Page.TRIAL if page == Page.CUPS else Page.CUPS)
+		accept_event()
 	elif (event is InputEventKey or event is InputEventJoypadButton) and not event.is_pressed() and _below():
 		# Buttons work on the way up, so the garage below needs to hear that too.
 		_below().get_viewport().push_input(event)
@@ -146,6 +151,19 @@ func _input(event: InputEvent) -> void:
 			accept_event()
 
 
+## Whether this is a shoulder button or trigger going down on the cups or time trials, which switches between them.
+func _flips(event: InputEvent) -> bool:
+	var pressed := false
+	if event is InputEventJoypadButton:
+		pressed = event.pressed and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]
+	elif event is InputEventJoypadMotion and event.axis in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]:
+		# One squeeze is one switch, however many events it sends.
+		var held: bool = _squeezed.get(event.axis, false)
+		_squeezed[event.axis] = event.axis_value > (0.3 if held else 0.6)
+		pressed = _squeezed[event.axis] and not held
+	return pressed and page in [Page.CUPS, Page.TRIAL]
+
+
 ## Up one page. False when already at the top.
 func back() -> bool:
 	if page == Page.HOME:
@@ -154,7 +172,7 @@ func back() -> bool:
 		net.leave()
 		return true
 	_returning = true
-	open({Page.TRIAL: Page.CUPS, Page.SETUP: Page.TRIAL if from_trial else Page.TRACKS if from_tiles else Page.MAPS if custom else Page.CUP, Page.CUP: Page.CUPS if cup < Cups.LIST.size() else Page.MY_CUPS, Page.TRACKS: Page.CUPS, Page.MY_CUPS: Page.CUPS, Page.NEW_CUP: Page.MY_CUPS, Page.HOST_TRACK: Page.MULTI, Page.HOST_CUP: Page.MULTI}.get(page, Page.HOME))
+	open({Page.SETUP: Page.TRIAL if from_trial else Page.TRACKS if from_tiles else Page.MAPS if custom else Page.CUP, Page.CUP: Page.CUPS if cup < Cups.LIST.size() else Page.MY_CUPS, Page.TRACKS: Page.CUPS, Page.MY_CUPS: Page.CUPS, Page.NEW_CUP: Page.MY_CUPS, Page.HOST_TRACK: Page.MULTI, Page.HOST_CUP: Page.MULTI}.get(page, Page.HOME))
 	_returning = false
 	return true
 
@@ -189,7 +207,8 @@ func open(value: Page) -> void:
 		Page.SETUP: _setup()
 		Page.MAPS: _maps()
 		Page.MULTI: _multi()
-		Page.TRACKS, Page.MY_CUPS, Page.NEW_CUP, Page.HOST_TRACK, Page.HOST_CUP, Page.TRIAL: _tiles()
+		Page.TRACKS, Page.MY_CUPS, Page.NEW_CUP, Page.HOST_TRACK, Page.HOST_CUP: _tiles()
+		Page.TRIAL: _trial()
 		Page.GARAGE: _garage()
 		Page.SETTINGS:
 			_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
@@ -225,7 +244,7 @@ func open(value: Page) -> void:
 ## Lays out where the D-pad goes on each page.
 func _link() -> void:
 	var all := get_children().filter(func(c: Node) -> bool: return c is InkButton and not c.is_queued_for_deletion())
-	var top := all.filter(func(b: InkButton) -> bool: return b.words in ["BACK", "DELETE CUP", "SURE?"] and b.position.y < 60.0)
+	var top := all.filter(func(b: InkButton) -> bool: return b.words in ["BACK", "DELETE CUP", "SURE?", "CUPS", "TIME TRIAL"] and b.position.y < 60.0)
 	var rows := all.filter(func(b: InkButton) -> bool: return b.look == InkButton.Look.ROW)
 	var lines := [top]
 	var rest := all.filter(func(b: InkButton) -> bool: return b != _go and not b in top and not b in rows)
@@ -263,7 +282,7 @@ func _focus_first(words := "") -> void:
 			return
 	var first: InkButton = _go
 	for child in get_children():
-		if first == null and child is InkButton and not child.is_queued_for_deletion() and child.words != "BACK":
+		if first == null and child is InkButton and not child.is_queued_for_deletion() and child.words != "BACK" and not (page == Page.CUPS and child.position.y < 60.0):
 			first = child
 	for child in get_children():
 		if first == null and child is InkButton and not child.is_queued_for_deletion():
@@ -322,6 +341,7 @@ func _home() -> void:
 
 func _cups() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	_tabs()
 	var gap := 20.0
 	var wide := (size.x - 120.0 - gap * 4.0) / 5.0
 	var tall := (size.y - 150.0 - gap - 104.0) / 2.0
@@ -337,9 +357,31 @@ func _cups() -> void:
 			card.art = _trophy.bind(0.42, Cups.MEDALS[won - 1])
 		if Cups.run.get("cup", -1) == i:
 			card.value = "%d/4" % (int(Cups.run["race"]) + 1)
-	_add("ALL TRACKS", Rect2(size.x / 2 - 415, size.y - 80, 250, 58), BLUE, open.bind(Page.TRACKS), 32)
-	_add("TIME TRIAL", Rect2(size.x / 2 - 125, size.y - 80, 250, 58), ORANGE, open.bind(Page.TRIAL), 32)
-	_add("MY CUPS", Rect2(size.x / 2 + 165, size.y - 80, 250, 58), GREEN, open.bind(Page.MY_CUPS), 32)
+	_add("ALL TRACKS", Rect2(size.x / 2 - 270, size.y - 80, 250, 58), BLUE, open.bind(Page.TRACKS), 32)
+	_add("MY CUPS", Rect2(size.x / 2 + 20, size.y - 80, 250, 58), GREEN, open.bind(Page.MY_CUPS), 32)
+
+
+## Cups or time trials. L and R switch, too.
+func _tabs() -> Array[InkButton]:
+	var out: Array[InkButton] = []
+	for tab: Array in [["CUPS", Page.CUPS, -270.0], ["TIME TRIAL", Page.TRIAL, 10.0]]:
+		var b := _add(tab[0], Rect2(size.x / 2 + tab[2], 26, 260, 62), RED if tab[1] == page else PURPLE, func() -> void:
+			if tab[1] != page:
+				open(tab[1]), 40)
+		out.append(b)
+	return out
+
+
+func _trial() -> void:
+	var back_button := _add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
+	var list := TimeList.new()
+	list.above = [back_button] as Array[InkButton]
+	list.above.append_array(_tabs())
+	list.picked.connect(func(id: String) -> void:
+		from_trial = true
+		trial_picked.emit(id))
+	add_child(list)
+	_page = list
 
 
 func _cup() -> void:
@@ -391,10 +433,6 @@ func _tiles() -> void:
 	here.picked.connect(func(id: String) -> void:
 		if page == Page.HOST_TRACK:
 			host_track.emit(id)
-			return
-		if page == Page.TRIAL:
-			from_trial = true
-			trial_picked.emit(id)
 			return
 		from_tiles = true
 		_one_race(id))
@@ -548,11 +586,12 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2.ZERO, Vector2(774, 0), Vector2(654, size.y), Vector2(0, size.y)]), Color(0.09, 0.04, 0.25, 0.9))
 		draw_line(Vector2(774, 0), Vector2(654, size.y), Color(1.0, 0.3, 0.4), 8, true)
 		Ink.text(self, "GARAGE", Vector2(420, 110), 60, Color(1.0, 0.85, 0.25))
-	elif TILES.has(page):
+	elif TILES.has(page) or page == Page.TRIAL:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.85))
 	elif page == Page.CUPS or page == Page.CUP:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.09, 0.04, 0.25, 0.72))
-		Ink.text(self, "PICK A CUP" if page == Page.CUPS else ("%s" if Cups.all()[cup].has("mine") else "%s CUP") % Cups.all()[cup]["name"], Vector2(size.x / 2, 74), 64, Color(1.0, 0.85, 0.25))
+		if page == Page.CUP:
+			Ink.text(self, ("%s" if Cups.all()[cup].has("mine") else "%s CUP") % Cups.all()[cup]["name"], Vector2(size.x / 2, 74), 64, Color(1.0, 0.85, 0.25))
 		if page == Page.CUP:
 			var going: bool = Cups.run.get("cup", -1) == cup
 			Ink.text(self, "%s, %d POINTS SO FAR" % [CpuDriver.LEVELS[Cups.run["level"]]["name"], Cups.run["points"][0]] if going else "FOUR RACES FOR THE TROPHY, OR TAP ONE TO RACE JUST THAT" if Cups.whole(cup) else "ONE OF THESE MAPS WAS DELETED, SO THIS CUP CAN'T BE RACED", Vector2(size.x / 2, 134), 28, Color.WHITE, 8)
@@ -573,6 +612,12 @@ func _draw() -> void:
 		draw_line(Vector2(edge + 70, 0), Vector2(edge - 50, size.y), Color(1.0, 0.3, 0.4), 8, true)
 		var title: String = {Page.SETUP: track_name, Page.MAPS: "YOUR MAPS", Page.MULTI: "MULTIPLAYER" if net.role in [Net.Role.OFF, Net.Role.JOINING] else "LOBBY", Page.GARAGE: "GARAGE", Page.SETTINGS: "SETTINGS", Page.PAUSE: "PAUSED", Page.DONE: ("FINAL STANDINGS" if Cups.last_race() else "AFTER RACE %d" % (int(Cups.run["race"]) + 1)) if in_cup and not Cups.run.is_empty() else "RESULTS"}[page]
 		Ink.text(self, title, Vector2(354, 140 if page != Page.PAUSE and page != Page.DONE else 90), mini(64, int(900.0 / maxf(title.length(), 1.0))), Color(1.0, 0.85, 0.25))
+	if page in [Page.CUPS, Page.TRIAL] and not Input.get_connected_joypads().is_empty():
+		for side: Array in [["L", -308.0], ["R", 308.0]]:
+			var at := Vector2(size.x / 2 + side[1], 57)
+			draw_circle(at, 25, Ink.DARK)
+			draw_circle(at, 21, PURPLE)
+			Ink.text(self, side[0], at, 30, Color(1.0, 0.85, 0.25), 10)
 	match page:
 		Page.SETTINGS:
 			var middle := Vector2(size.x - 230, size.y - 178 if Updates.possible() else size.y - 60)

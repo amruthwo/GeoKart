@@ -4,7 +4,7 @@ extends BaseButton
 
 signal turned(by: int)
 
-enum Look { PLATE, ROW, BADGE, CARD, PHOTO }
+enum Look { PLATE, ROW, BADGE, CARD, PHOTO, LINE }
 
 static var show_focus := false   ## only once keys or a gamepad are used
 
@@ -137,6 +137,22 @@ func _draw() -> void:
 				art.call(self, Vector2(size.x - 40, 46))
 			if value != "":
 				Ink.text(self, value, Vector2(34, 36), 34, Color(1.0, 0.85, 0.25), 12)
+		Look.LINE:
+			Ink.plate(self, Rect2(Vector2.ZERO, size), tint, 12)
+			var frame := Rect2(16, 7, (size.y - 14.0) * 1.7, size.y - 14.0)
+			if photo:
+				draw_texture_rect(photo, frame, false)
+			else:
+				draw_rect(frame, Color(0.86, 0.9, 0.8))
+				if sketch.size() > 1:
+					draw_polyline(Transform2D(0.0, Vector2.ONE * (frame.size.y / 2.0 - 5.0), 0.0, frame.get_center()) * sketch, Color(1.0, 0.25, 0.45), 4.0, true)
+			draw_rect(frame, Ink.DARK, false, 3)
+			var left := frame.end.x + 22.0
+			var room := size.x - 590.0 - left
+			draw_string(Ink.FONT, Vector2(left, mid.y + (3 if value != "" else 12)), words, HORIZONTAL_ALIGNMENT_LEFT, room, mini(font_size, int(room * 1.75 / maxf(words.length(), 1.0))))
+			draw_string(Ink.FONT, Vector2(left, mid.y + 25), value, HORIZONTAL_ALIGNMENT_LEFT, room, 18, Color(1, 1, 1, 0.75))
+			if art.is_valid():
+				art.call(self, Vector2.ZERO)
 		Look.CARD:
 			Ink.plate(self, Rect2(Vector2.ZERO, size), tint, 22)
 			if art.is_valid():
@@ -163,6 +179,6 @@ func _draw_glow(mid: Vector2) -> void:
 
 
 func _slab(out: float, light: Color) -> void:
-	var slant: float = {Look.PLATE: 10.0, Look.ROW: 14.0, Look.PHOTO: 14.0, Look.CARD: 22.0}[look]
+	var slant: float = {Look.PLATE: 10.0, Look.ROW: 14.0, Look.PHOTO: 14.0, Look.CARD: 22.0, Look.LINE: 12.0}[look]
 	var r := Rect2(Vector2.ZERO, size).grow(out)
 	draw_colored_polygon(PackedVector2Array([Vector2(r.position.x + slant, r.position.y), Vector2(r.end.x + slant, r.position.y), Vector2(r.end.x - slant, r.end.y), Vector2(r.position.x - slant, r.end.y)]), light)

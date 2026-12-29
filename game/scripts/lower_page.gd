@@ -20,6 +20,7 @@ var _race: Race
 var _pause: InkButton
 var _picks: Array[InkButton] = []
 var _kind := ""
+var _told := []                 ## the times being shown, and what they're for
 var _roads := {}                ## finished drawings of routes
 var _course: ArrayMesh          ## the track being raced
 var _view := Transform2D()      ## from the track to where it's drawn
@@ -62,6 +63,7 @@ func look() -> void:
 	var kind := _what()
 	if kind != _kind:
 		_kind = kind
+		_told = []
 		for b in _picks:
 			b.queue_free()
 		_picks.clear()
@@ -215,6 +217,8 @@ func _facts(x: float, list: Array) -> void:
 ## The track highlighted above, or the one about to be raced. "" when it isn't about one track.
 func _pointed() -> String:
 	var menu: Menu = game._menu
+	if menu.page == Menu.Page.TRIAL and menu._page is TimeList:
+		return menu._page.pointed()
 	if menu.page == Menu.Page.SETUP:
 		return game.custom_id if game.custom_id != "" else game._here
 	var held := game.get_viewport().gui_get_focus_owner() as InkButton
@@ -310,19 +314,17 @@ func _draw_track(id: String) -> void:
 	var name: String = row[1] if row[1] != "" else game._menu.track_name
 	Ink.text(self, name, Vector2(size.x / 2, 76), mini(84, int(size.x * 1.6 / maxf(name.length(), 1.0))), GOLD, 16)
 	Ink.text(self, row[3], Vector2(size.x / 2, 146), 38)
-	var room := Rect2(40, 190, size.x - 80, size.y - 390)
+	var racing_time: bool = game._menu.page == Menu.Page.TRIAL or (game._menu.page == Menu.Page.SETUP and game.solo)
+	var room := Rect2(40, 190, size.x - 80, size.y - (434 if racing_time else 390))
 	Ink.plate(self, room, Color(0.12, 0.08, 0.27), 0)
 	_route(id, room.grow(-60), 16.0)
 	if about.is_empty():
 		return
+	if racing_time:
+		_draw_times(id, about)
+		return
 	var laps := int(row[2])
-	var record := ConfigFile.new()
-	record.load(game.SAVE)
-	var known: int = game.TRACKS.find(id)
-	var key: String = id
-	if known >= 0:
-		key = game.track.name if game._here == id else ""
-	var best: float = record.get_value("best_lap", key, 0.0) if key != "" else 0.0
+	var best := Records.best(id, 0)
 	var list := [["LENGTH", Units.far(about["length"])], ["RACE", "A TO B" if about["open"] else "%d LAPS" % laps]]
 	if best > 0.0:
 		list.append(["BEST LAP", game.clock(best)])
@@ -332,6 +334,27 @@ func _draw_track(id: String) -> void:
 		Ink.plate(self, rect, PANEL, 10)
 		Ink.text(self, list[i][0], rect.position + Vector2(wide / 2, 38), 30, GOLD)
 		Ink.text(self, list[i][1], rect.position + Vector2(wide / 2, 90), 50)
+
+
+## The best lap in each kind of weather, and the ghosts to beat.
+func _draw_times(id: String, about: Dictionary) -> void:
+	var key: String = id + game._menu.ghost_note
+	if _told.is_empty() or _told[0] != key:
+		_told = [key]
+		for w in 3:
+			var friend := Records.ghost(id, w, true)
+			_told.append([Records.best(id, w), "%s: %s" % [friend.name, game.clock(friend.time)] if friend else ""])
+	Ink.text(self, Units.far(about["length"]), Vector2(size.x - 130, 226), 34, GOLD)
+	var wide := (size.x - 80.0 - 48.0) / 3.0
+	for w in 3:
+		var rect := Rect2(40 + w * (wide + 24), size.y - 220, wide, 180)
+		Ink.plate(self, rect, PANEL, 10)
+		var mid := rect.position + Vector2(wide / 2, 0)
+		var best: float = _told[w + 1][0]
+		var rival: String = _told[w + 1][1]
+		Ink.text(self, TimeList.COLUMNS[w][0], mid + Vector2(0, 36), 30, TimeList.COLUMNS[w][1])
+		Ink.text(self, game.clock(best) if best > 0.0 else "NO TIME", mid + Vector2(0, 88), 56 if best > 0.0 else 40, Color.WHITE if best > 0.0 else Color(1, 1, 1, 0.5))
+		Ink.text(self, rival if rival != "" else "NO FRIEND'S GHOST", mid + Vector2(0, 144), mini(28, int(wide * 1.6 / maxf(rival.length(), 1.0))), Color(1.0, 0.72, 0.45) if rival != "" else Color(1, 1, 1, 0.4), 8)
 
 
 func _draw_cup() -> void:
