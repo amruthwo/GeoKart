@@ -33,6 +33,7 @@ const PER_PAGE := 5
 
 static var from_tiles := false     ## this single race was picked from all the tracks
 static var from_trial := false
+static var _last_words := ""       ## the message a ghost was last taken from
 static var arrived := ""           ## said on the next page about ghosts
 static var cup := 0                ## the cup being looked at; survives loading a track
 
@@ -383,7 +384,7 @@ func _trial() -> void:
 	var list := TimeList.new()
 	list.above = [back_button] as Array[InkButton]
 	list.above.append_array(_tabs())
-	list.above.append(_add("PASTE GHOST", Rect2(size.x - 262, 28, 214, 58), BLUE, _paste_ghost, 28))
+	list.above.append(_add("ADD GHOST", Rect2(size.x - 262, 28, 214, 58), BLUE, _add_ghost, 30))
 	list.picked.connect(func(id: String) -> void:
 		from_trial = true
 		trial_picked.emit(id))
@@ -474,25 +475,46 @@ func _setup() -> void:
 func _ghost_buttons() -> void:
 	var left := size.x - 460.0
 	var own := FileAccess.file_exists(Records.path(track_id, next_weather))
-	var send := _add("SHARE GHOST", Rect2(left, 262, 194, 54), GREEN, Callable(), 26)
+	var send := _add("SHARE LINK", Rect2(left, 262, 194, 50), GREEN, _share_ghost.bind(false), 26)
+	var card := _add("SHARE CARD", Rect2(left + 210, 262, 194, 50), GREEN, _share_ghost.bind(true), 26)
 	send.disabled = not own
-	send.pressed.connect(func() -> void:
-		var link := Records.link(track_id, next_weather)
-		if link == "":
-			ghost_note = "THIS ONE CAN'T BE SENT"
-			return
-		Links.share("Beat my ghost on %s in GeoKart: %s! %s" % [track_name, Main.clock(Records.best(track_id, next_weather)), link])
-		ghost_note = "" if Links.sheets() else "COPIED. PASTE IT INTO A MESSAGE TO A FRIEND")
-	_add("PASTE GHOST", Rect2(left + 210, 262, 194, 54), BLUE, _paste_ghost, 26)
+	card.disabled = not own
+	_add("ADD A FRIEND'S GHOST", Rect2(left, 324, 404, 50), BLUE, _add_ghost, 26)
 
 
-func _paste_ghost() -> void:
-	Links.paste(func(words: String) -> void:
-		var ghost := GhostCode.read(words)
-		if ghost:
-			ghost_pasted.emit(ghost)
-		else:
-			ghost_note = "COPY A FRIEND'S GHOST MESSAGE FIRST, THEN PRESS THIS")
+func _share_ghost(as_card: bool) -> void:
+	var link := Records.link(track_id, next_weather)
+	if link == "":
+		ghost_note = "THIS ONE CAN'T BE SENT"
+		return
+	var words := "Beat my ghost on %s in GeoKart: %s!" % [track_name, Main.clock(Records.best(track_id, next_weather))]
+	if not as_card:
+		Links.share(words + " " + link)
+		ghost_note = "" if Links.sheets() else "COPIED. PASTE IT INTO A MESSAGE TO A FRIEND"
+		return
+	var card: Image = await GhostCard.make(get_tree(), track_id, next_weather)
+	ghost_note = Links.share_picture(card, words) if card else "THIS LAP IS TOO LONG FOR A CARD. SHARE THE LINK"
+
+
+## From a copied message, or else from a picture. Browsers ask which.
+func _add_ghost() -> void:
+	if OS.has_feature("web"):
+		Links.paste(_take_ghost, true)
+		return
+	var words := DisplayServer.clipboard_get()
+	if words != _last_words and GhostCode.read(words):
+		_last_words = words
+		_take_ghost(words)
+	else:
+		Links.pick_picture(_take_ghost)
+
+
+func _take_ghost(words: String) -> void:
+	var ghost := GhostCode.read(words)
+	if ghost:
+		ghost_pasted.emit(ghost)
+	else:
+		ghost_note = "NO GHOST IN THAT. ASK FOR IT AGAIN"
 
 
 func _draw_times() -> void:
@@ -509,7 +531,7 @@ func _draw_times() -> void:
 		_friend_said = "%s'S GHOST: %s" % [friend.name, Main.clock(friend.time)] if friend else "NO FRIEND'S GHOST HERE YET"
 	Ink.text(self, _friend_said, Vector2(left + 202, 228), 22, Color(1.0, 0.72, 0.45), 8)
 	if ghost_note != "":
-		Ink.text(self, ghost_note, Vector2(left + 202, 342), mini(22, int(760.0 / maxf(ghost_note.length(), 1.0))), Color.WHITE, 8)
+		Ink.text(self, ghost_note, Vector2(left + 202, 398), mini(22, int(760.0 / maxf(ghost_note.length(), 1.0))), Color.WHITE, 8)
 
 
 func _garage() -> void:

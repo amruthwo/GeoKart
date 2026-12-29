@@ -28,7 +28,7 @@ if (!code) {
 	way('OPEN IN THE APP', true, `intent://ghost/${code}#Intent;scheme=geokart;S.browser_fallback_url=${encodeURIComponent('https://github.com/amruthwo/GeoKart/releases/latest')};end`);
 	way('PLAY IN THE BROWSER', false, play);
 } else if (apple && !navigator.standalone && !matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) {
-	about.textContent = 'Is GeoKart on your Home Screen? Copy the ghost, open GeoKart there, then tap CUPS, TIME TRIAL and PASTE GHOST.';
+	about.textContent = 'Is GeoKart on your Home Screen? Copy the ghost, open GeoKart there, then tap CUPS, TIME TRIAL and ADD GHOST.';
 	way('COPY FOR MY HOME SCREEN', true, (it) => navigator.clipboard.writeText(location.href).then(() => { it.textContent = 'COPIED! NOW OPEN GEOKART'; }, () => { it.textContent = 'COPY THE MESSAGE INSTEAD'; }));
 	way('PLAY HERE', false, play);
 } else location.replace(play);

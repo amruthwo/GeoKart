@@ -36,13 +36,47 @@ window.GEOKART_LINKS = (() => {
 			if (navigator.clipboard) s.button('COPY', '#1a85db', () => navigator.clipboard.writeText(text).then(() => { s.words.textContent = 'COPIED'; setTimeout(close, 700); }, () => { s.words.textContent = "THIS BROWSER WON'T COPY"; }));
 			s.button('CLOSE', '#452e85', close);
 		},
-		paste(then) {
+		card(data, text) {
+			const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+			const file = new File([bytes], 'geokart-ghost.png', { type: 'image/png' });
+			const at = URL.createObjectURL(file);
+			const show = document.createElement('img');
+			show.src = at;
+			show.style.cssText = 'max-height:62vh;max-width:80vw;border-radius:8px;-webkit-touch-callout:default';
+			const s = sheet('SEND IT TO A FRIEND', [show]);
+			if (navigator.canShare?.({ files: [file] })) s.button('SHARE', '#26b859', () => navigator.share({ files: [file], text }).then(close, () => {}));
+			s.button('SAVE', '#1a85db', () => { const a = document.createElement('a'); a.href = at; a.download = file.name; a.click(); });
+			s.button('CLOSE', '#452e85', close);
+		},
+		paste(then, cards) {
 			const box = document.createElement('textarea');
 			box.placeholder = 'or hold here and paste';
 			box.style.cssText = 'font:16px sans-serif;width:min(80vw,460px);height:64px;border-radius:8px;padding:8px;-webkit-user-select:text;user-select:text';
 			const done = (text) => { if (text.trim()) { close(); then(text); } };
 			box.oninput = () => done(box.value);
 			const s = sheet("PASTE YOUR FRIEND'S MESSAGE", [box]);
+			if (cards) {
+				s.words.textContent = "PASTE YOUR FRIEND'S MESSAGE, OR PICK THEIR GHOST CARD";
+				const pick = document.createElement('input');
+				pick.type = 'file';
+				pick.accept = 'image/*';
+				pick.onchange = async () => {
+					if (!pick.files[0]) return;
+					try {
+						// Whatever kind of picture it is, the game gets one it knows.
+						const from = document.createElement('img');
+						from.src = URL.createObjectURL(pick.files[0]);
+						await from.decode();
+						const fit = Math.min(1, 2000 / Math.max(from.naturalWidth, from.naturalHeight));
+						const c = document.createElement('canvas');
+						c.width = Math.round(from.naturalWidth * fit);
+						c.height = Math.round(from.naturalHeight * fit);
+						c.getContext('2d').drawImage(from, 0, 0, c.width, c.height);
+						done('PICTURE:' + c.toDataURL('image/png').split(',')[1]);
+					} catch { s.words.textContent = "THAT PICTURE DOESN'T OPEN"; }
+				};
+				s.button('PICK A CARD', '#f24066', () => pick.click());
+			}
 			if (navigator.clipboard?.readText) s.button('PASTE', '#26b859', () => navigator.clipboard.readText().then(done, () => { s.words.textContent = 'HOLD THE WHITE BOX AND PICK PASTE'; }));
 			s.button('CLOSE', '#452e85', close);
 		},

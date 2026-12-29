@@ -49,6 +49,19 @@ func _run() -> void:
 	offs.sort()
 	check(offs[offs.size() / 2] < 0.3 and offs[-1] < 2.5 and turned < 0.5, "the ghost stays about where the car was (%.2f m off usually, %.2f m and %.2f radians at worst)" % [offs[offs.size() / 2], offs[-1], turned])
 	check(not GhostCode.fill(GhostCode.read(code), Track.load_file("res://tracks/rome.json")), "but it doesn't fit another road")
+	var said := QrCode.read(QrCode.picture(QrCode.make(GhostCode.PAGE, GhostCode.digits(code))))
+	check(said == "", "a code too small to see isn't read")
+	var card := QrCode.picture(QrCode.make(GhostCode.PAGE, GhostCode.digits(code)))
+	card.resize(780, 780, Image.INTERPOLATE_NEAREST)
+	card.convert(Image.FORMAT_RGB8)
+	var whole := Image.create_empty(1080, 1520, false, Image.FORMAT_RGB8)
+	whole.fill(Color(0.95, 0.25, 0.4))
+	whole.blit_rect(card, Rect2i(0, 0, 780, 780), Vector2i(150, 664))
+	whole.resize(800, 1126, Image.INTERPOLATE_BILINEAR)
+	for sent: PackedByteArray in [whole.save_png_to_buffer(), whole.save_jpg_to_buffer(0.4), whole.save_webp_to_buffer(true, 0.4)]:
+		var one := GhostCode.read(Links.read_picture(sent))
+		check(one != null and one.packed == GhostCode.read(code).packed, "a card holds the ghost, even after a chat app squeezed it")
+	check(Links.read_picture(PackedByteArray([0x89, 1, 2])) == "" and QrCode.read(Image.create_empty(300, 300, false, Image.FORMAT_RGB8)) == "", "other pictures hold nothing")
 	var survived := true
 	for i in 400:
 		var broken := code
@@ -85,7 +98,7 @@ func _run() -> void:
 	var m = current_scene
 	check(m.solo and absf(m.best - g.time) < 0.001, "a time trial knows the time to beat")
 	m._menu.open(Menu.Page.SETUP)
-	check(m._menu.get_children().any(func(c: Node) -> bool: return c is InkButton and c.words == "SHARE GHOST" and not c.disabled), "its page can share the ghost")
+	check(m._menu.get_children().any(func(c: Node) -> bool: return c is InkButton and c.words == "SHARE CARD" and not c.disabled), "its page can share the ghost")
 	m._menu.go_pressed.emit()
 	await process_frame
 	while m.countdown > 0.0:

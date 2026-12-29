@@ -39,6 +39,42 @@ static func write(ghost: Ghost, track: Track) -> String:
 	return Marshalls.raw_to_base64(whole).replace("+", "-").replace("/", "_").replace("=", "") + "z"
 
 
+## The same as digits, which make smaller QR codes: 17 for every 7 bytes.
+static func digits(link: String) -> String:
+	var whole := _bytes(link.trim_prefix(PAGE))
+	var out := ""
+	for i in range(0, whole.size(), 7):
+		var n := 0
+		for k in 7:
+			n = n << 8 | (whole[i + k] if i + k < whole.size() else 0)
+		out += str(n).pad_zeros(17)
+	return out
+
+
+## What a code holds, with its size checked, or nothing.
+static func _bytes(code: String) -> PackedByteArray:
+	var none := PackedByteArray()
+	if code.length() < 17:
+		return none
+	var whole := PackedByteArray()
+	if code.left(200).is_valid_int() and not code.contains("-"):
+		for i in range(0, code.length() - 16, 17):
+			var n := int(code.substr(i, 17))
+			for k in 7:
+				whole.append(n >> (48 - k * 8) & 255)
+	else:
+		code = code.replace("-", "+").replace("_", "/")
+		var letters := ceili((Marshalls.base64_to_raw(code.left(4)).decode_u16(0) + 2) * 4.0 / 3.0)
+		if code.length() < letters:
+			return none
+		code = code.left(letters)
+		while code.length() % 4 != 0:
+			code += "="
+		whole = Marshalls.base64_to_raw(code)
+	var size := whole.decode_u16(0) + 2
+	return whole.slice(0, size) if size >= 14 and whole.size() >= size else none
+
+
 ## Finds a ghost in a message or a link, or returns null. It has no spots yet, see fill.
 static func read(words: String) -> Ghost:
 	var from := -1
@@ -53,18 +89,9 @@ static func read(words: String) -> Ghost:
 			code += c
 		elif c != "\n" and c != "\r":
 			break
-	code = code.replace("-", "+").replace("_", "/")
-	if code.length() < 8:
-		return null
-	var size := Marshalls.base64_to_raw(code.left(4)).decode_u16(0) + 2
-	var letters := ceili(size * 4.0 / 3.0)
-	if size < 14 or code.length() < letters:
-		return null
-	code = code.left(letters)
-	while code.length() % 4 != 0:
-		code += "="
-	var whole := Marshalls.base64_to_raw(code)
-	if whole.size() != size or whole[2] != FORM or _check(whole.slice(0, size - 2)) != whole.slice(size - 2):
+	var whole := _bytes(code)
+	var size := whole.size()
+	if size == 0 or whole[2] != FORM or _check(whole.slice(0, size - 2)) != whole.slice(size - 2):
 		return null
 	var data := StreamPeerBuffer.new()
 	data.data_array = whole

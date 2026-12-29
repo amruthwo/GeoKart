@@ -40,8 +40,44 @@ static func share(words: String) -> void:
 		DisplayServer.clipboard_set(words)
 
 
+## Sends a picture along with some words. Returns what to tell the player.
+static func share_picture(picture: Image, words: String) -> String:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.GEOKART_LINKS && GEOKART_LINKS.card('%s', %s)" % [Marshalls.raw_to_base64(picture.save_png_to_buffer()), JSON.stringify(words)], true)
+		return ""
+	if _helper() != null:
+		var at := OS.get_user_data_dir() + "/geokart-ghost.png"
+		if picture.save_png(at) != OK or not _helper().sharePicture(LowerScreen._activity(), at, words):
+			return "THE PICTURE COULDN'T BE SENT. TRY THE LINK"
+		return ""
+	var folder := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	picture.save_png(folder + "/geokart-ghost.png")
+	return "SAVED AS GEOKART-GHOST.PNG WITH YOUR PICTURES"
+
+
+## Lets the player pick a picture and hands over what the code in it says, or "" when there is none.
+static func pick_picture(then: Callable) -> void:
+	DisplayServer.file_dialog_show("PICK A GHOST CARD", "" if OS.get_name() == "Android" else OS.get_system_dir(OS.SYSTEM_DIR_PICTURES), "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, PackedStringArray(["*.png,*.jpg,*.jpeg,*.webp;Pictures;image/png,image/jpeg,image/webp"]), func(ok: bool, paths: PackedStringArray, _filter: int) -> void:
+		if ok and not paths.is_empty():
+			then.call_deferred(read_picture(FileAccess.get_file_as_bytes(paths[0]))))
+
+
+static func read_picture(bytes: PackedByteArray) -> String:
+	if bytes.size() < 100 or bytes.size() > 40000000:
+		return ""
+	var picture := Image.new()
+	var result := FAILED
+	if bytes[0] == 0x89:
+		result = picture.load_png_from_buffer(bytes)
+	elif bytes[0] == 0xFF:
+		result = picture.load_jpg_from_buffer(bytes)
+	elif bytes.slice(0, 4).get_string_from_ascii() == "RIFF":
+		result = picture.load_webp_from_buffer(bytes)
+	return QrCode.read(picture) if result == OK and not picture.is_empty() else ""
+
+
 ## Hands over what was copied. In a browser that takes a tap on a button of the page's own.
-static func paste(then: Callable) -> void:
+static func paste(then: Callable, cards := false) -> void:
 	if not OS.has_feature("web"):
 		then.call(DisplayServer.clipboard_get())
 		return
@@ -49,7 +85,11 @@ static func paste(then: Callable) -> void:
 	if _back == null:
 		_back = JavaScriptBridge.create_callback(func(got: Array) -> void:
 			if _wants.is_valid() and not got.is_empty():
-				_wants.call_deferred(str(got[0])))
+				var words := str(got[0])
+				# A picture comes as text, too.
+				if words.begins_with("PICTURE:"):
+					words = read_picture(Marshalls.base64_to_raw(words.trim_prefix("PICTURE:")))
+				_wants.call_deferred(words))
 	var page: Variant = JavaScriptBridge.get_interface("GEOKART_LINKS")
 	if page:
-		page.paste(_back)
+		page.paste(_back, cards)

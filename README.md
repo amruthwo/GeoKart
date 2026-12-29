@@ -90,7 +90,7 @@ Drive through a mystery box and see what falls out. The further back you are, th
 
 Ten cups of four races, all on real roads, plus 15 more tracks hiding under ALL TRACKS. Choose from four difficulty levels, or mix your own cup.
 
-Racing the clock? Press **L** or **R** on the cups page, or tap **TIME TRIAL**, for your best laps on every track. Your ghost drives it again next to you, and you can send it to a friend as a link.
+Racing the clock? Press **L** or **R** on the cups page, or tap **TIME TRIAL**, for your best laps on every track. Your ghost drives it again next to you, and you can send it to a friend as a link or a picture.
 
 <p align="center"><img src="docs/manual/tour.webp" alt="All ten cups and their forty tracks" width="900"></p>
 
