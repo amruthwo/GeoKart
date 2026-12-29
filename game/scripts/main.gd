@@ -686,9 +686,9 @@ func _show_step(dt: float) -> void:
 		for e in race.events:
 			# It happens behind the player, so say what the hook did.
 			if e[0] == "yank" and e[1] == race.me:
-				_tell("YANKED BACK %s" % _name_of(e[2]))
+				_tell("YOU TOWED %s" % _name_of(e[2]))
 			elif e[0] == "yank" and e[2] == race.me:
-				_tell("%s HOOKED YOU" % _name_of(e[1]))
+				_tell("%s TOWED YOU" % _name_of(e[1]))
 			elif e[0] == "cut" and e[1] == race.me:
 				_tell("YOU CUT %s'S HOOK" % _name_of(e[2]))
 			elif e[0] == "cut" and e[2] == race.me:
@@ -1100,7 +1100,7 @@ func _build_hud() -> void:
 	_map.offset_top = 24
 	_map.offset_bottom = 24 + MiniMap.RADIUS * 2
 	controls.mini_map = _map
-	_label(layer, "said", 30, Control.PRESET_CENTER_TOP, Vector2(-330, 26))
+	_label(layer, "said", 22, Control.PRESET_CENTER_TOP, Vector2(-330, 26))
 	_label(layer, "tip", 32, Control.PRESET_CENTER_TOP, Vector2(-330, 262))
 	_label(layer, "start", 28, Control.PRESET_CENTER_BOTTOM, Vector2(-330, -222))
 	_label(layer, "count", 170, Control.PRESET_CENTER, Vector2(-400, -230))
