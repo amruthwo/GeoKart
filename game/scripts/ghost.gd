@@ -38,6 +38,11 @@ func at(seconds: float) -> Variant:
 	return [spots[i].cubic_interpolate(spots[i + 1], before, after, k - i), lerp_angle(yaws[i], yaws[i + 1], k - i)]
 
 
+## Time trials start from the grid. Laps from before that was so could start at full speed.
+func rolling() -> bool:
+	return spots.size() > 1 and spots[0].distance_to(spots[1]) > 2.0
+
+
 ## Whether everything about it can be true.
 func fine(spots_there: int) -> bool:
 	if weather > Weather.SNOW or car >= Garage.CARS.size() or look["paint"] >= Shop.PAINTS.size() or look["rims"] >= Shop.RIMS.size() or look["graphic"] >= Shop.GRAPHICS.size():

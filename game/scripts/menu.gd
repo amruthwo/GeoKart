@@ -48,6 +48,7 @@ var custom := false                ## racing one of the player's own tracks
 var bank := 0
 var car := 0
 var prize := 0                     ## coins won in the last race
+var record := false               ## a time trial's best lap yet
 var results: Array[Array] = []     ## [place, name, time or points, is player]
 var in_cup := false                ## this race counts toward a cup
 var medal := 0                     ## 1 to 3 when the final standings show a trophy
@@ -236,7 +237,7 @@ func open(value: Page) -> void:
 			_add("LEAVE", Rect2(74 if online else 334, size.y - 120, 220, 64), RED, quit_pressed.emit, 38)
 			_add_go("RESUME", 56)
 		Page.DONE:
-			_add("LEAVE" if online else "MENU", Rect2(74, size.y - 120, 220, 64), PURPLE, quit_pressed.emit, 38)
+			_add("LEAVE" if online else "RETURN" if solo else "MENU", Rect2(74, size.y - 120, 220, 64), PURPLE, quit_pressed.emit, 38)
 			if not online:
 				_add_go("AGAIN!" if not in_cup else "FINISH" if Cups.last_race() else "NEXT", 56)
 			elif net.role == Net.Role.HOST:
@@ -474,12 +475,22 @@ func _setup() -> void:
 ## Sending and getting ghosts, on a time trial's page.
 func _ghost_buttons() -> void:
 	var left := size.x - 460.0
-	var own := FileAccess.file_exists(Records.path(track_id, next_weather))
+	var own := Records.ghost(track_id, next_weather) != null
 	var send := _add("SHARE LINK", Rect2(left, 262, 194, 50), GREEN, _share_ghost.bind(false), 26)
 	var card := _add("SHARE CARD", Rect2(left + 210, 262, 194, 50), GREEN, _share_ghost.bind(true), 26)
 	send.disabled = not own
 	card.disabled = not own
-	_add("ADD A FRIEND'S GHOST", Rect2(left, 324, 404, 50), BLUE, _add_ghost, 26)
+	var friend := Records.ghost(track_id, next_weather, true)
+	_add("ADD A FRIEND'S GHOST" if friend == null else "ADD GHOST", Rect2(left, 324, 404 if friend == null else 194, 50), BLUE, _add_ghost, 26)
+	if friend:
+		var drop := _add("REMOVE GHOST", Rect2(left + 210, 324, 194, 50), RED, Callable(), 26)
+		drop.pressed.connect(func() -> void:
+			if drop.words == "SURE?":
+				Records.drop_friend(track_id, next_weather)
+				open(Page.SETUP)
+				ghost_note = "%s'S GHOST IS GONE" % (friend.name if friend.name != "" else "YOUR FRIEND")
+				return
+			drop.words = "SURE?")
 
 
 func _share_ghost(as_card: bool) -> void:
@@ -493,7 +504,7 @@ func _share_ghost(as_card: bool) -> void:
 		ghost_note = "" if Links.sheets() else "COPIED. PASTE IT INTO A MESSAGE TO A FRIEND"
 		return
 	var card: Image = await GhostCard.make(get_tree(), track_id, next_weather)
-	ghost_note = Links.share_picture(card, words) if card else "THIS LAP IS TOO LONG FOR A CARD. SHARE THE LINK"
+	ghost_note = Links.share_picture(card, words, GhostCard.file_name(track_id, next_weather)) if card else "THIS LAP IS TOO LONG FOR A CARD. SHARE THE LINK"
 
 
 ## From a copied message, or else from a picture. Browsers ask which.
@@ -675,6 +686,8 @@ func _draw() -> void:
 		Ink.text(self, "WAITING FOR THE HOST" if net.role != Net.Role.HOST else "%d STILL RACING" % unfinished, Vector2(size.x - 210, size.y - 350), 30, Color.WHITE, 8)
 	if page != Page.PAUSE and page != Page.MULTI and page != Page.TRIAL and not TILES.has(page):
 		Ink.text(self, "%d COINS" % bank, Vector2(size.x - 130, size.y - 55 if page == Page.HOME else 48.0), 34, Color(1.0, 0.85, 0.25))
+	if page == Page.DONE and solo and record and not online:
+		Ink.text(self, "NEW RECORD!", Vector2(size.x - 300, 250), 72, Color(1.0, 0.85, 0.25))
 	if page == Page.DONE and medal > 0:
 		_trophy(self, Vector2(size.x - 470, 300), 1.9, Cups.MEDALS[medal - 1], str(medal))
 		Ink.text(self, "%s! +%d COINS" % [Cups.MEDAL_NAMES[medal - 1], cup_bonus], Vector2(size.x - 470, 450), 44, Cups.MEDALS[medal - 1])

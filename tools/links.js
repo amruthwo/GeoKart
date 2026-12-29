@@ -36,9 +36,9 @@ window.GEOKART_LINKS = (() => {
 			if (navigator.clipboard) s.button('COPY', '#1a85db', () => navigator.clipboard.writeText(text).then(() => { s.words.textContent = 'COPIED'; setTimeout(close, 700); }, () => { s.words.textContent = "THIS BROWSER WON'T COPY"; }));
 			s.button('CLOSE', '#452e85', close);
 		},
-		card(data, text) {
+		card(data, text, name) {
 			const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-			const file = new File([bytes], 'geokart-ghost.png', { type: 'image/png' });
+			const file = new File([bytes], name || 'geokart-ghost.png', { type: 'image/png' });
 			const at = URL.createObjectURL(file);
 			const show = document.createElement('img');
 			show.src = at;

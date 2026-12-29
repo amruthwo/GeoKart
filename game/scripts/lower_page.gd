@@ -129,7 +129,7 @@ func _draw_race() -> void:
 	Ink.text(self, title, Vector2(36 + wide / 2, 66), mini(64, int(wide * 1.75 / maxf(title.length(), 1.0))), GOLD, 14)
 	var x := size.x - side
 	if game.solo:
-		_facts(x, [["THIS LAP", game.clock(me.lap_time)], ["LAST LAP", game.clock(me.last_lap) if me.last_lap > 0.0 else "-"], ["BEST LAP", game.clock(game.best) if game.best > 0.0 else "-"], ["LAP", str(me.lap + 1)]])
+		_facts(x, [["TIME", game.clock(me.lap_time if me.finish_time == 0.0 else me.last_lap)], ["YOUR BEST", game.clock(game.best) if game.best > 0.0 else "-"], ["GHOST" if game._rival == null or game._rival.name == "" else game._rival.name, game.clock(game._rival.time) if game._rival else "-"], ["TO GO", Units.left(maxf(_track.lap_length - me.progress, 0.0)) if me.finish_time == 0.0 else "FINISHED"]])
 		return
 	var about := "%s TO GO" % Units.left(maxf(_track.lap_length - me.progress, 0.0)) if _track.open else "LAP %d OF %d" % [mini(me.lap + 1, race.laps), race.laps]
 	Ink.text(self, "FINISHED" if me.finish_time > 0.0 else about, Vector2(x + 200, 66), 48)

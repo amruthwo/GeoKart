@@ -8,13 +8,38 @@ const FOLDER := "user://ghosts/"
 const REBUILT: Array[String] = ["eze", "hongkong", "irohazaka", "lapaz", "paris", "singapore"]
 
 static var _times: ConfigFile
+static var _shapes := {}
 
 
 static func _open() -> ConfigFile:
 	if _times == null:
 		_times = ConfigFile.new()
 		_times.load(FILE)
+		_set_aside()
 	return _times
+
+
+## Time trials once went round and round, so most laps started at full speed, and nobody could beat those from the
+## grid. They're kept in the file, but don't count.
+static func _set_aside() -> void:
+	if _times.get_value("form", "standing", false):
+		return
+	for key: String in _times.get_section_keys("laps") if _times.has_section("laps") else PackedStringArray():
+		var id := key.get_base_dir()
+		var ghost := _read(path(id, int(key.get_file())))
+		if not _a_to_b(id) and (ghost == null or ghost.rolling()):
+			_times.set_value("rolling", key, _times.get_value("laps", key))
+			_times.erase_section_key("laps", key)
+	_times.set_value("form", "standing", true)
+	_times.save(FILE)
+
+
+static func _a_to_b(id: String) -> bool:
+	if Track.comes_with(id):
+		if _shapes.is_empty():
+			_shapes = (load("res://art/shapes.json") as JSON).data
+		return _shapes.has(id) and _shapes[id]["open"]
+	return TrackShelf.all().any(func(t: Dictionary) -> bool: return t["id"] == id and t["open"])
 
 
 ## 0 when there's no time yet.
@@ -24,7 +49,7 @@ static func best(id: String, weather: int) -> float:
 	if file.has_section_key("laps", key):
 		return file.get_value("laps", key)
 	# Up to 0.2.3 they were kept under the track's name.
-	if id in REBUILT:
+	if id in REBUILT or not _a_to_b(id):
 		return 0.0
 	var known := Main.TRACKS.find(id)
 	var suffix: String = ["", " IN RAIN", " IN SNOW"][weather]
@@ -64,7 +89,12 @@ static func path(id: String, weather: int, friend := false) -> String:
 
 
 static func ghost(id: String, weather: int, friend := false) -> Ghost:
-	var bytes := FileAccess.get_file_as_bytes(path(id, weather, friend)) if FileAccess.file_exists(path(id, weather, friend)) else PackedByteArray()
+	var g := _read(path(id, weather, friend))
+	return null if g == null or g.rolling() else g
+
+
+static func _read(from: String) -> Ghost:
+	var bytes := FileAccess.get_file_as_bytes(from) if FileAccess.file_exists(from) else PackedByteArray()
 	if bytes.size() < 8:
 		return null
 	var size := bytes.decode_u32(0)
@@ -138,5 +168,7 @@ static func add_friend(ghost: Ghost) -> Array:
 		return ["THAT GHOST IS FROM A MAP YOU DON'T HAVE. ASK FOR THE MAP TOO", ""]
 	if not GhostCode.fill(ghost, road(id)):
 		return ["THAT GHOST IS FROM ANOTHER VERSION OF THIS ROAD. YOU BOTH NEED THE NEWEST GEOKART", ""]
+	if ghost.rolling():
+		return ["THAT GHOST HAD A FLYING START. ASK FOR A NEW ONE", ""]
 	_write(path(id, ghost.weather, true), ghost)
 	return ["%s'S GHOST IS READY TO RACE" % (ghost.name if ghost.name != "" else "YOUR FRIEND"), id]

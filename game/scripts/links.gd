@@ -41,18 +41,24 @@ static func share(words: String) -> void:
 
 
 ## Sends a picture along with some words. Returns what to tell the player.
-static func share_picture(picture: Image, words: String) -> String:
+static func share_picture(picture: Image, words: String, file: String) -> String:
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.GEOKART_LINKS && GEOKART_LINKS.card('%s', %s)" % [Marshalls.raw_to_base64(picture.save_png_to_buffer()), JSON.stringify(words)], true)
+		JavaScriptBridge.eval("window.GEOKART_LINKS && GEOKART_LINKS.card('%s', %s, %s)" % [Marshalls.raw_to_base64(picture.save_png_to_buffer()), JSON.stringify(words), JSON.stringify(file)], true)
 		return ""
 	if _helper() != null:
-		var at := OS.get_user_data_dir() + "/geokart-ghost.png"
+		# Only the last one is kept here. The one they sent has its own place.
+		var cards := OS.get_user_data_dir() + "/cards"
+		DirAccess.make_dir_recursive_absolute(cards)
+		for old in DirAccess.get_files_at(cards):
+			DirAccess.remove_absolute(cards.path_join(old))
+		var at := cards.path_join(file)
 		if picture.save_png(at) != OK or not _helper().sharePicture(LowerScreen._activity(), at, words):
 			return "THE PICTURE COULDN'T BE SENT. TRY THE LINK"
 		return ""
 	var folder := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
-	picture.save_png(folder + "/geokart-ghost.png")
-	return "SAVED AS GEOKART-GHOST.PNG WITH YOUR PICTURES"
+	if picture.save_png(folder.path_join(file)) != OK:
+		return "THE PICTURE COULDN'T BE SAVED"
+	return "SAVED WITH YOUR PICTURES AS " + file
 
 
 ## Lets the player pick a picture and hands over what the code in it says, or "" when there is none.

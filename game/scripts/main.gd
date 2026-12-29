@@ -44,6 +44,9 @@ var _start_taps: Array[int] = [0, 0, 0]   ## taps of drift on 1, 2 and 3
 var _start_down := false
 var _launch := 0        ## how many counts were hit, until the race takes it
 var best := 0.0
+var _rival: Ghost                    ## the friend's one
+var _best_before := 0.0
+var _record := false
 var _lap_ghost: Ghost                ## the lap being driven in a time trial
 var _ghosts: Array[GhostView] = []   ## the player's best one here, and a friend's
 
@@ -563,7 +566,7 @@ func restart() -> void:
 		var others: Array = range(Garage.CARS.size()).filter(func(i: int) -> bool: return i != car)
 		others.shuffle()
 		cars.append_array(others.slice(0, RIVALS))
-	race = Race.new(track, cars, 9999 if solo else laps(), randi(), Shop.outfit(car)["ups"], 1, Cups.run.get("grid", []) if Cups.playing else [])
+	race = Race.new(track, cars, laps() if not solo else 9999 if phase == Phase.TITLE else 1, randi(), Shop.outfit(car)["ups"], 1, Cups.run.get("grid", []) if Cups.playing else [])
 	if not solo:
 		race.help_player()
 	var look := Shop.outfit(car)
@@ -724,18 +727,18 @@ func _show_step(dt: float) -> void:
 		_seen_lap = kart.lap
 		_save_coins()
 		if solo and not bot and (best == 0.0 or kart.last_lap < best):
+			_best_before = best
 			best = kart.last_lap
+			_record = true
 			if _lap_ghost:
 				_lap_ghost.spots.append(kart.pos)
 				_lap_ghost.yaws.append(kart.yaw)
 				_lap_ghost.time = best
 			Records.keep(_track_key(), track.weather, best, _lap_ghost)
-			_note("NEW RECORD!")
-			_show_ghosts()
 		elif not solo and race.laps > 1 and kart.lap == race.laps - 1:
 			_note("FINAL LAP!")
 		_lap_ghost = null
-	if solo and not bot and phase == Phase.RACING and not (track.open and kart.lap > 0):
+	if solo and not bot and phase == Phase.RACING and kart.finish_time == 0.0:
 		if _lap_ghost == null:
 			_lap_ghost = Ghost.new()
 			_lap_ghost.track = Records.road_key(_track_key())
@@ -745,8 +748,10 @@ func _show_step(dt: float) -> void:
 			_lap_ghost.car = car
 			_lap_ghost.look = Shop.outfit(car)
 		_lap_ghost.note(kart)
+	if solo and not bot and phase in [Phase.RACING, Phase.DONE]:
+		# Slower ghosts still get to the finish.
 		for g in _ghosts:
-			g.show_at(kart.lap_time, kart.pos)
+			g.show_at(kart.lap_time if kart.finish_time == 0.0 else race.time, kart.pos)
 
 
 ## Puts the ghosts for this track and weather on the road.
@@ -754,23 +759,26 @@ func _show_ghosts() -> void:
 	for g in _ghosts:
 		g.queue_free()
 	_ghosts.clear()
+	_rival = null
+	_record = false
+	_best_before = best
 	if not solo or bot or phase == Phase.TITLE:
 		return
 	for friend: bool in [false, true]:
 		var g := Records.ghost(_track_key(), track.weather, friend)
 		# On a map built from newer streets the old lap may not fit anymore.
 		if g and g.fits(track):
-			var v := GhostView.make(g, "%s  %s" % [g.name if friend else "YOUR BEST", clock(g.time)], Color(1.0, 0.62, 0.3, 0.32) if friend else Color(0.55, 0.85, 1.0, 0.3))
+			var v := GhostView.make(g, Color(1.0, 0.62, 0.3, 0.32) if friend else Color(0.55, 0.85, 1.0, 0.3))
 			add_child(v)
 			_ghosts.append(v)
+			if friend:
+				_rival = g
 
 
 func _music_pace() -> int:
 	if phase != Phase.RACING or kart.finish_time > 0.0:
 		return 0
-	# Solo runs never end, so they build over three laps.
-	var whole := race.laps if not solo else (1 if track.open else 3)
-	return Music.pace(kart.progress / (track.lap_length * whole), kart.rank, solo)
+	return Music.pace(kart.progress / (track.lap_length * race.laps), kart.rank, solo)
 
 
 ## Names the place at the start of a race.
@@ -1177,6 +1185,14 @@ func _fill_results() -> void:
 	_menu.bank = Shop.bank
 	_menu.results.clear()
 	_menu.medal = 0
+	_menu.record = solo and _record
+	if solo:
+		_menu.results.append(["", "YOUR TIME", clock(kart.last_lap), true])
+		if _best_before > 0.0:
+			_menu.results.append(["", "OLD BEST" if _record else "YOUR BEST", _apart(_best_before), false])
+		if _rival:
+			_menu.results.append(["", "%s'S GHOST" % (_rival.name if _rival.name != "" else "FRIEND"), _apart(_rival.time), false])
+		return
 	if Cups.playing:
 		var sums := Cups.totals(race.order)
 		var table := Cups.standings(race.order)
@@ -1191,6 +1207,11 @@ func _fill_results() -> void:
 	for id in race.order:
 		var k := race.karts[id]
 		_menu.results.append([ordinal(k.rank), _net.race["names"][id] if _online else Garage.CARS[_views[id].car]["name"], clock(k.finish_time), id == race.me])
+
+
+## A time to beat, and how far off this one was.
+func _apart(time: float) -> String:
+	return "%+.2f     %s" % [kart.last_lap - time, clock(time)]
 
 
 func _label(parent: Node, key: String, font_size: int, preset: Control.LayoutPreset, offset: Vector2) -> void:
@@ -1212,10 +1233,12 @@ func _update_hud() -> void:
 	_hud["place"].text = clock(kart.lap_time) if solo else ordinal(kart.rank)
 	_hud["place"].modulate = Color(1.0, 0.85, 0.25) if solo or kart.rank == 1 else Color.WHITE
 	if solo:
-		_hud["lap"].text = "LAP %d    BEST %s" % [kart.lap + 1, clock(best)]
+		_hud["lap"].text = "BEST %s" % clock(best) + ("    %s %s" % [_rival.name if _rival.name != "" else "FRIEND", clock(_rival.time)] if _rival else "")
+		if kart.finish_time > 0.0:
+			_hud["place"].text = clock(kart.last_lap)
 	else:
 		_hud["lap"].text = "LAP %d/%d    %s" % [mini(kart.lap + 1, race.laps), race.laps, clock(race.time)]
-	if track.open:
+	if track.open and not solo:
 		_hud["lap"].text = "%s TO GO    %s" % [Units.left(maxf(track.lap_length - kart.progress, 0.0)), clock(race.time)]
 	_hud["coins"].text = "%d/%d" % [kart.coins, KartSim.MAX_COINS]
 	_hud["bank"].text = "BANK %d" % (Shop.bank + kart.collected - _banked)
@@ -1237,7 +1260,7 @@ func _update_hud() -> void:
 	elif race.time < 0.8 and _note_time <= 0.0:
 		_hud["count"].text = "GO!"
 	elif kart.finish_time > 0.0:
-		_hud["count"].text = "WINNER!" if kart.rank == 1 else "%s PLACE" % ordinal(kart.rank)
+		_hud["count"].text = ("NEW RECORD!" if _record else "FINISH!") if solo else "WINNER!" if kart.rank == 1 else "%s PLACE" % ordinal(kart.rank)
 	elif _note_time <= 0.0:
 		_hud["count"].text = ""
 

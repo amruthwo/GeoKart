@@ -52,6 +52,13 @@ static func make(tree: SceneTree, id: String, weather: int) -> Image:
 	return picture
 
 
+## Such as INK_MONACO_1-22.07.png, so it can be found again among other pictures.
+static func file_name(id: String, weather: int) -> String:
+	var ghost := Records.ghost(id, weather)
+	var parts := [ghost.name if ghost.name != "" else "GHOST", String(Cups.row(id)[1]).left(40), Main.clock(ghost.time).replace(":", "-")]
+	return "_".join(parts).validate_filename().replace(" ", "-") + ".png"
+
+
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, WIDE, TALL), Color(0.13, 0.07, 0.34))
 	draw_colored_polygon(PackedVector2Array([Vector2(0, 560), Vector2(WIDE, 400), Vector2(WIDE, TALL), Vector2(0, TALL)]), Color(0.95, 0.25, 0.4))
