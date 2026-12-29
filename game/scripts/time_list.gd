@@ -9,13 +9,17 @@ const TALL := 64.0
 const STEP := 76.0
 const JUMP := 4                ## left and right go this many tracks, which is one cup
 const TOP := 138.0
+const WAIT := 0.35             ## seconds a direction is held before the list runs
 const COLUMNS := [["CLEAR", GOLD], ["RAIN", Color(0.6, 0.85, 1.0)], ["SNOW", Color.WHITE]]
 
 static var last := ""          ## the track looked at last; survives racing on it
 
+var note := ""                 ## said instead of the headings
 var above: Array[InkButton] = []   ## what's over the list, for the D-pad
 var _scroll := ScrollContainer.new()
 var _rows: Array[InkButton] = []
+var _held := 0.0
+var _due := 0.0
 var _bare := {}                ## rows still without a picture
 
 
@@ -66,6 +70,9 @@ func _ready() -> void:
 	for i in _rows.size():
 		InkButton.lead(_rows[i], SIDE_LEFT, _rows[maxi(i - JUMP, 0)])
 		InkButton.lead(_rows[i], SIDE_RIGHT, _rows[mini(i + JUMP, _rows.size() - 1)])
+	# The list goes round: down from the last is the first. Holding a direction stops at the end, though.
+	InkButton.lead(_rows[0], SIDE_TOP, _rows[-1])
+	InkButton.lead(_rows[-1], SIDE_BOTTOM, _rows[0])
 	_show_last.call_deferred()
 
 
@@ -100,7 +107,28 @@ func _pick(id: String) -> void:
 	picked.emit(id)
 
 
-func _process(_dt: float) -> void:
+## Holding up or down runs through the list, faster and faster. Keyboards repeat by themselves.
+func _run_on(dt: float) -> void:
+	var i := _rows.find(get_viewport().gui_get_focus_owner())
+	var way := int(Input.is_action_pressed("ui_down")) - int(Input.is_action_pressed("ui_up"))
+	if way == 0:
+		way = (int(Input.is_action_pressed("ui_right")) - int(Input.is_action_pressed("ui_left"))) * JUMP
+	if i < 0 or way == 0 or [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT].any(func(k: Key) -> bool: return Input.is_key_pressed(k)):
+		_held = 0.0
+		return
+	_held += dt
+	if _held < WAIT:
+		_due = 0.0
+		return
+	_due += dt * lerpf(10.0, 28.0, clampf((_held - WAIT) / 1.2, 0.0, 1.0)) / (1.0 if absi(way) == 1 else 2.5)
+	var steps := int(_due)
+	if steps > 0:
+		_due -= steps
+		_rows[clampi(i + way * steps, 0, _rows.size() - 1)].grab_focus()
+
+
+func _process(dt: float) -> void:
+	_run_on(dt)
 	var from := _scroll.scroll_vertical - STEP
 	var to := from + _scroll.size.y + STEP * 2.0
 	var loaded := 0
@@ -128,8 +156,11 @@ static func _times(on: CanvasItem, _corner: Vector2, wide: float, best: Array) -
 
 func _draw() -> void:
 	var wide := _scroll.size.x - 60.0
-	Ink.text(self, "TRACK", Vector2(202, TOP - 18), 24, Color(1, 1, 1, 0.8), 8)
-	for w in 3:
+	if note != "":
+		Ink.text(self, note, Vector2(size.x / 2, TOP - 20), 26, Color(1.0, 0.72, 0.45), 8)
+	else:
+		Ink.text(self, "TRACK", Vector2(202, TOP - 18), 24, Color(1, 1, 1, 0.8), 8)
+	for w in 3 if note == "" else 0:
 		Ink.text(self, COLUMNS[w][0], Vector2(60 + column(wide, w), TOP - 18), 24, COLUMNS[w][1], 8)
 	# How far down the list this is.
 	var whole := _rows.size() * STEP + 44.0

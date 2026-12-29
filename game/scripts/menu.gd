@@ -33,6 +33,7 @@ const PER_PAGE := 5
 
 static var from_tiles := false     ## this single race was picked from all the tracks
 static var from_trial := false
+static var arrived := ""           ## said on the next page about ghosts
 static var cup := 0                ## the cup being looked at; survives loading a track
 
 var page := Page.HOME
@@ -110,6 +111,8 @@ func _process(_dt: float) -> void:
 	if page == Page.SETTINGS and _update:
 		_update.words = "GET VERSION " + Updates.newer if Updates.newer != "" else "CHECK FOR UPDATES"
 		_update.color = GREEN if Updates.newer != "" else PURPLE
+	if page == Page.TRIAL and _page:
+		_page.note = ghost_note
 	if visible:
 		queue_redraw()
 
@@ -197,6 +200,9 @@ func open(value: Page) -> void:
 	_sure = ""
 	_note = ""
 	ghost_note = ""
+	if arrived != "" and page in [Page.SETUP, Page.TRIAL]:
+		ghost_note = arrived
+		arrived = ""
 	for child in get_children():
 		child.queue_free()
 	_clear_below()
@@ -377,6 +383,7 @@ func _trial() -> void:
 	var list := TimeList.new()
 	list.above = [back_button] as Array[InkButton]
 	list.above.append_array(_tabs())
+	list.above.append(_add("PASTE GHOST", Rect2(size.x - 262, 28, 214, 58), BLUE, _paste_ghost, 28))
 	list.picked.connect(func(id: String) -> void:
 		from_trial = true
 		trial_picked.emit(id))
@@ -470,18 +477,22 @@ func _ghost_buttons() -> void:
 	var send := _add("SHARE GHOST", Rect2(left, 262, 194, 54), GREEN, Callable(), 26)
 	send.disabled = not own
 	send.pressed.connect(func() -> void:
-		var ghost := Records.ghost(track_id, next_weather)
-		if ghost == null or ghost.track == "":
+		var link := Records.link(track_id, next_weather)
+		if link == "":
 			ghost_note = "THIS ONE CAN'T BE SENT"
 			return
-		DisplayServer.clipboard_set("Beat my ghost on %s in GeoKart: %s. Copy this whole message, then CUPS > TIME TRIAL, pick a track, PASTE GHOST: %s" % [track_name, Main.clock(ghost.time), ghost.code()])
-		ghost_note = "COPIED. PASTE IT INTO A MESSAGE TO A FRIEND")
-	_add("PASTE GHOST", Rect2(left + 210, 262, 194, 54), BLUE, func() -> void:
-		var ghost := Ghost.read(DisplayServer.clipboard_get())
-		if ghost == null:
-			ghost_note = "COPY A FRIEND'S GHOST MESSAGE FIRST, THEN PRESS THIS"
-			return
-		ghost_pasted.emit(ghost), 26)
+		Links.share("Beat my ghost on %s in GeoKart: %s! %s" % [track_name, Main.clock(Records.best(track_id, next_weather)), link])
+		ghost_note = "" if Links.sheets() else "COPIED. PASTE IT INTO A MESSAGE TO A FRIEND")
+	_add("PASTE GHOST", Rect2(left + 210, 262, 194, 54), BLUE, _paste_ghost, 26)
+
+
+func _paste_ghost() -> void:
+	Links.paste(func(words: String) -> void:
+		var ghost := GhostCode.read(words)
+		if ghost:
+			ghost_pasted.emit(ghost)
+		else:
+			ghost_note = "COPY A FRIEND'S GHOST MESSAGE FIRST, THEN PRESS THIS")
 
 
 func _draw_times() -> void:
@@ -552,8 +563,8 @@ func _maps() -> void:
 		send.pressed.connect(func() -> void:
 			var code := TrackShelf.code(t["id"])
 			if code != "":
-				DisplayServer.clipboard_set("%s, a GeoKart track. Copy this whole message, then CUSTOM MAPS > PASTE MAP: %s" % [t["name"], code])
-			send.words = "COPIED!" if code != "" else "CAN'T")
+				Links.share("%s, a GeoKart track. Copy this whole message, then CUSTOM MAPS > PASTE MAP: %s" % [t["name"], code])
+			send.words = "CAN'T" if code == "" else "SHARE" if Links.sheets() else "COPIED!")
 		var drop := _add("X", Rect2(664, y, 74, 58), RED, Callable(), 30)
 		drop.pressed.connect(func() -> void:
 			# Ask once before deleting.
@@ -569,11 +580,12 @@ func _maps() -> void:
 			_from = _from + PER_PAGE if _from + PER_PAGE < tracks.size() else 0
 			open(Page.MAPS), 28)
 	_add("PASTE MAP", Rect2(size.x - 300, 100, 230, 58), GREEN, func() -> void:
-		var map := MapCode.read(DisplayServer.clipboard_get())
-		if map.is_empty():
-			_note = "COPY A FRIEND'S MAP MESSAGE FIRST, THEN PRESS THIS"
-			return
-		code_pasted.emit(map), 30)
+		Links.paste(func(words: String) -> void:
+			var map := MapCode.read(words)
+			if map.is_empty():
+				_note = "COPY A FRIEND'S MAP MESSAGE FIRST, THEN PRESS THIS"
+				return
+			code_pasted.emit(map)), 30)
 	_go = _add("NEW MAP", Rect2(size.x - 360, size.y - 340, 306, 306), BLUE, make_pressed.emit, 60, InkButton.Look.BADGE)
 
 
@@ -639,7 +651,7 @@ func _draw() -> void:
 		Ink.text(self, "THE RACE KEEPS GOING", Vector2(470, size.y - 88), 26, Color(1.0, 0.85, 0.25), 8)
 	if page == Page.DONE and online and (net.role != Net.Role.HOST or unfinished > 0):
 		Ink.text(self, "WAITING FOR THE HOST" if net.role != Net.Role.HOST else "%d STILL RACING" % unfinished, Vector2(size.x - 210, size.y - 350), 30, Color.WHITE, 8)
-	if page != Page.PAUSE and page != Page.MULTI and not TILES.has(page):
+	if page != Page.PAUSE and page != Page.MULTI and page != Page.TRIAL and not TILES.has(page):
 		Ink.text(self, "%d COINS" % bank, Vector2(size.x - 130, size.y - 55 if page == Page.HOME else 48.0), 34, Color(1.0, 0.85, 0.25))
 	if page == Page.DONE and medal > 0:
 		_trophy(self, Vector2(size.x - 470, 300), 1.9, Cups.MEDALS[medal - 1], str(medal))

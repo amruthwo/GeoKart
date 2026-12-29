@@ -31,34 +31,41 @@ func _run() -> void:
 	g.name = "TESTER"
 	g.car = 3
 	g.look = {"paint": 2, "rims": 1, "graphic": 0}
-	var code := g.code()
+	var code := GhostCode.PAGE + GhostCode.write(g, track)
 	print("%.1f s lap, %d samples, %d letters" % [g.time, g.spots.size(), code.length()])
-	check(code.length() < g.time * 45.0, "a ghost is short enough for a message")
-	var back := Ghost.read("Beat this: " + code.left(300) + "\n" + code.substr(300) + " good luck")
-	check(back != null and back.name == "TESTER" and back.car == 3 and back.look["paint"] == 2 and absf(back.time - g.time) < 0.01, "and comes back the same")
-	var worst := 0.0
+	check(code.length() < g.time * 8.0, "a ghost is a link that fits in any message")
+	for words: String in ["Beat this! " + code + " good luck", code.left(300) + "\n" + code.substr(300) + "\nBye", code.replace(GhostCode.PAGE, "geokart://ghost/"), code.replace(GhostCode.PAGE, "#ghost=")]:
+		var one := GhostCode.read(words)
+		check(one != null and one.name == "TESTER" and one.car == 3 and one.look["paint"] == 2 and absf(one.time - g.time) < 0.01 and one.length == g.length, "and comes back the same")
+	var back := GhostCode.read(code)
+	check(GhostCode.fill(back, track) and back.spots.size() == g.spots.size(), "the road says where it was")
+	var offs: Array[float] = []
+	var turned := 0.0
 	for tick: int in real:
 		var now: Variant = back.at(tick / 60.0)
 		if now != null:
-			worst = maxf(worst, now[0].distance_to(real[tick]))
-	check(worst < 0.6, "the ghost stays where the car was (%.2f m off at worst)" % worst)
+			offs.append(now[0].distance_to(real[tick]))
+			turned = maxf(turned, absf(angle_difference(now[1], g.at(tick / 60.0)[1])))
+	offs.sort()
+	check(offs[offs.size() / 2] < 0.3 and offs[-1] < 2.5 and turned < 0.5, "the ghost stays about where the car was (%.2f m off usually, %.2f m and %.2f radians at worst)" % [offs[offs.size() / 2], offs[-1], turned])
+	check(not GhostCode.fill(GhostCode.read(code), Track.load_file("res://tracks/rome.json")), "but it doesn't fit another road")
 	var survived := true
 	for i in 400:
 		var broken := code
-		var at := randi_range(10, code.length() - 1)
+		var at := randi_range(GhostCode.PAGE.length(), code.length() - 1)
 		broken = broken.left(at) + "AZ09-_"[i % 6] + broken.substr(at + randi_range(0, 2))
-		var other := Ghost.read(broken)
-		survived = survived and (other == null or other.spots.size() > 1)
-	for junk: String in ["", "GEOGHOST1:", "GEOGHOST1:AAAA", "GEOGHOST1:" + "A".repeat(500), code.left(200)]:
-		survived = survived and Ghost.read(junk) == null
+		var other := GhostCode.read(broken)
+		survived = survived and (other == null or not GhostCode.fill(other, track) or other.spots.size() > 1)
+	for junk: String in ["", GhostCode.PAGE, GhostCode.PAGE + "AAAA", GhostCode.PAGE + "A".repeat(500), code.left(200)]:
+		survived = survived and GhostCode.read(junk) == null
 	check(survived, "damaged messages do no harm")
 	Records.forget("monaco")
 	Records.keep("monaco", 0, g.time, g)
 	Records._times = null
 	check(absf(Records.best("monaco", 0) - g.time) < 0.001 and Records.best("monaco", 1) == 0.0 and Records.ghost("monaco", 0).name == "TESTER", "records are kept for each kind of weather")
-	check(Records.add_friend(back).begins_with("TESTER'S GHOST") and Records.ghost("monaco", 0, true) != null, "a friend's ghost is kept")
+	check(Records.add_friend(GhostCode.read(Records.link("monaco", 0))) == ["TESTER'S GHOST IS READY TO RACE", "monaco"] and Records.ghost("monaco", 0, true) != null, "a friend's ghost is kept")
 	back.track = "map:0:1,2:3,4"
-	check(Records.add_friend(back).begins_with("THAT GHOST IS FROM A MAP"), "but not without its map")
+	check(Records.add_friend(back)[0].begins_with("THAT GHOST IS FROM A MAP"), "but not without its map")
 	# Times from before 0.3.
 	var old := ConfigFile.new()
 	old.set_value("best_lap", "Rome", 71.5)
@@ -95,5 +102,25 @@ func _run() -> void:
 	check(m.best < 6.0 and Records.best("monaco", 0) < 6.0, "a faster lap is a new record (%.2f)" % m.best)
 	Records.forget("monaco")
 	check(Records.ghost("monaco", 0) == null and Records.best("monaco", 0) == 0.0, "and forgetting clears it all")
+	# A link tapped while the menus are up leads to the track it's for.
+	g.weather = Weather.RAIN
+	Records.keep("monaco", Weather.RAIN, g.time, g)
+	var sent := Records.link("monaco", Weather.RAIN)
+	m._welcome(GhostCode.read(sent))
+	check(m._hud["said"].text.ends_with("MONACO") and current_scene == m, "a link doesn't interrupt a race")
+	Main.track_index = Main.TRACKS.find("rome")
+	Main.trial = false
+	Main.weather = 0
+	change_scene_to_file("res://main.tscn")
+	await process_frame
+	while current_scene == null or current_scene == m or not current_scene.is_node_ready() or Curtain.up:
+		await process_frame
+	m = current_scene
+	m._welcome(GhostCode.read(sent))
+	while current_scene == null or current_scene == m or not current_scene.is_node_ready() or Curtain.up:
+		await process_frame
+	m = current_scene
+	check(m._here == "monaco" and m.track.weather == Weather.RAIN and m.solo and m._menu.page == Menu.Page.SETUP and m._menu.ghost_note.begins_with("TESTER"), "but leads to its track from the menus")
+	Records.forget("monaco")
 	print("%d failures" % failed)
 	quit(mini(failed, 1))

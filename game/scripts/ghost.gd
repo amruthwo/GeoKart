@@ -1,8 +1,8 @@
 class_name Ghost
 extends RefCounted
-## One lap as it was driven: where the car was, five times a second. It can be raced against, and shared as text.
+## One lap as it was driven: where the car was, five times a second. It can be raced against, and shared as a
+## link, see GhostCode.
 
-const MARK := "GEOGHOST1:"
 const STEP := 0.2
 const MOST := 6000           ## samples, 20 minutes
 const FINE := 10.0           ## parts of a meter that are kept
@@ -16,6 +16,8 @@ var car := 0
 var look := {}
 var spots := PackedVector3Array()
 var yaws := PackedFloat32Array()
+var many := 0                ## from a link: how many spots are still packed
+var packed := PackedByteArray()
 
 
 ## Called every step of the lap.
@@ -34,6 +36,18 @@ func at(seconds: float) -> Variant:
 	var before := spots[maxi(i - 1, 0)]
 	var after := spots[mini(i + 2, spots.size() - 1)]
 	return [spots[i].cubic_interpolate(spots[i + 1], before, after, k - i), lerp_angle(yaws[i], yaws[i + 1], k - i)]
+
+
+## Whether everything about it can be true.
+func fine(spots_there: int) -> bool:
+	if weather > Weather.SNOW or car >= Garage.CARS.size() or look["paint"] >= Shop.PAINTS.size() or look["rims"] >= Shop.RIMS.size() or look["graphic"] >= Shop.GRAPHICS.size():
+		return false
+	return spots_there >= 2 and spots_there <= MOST and time > 0.0 and time <= spots_there * STEP + 1.0
+
+
+## A map built again from newer streets can have another road.
+func fits(road: Track) -> bool:
+	return absf(length - road.lap_length) < maxf(road.lap_length * 0.01, 5.0)
 
 
 func to_bytes() -> PackedByteArray:
@@ -93,9 +107,7 @@ static func from_bytes(bytes: PackedByteArray) -> Ghost:
 	g.car = data.get_u8()
 	g.look = {"paint": data.get_u8(), "rims": data.get_u8(), "graphic": data.get_u8()}
 	var many := data.get_u16()
-	if g.weather > Weather.SNOW or g.car >= Garage.CARS.size() or g.look["paint"] >= Shop.PAINTS.size() or g.look["rims"] >= Shop.RIMS.size() or g.look["graphic"] >= Shop.GRAPHICS.size():
-		return null
-	if many < 2 or many > MOST or g.time <= 0.0 or g.time > many * STEP + 1.0:
+	if not g.fine(many):
 		return null
 	var spots := PackedVector3Array()
 	var yaws := PackedFloat32Array()
@@ -126,33 +138,3 @@ static func from_bytes(bytes: PackedByteArray) -> Ghost:
 	g.spots = spots
 	g.yaws = yaws
 	return g
-
-
-## The text to send a friend.
-func code() -> String:
-	var plain := to_bytes()
-	var whole := PackedByteArray([plain.size() >> 16 & 255, plain.size() >> 8 & 255, plain.size() & 255])
-	whole.append_array(plain.compress(FileAccess.COMPRESSION_DEFLATE))
-	return MARK + Marshalls.raw_to_base64(whole).replace("+", "-").replace("/", "_").replace("=", "")
-
-
-## Reads a ghost out of a message, or null. Other words around it don't matter.
-static func read(words: String) -> Ghost:
-	var from := words.find(MARK)
-	if from < 0:
-		return null
-	var tail := words.substr(from + MARK.length(), 90000).replace("\n", "").replace("\r", "")
-	var end := 0
-	while end < tail.length() and (tail[end] == "-" or tail[end] == "_" or (tail.unicode_at(end) < 128 and tail[end].is_valid_identifier()) or tail[end].is_valid_int()):
-		end += 1
-	var base := tail.left(end).replace("-", "+").replace("_", "/")
-	while base.length() % 4 != 0:
-		base += "="
-	var whole := Marshalls.base64_to_raw(base)
-	if whole.size() < 8:
-		return null
-	var size := whole[0] << 16 | whole[1] << 8 | whole[2]
-	if size < 30 or size > MOST * 12:
-		return null
-	var plain := whole.slice(3).decompress(size, FileAccess.COMPRESSION_DEFLATE)
-	return from_bytes(plain) if plain.size() == size else null

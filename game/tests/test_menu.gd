@@ -89,11 +89,29 @@ func _run() -> void:
 	check(m._menu.page == Menu.Page.TRIAL, "one squeeze of a trigger switches once")
 	var here := TimeList.last
 	check(root.gui_get_focus_owner().get_meta("id") == here, "and the list is where it was")
+	for way: JoyButton in [D, U]:
+		var hold := InputEventJoypadButton.new()
+		hold.button_index = way
+		hold.pressed = true
+		hold.pressure = 1.0
+		Input.parse_input_event(hold)
+		await create_timer(3.6).timeout
+		hold = hold.duplicate()
+		hold.pressed = false
+		hold.pressure = 0.0
+		Input.parse_input_event(hold)
+		await process_frame
+		await process_frame
+		check(root.gui_get_focus_owner() == m._menu._page._rows[-1 if way == D else 0], "holding %s runs to the %s" % (["down", "end"] if way == D else ["up", "start"]))
 	for i in 16:
 		await press(R)
 	await process_frame
 	var end: Control = root.gui_get_focus_owner()
 	check(end == m._menu._page._rows[-1] and m._menu._page._scroll.get_global_rect().encloses(end.get_global_rect()), "the last track can be reached and seen")
+	await press(D)
+	check(root.gui_get_focus_owner() == m._menu._page._rows[0] and m._menu._page._scroll.scroll_vertical == 0, "down from there is the first")
+	await press(U)
+	check(root.gui_get_focus_owner() == m._menu._page._rows[-1], "and up from the first is the last")
 	check(await walk([B]) != "" and m._menu.page == Menu.Page.HOME, "back leaves")
 	TimeList.last = ""
 	m._menu.open(Menu.Page.HOME)

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">
+<title>Beat my ghost in GeoKart</title><meta name="description" content="A friend dares you to beat their lap."><meta property="og:title" content="Beat my ghost in GeoKart"><meta property="og:description" content="A friend dares you to beat their lap."><meta property="og:image" content="https://amruthwo.github.io/GeoKart/index.512x512.png">
+<style>
+body { margin: 0; min-height: 100vh; box-sizing: border-box; padding: 24px; background: #170a40; color: #fff; font: 19px/1.45 system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px }
+h1 { font: italic 900 38px/1.1 sans-serif; color: #ffd23f; margin: 0 }
+p { margin: 0; max-width: 26em }
+a, button { display: block; box-sizing: border-box; width: min(100%, 340px); font: italic 900 21px sans-serif; color: #fff; background: #1a85db; border: 0; border-radius: 12px; padding: 17px; text-decoration: none }
+.first { background: #f24066 }
+</style></head><body>
+<h1>BEAT MY GHOST!</h1><p id="about">A friend sent you a lap to race against.</p><div id="ways" style="display:contents"></div>
+<script>
+// The ghost is all in the part after #, which browsers never send to the website.
+const code = (location.hash.match(/^#([A-Za-z0-9_-]+)/) || [])[1], ways = document.getElementById('ways'), about = document.getElementById('about');
+const play = './#ghost=' + code;
+const way = (text, first, to) => {
+	const it = document.createElement(typeof to === 'string' ? 'a' : 'button');
+	it.textContent = text;
+	if (first) it.className = 'first';
+	if (typeof to === 'string') it.href = to; else it.onclick = () => to(it);
+	ways.append(it);
+};
+const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (!code) {
+	about.textContent = 'This link lost its ghost on the way. Ask your friend to send it again.';
+	way('PLAY GEOKART', true, './');
+} else if (/Android/.test(navigator.userAgent)) {
+	way('OPEN IN THE APP', true, `intent://ghost/${code}#Intent;scheme=geokart;S.browser_fallback_url=${encodeURIComponent('https://github.com/amruthwo/GeoKart/releases/latest')};end`);
+	way('PLAY IN THE BROWSER', false, play);
+} else if (apple && !navigator.standalone && !matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) {
+	about.textContent = 'Is GeoKart on your Home Screen? Copy the ghost, open GeoKart there, then tap CUPS, TIME TRIAL and PASTE GHOST.';
+	way('COPY FOR MY HOME SCREEN', true, (it) => navigator.clipboard.writeText(location.href).then(() => { it.textContent = 'COPIED! NOW OPEN GEOKART'; }, () => { it.textContent = 'COPY THE MESSAGE INSTEAD'; }));
+	way('PLAY HERE', false, play);
+} else location.replace(play);
+</script></body></html>

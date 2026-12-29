@@ -239,8 +239,7 @@ func _ready() -> void:
 		else:
 			pick_track(id))
 	_menu.normal_picked.connect(func() -> void: trial = false)
-	_menu.ghost_pasted.connect(func(ghost: Ghost) -> void:
-		_menu.ghost_note = Records.add_friend(ghost))
+	_menu.ghost_pasted.connect(_welcome)
 	_menu.make_pressed.connect(func() -> void: _open_maker())
 	_menu.exit_pressed.connect(func() -> void:
 		_save_coins()
@@ -316,6 +315,7 @@ func _ready() -> void:
 	restart()
 	_set_phase(Phase.TITLE)
 	_menu.open(open_page)
+	_follow_link.call_deferred()
 	if start_now:
 		start_now = false
 		_raced = true
@@ -351,6 +351,8 @@ func _save_coins() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and is_node_ready() and not Curtain.up:
+		_follow_link.call_deferred()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_save_coins()
 	if phase == Phase.RACING and not bot and (what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_GO_BACK_REQUEST):
@@ -757,7 +759,7 @@ func _show_ghosts() -> void:
 	for friend: bool in [false, true]:
 		var g := Records.ghost(_track_key(), track.weather, friend)
 		# On a map built from newer streets the old lap may not fit anymore.
-		if g and absf(g.length - track.lap_length) < maxf(track.lap_length * 0.01, 5.0):
+		if g and g.fits(track):
 			var v := GhostView.make(g, "%s  %s" % [g.name if friend else "YOUR BEST", clock(g.time)], Color(1.0, 0.62, 0.3, 0.32) if friend else Color(0.55, 0.85, 1.0, 0.3))
 			add_child(v)
 			_ghosts.append(v)
@@ -888,6 +890,50 @@ func _count_race() -> bool:
 
 
 ## Switches to one of the player's own tracks, or back to the built-in ones with "".
+## A ghost's link was tapped, and Android or the website brought it here.
+func _follow_link() -> void:
+	var words := Links.take()
+	if words == "":
+		return
+	var ghost := GhostCode.read(words)
+	if ghost:
+		_welcome(ghost)
+	else:
+		_said_link("THAT GHOST LINK IS DAMAGED. ASK FOR IT AGAIN")
+
+
+## Keeps a friend's ghost and goes to its track, unless something is going on that shouldn't be interrupted.
+func _welcome(ghost: Ghost) -> void:
+	var told := Records.add_friend(ghost)
+	var id: String = told[1]
+	if id == "" or phase != Phase.TITLE or _online or _net.role != Net.Role.OFF or _maker_screen or _leaving:
+		_said_link(told[0] if id == "" else "%s ON %s" % [told[0], Cups.row(id)[1]])
+		return
+	Menu.arrived = told[0]
+	Menu.from_trial = true
+	Cups.playing = false
+	trial = true
+	if track.weather != ghost.weather or id != _track_key() or not solo:
+		weather = ghost.weather
+		_save_setting("weather", weather, "race")
+		open_page = Menu.Page.SETUP
+		if id in TRACKS:
+			pick_built_in(id)
+		else:
+			pick_track(id, false) if id != custom_id else _load_track()
+	else:
+		_menu.open(Menu.Page.SETUP)
+
+
+func _said_link(words: String) -> void:
+	_menu.ghost_note = words
+	if phase != Phase.TITLE:
+		_tell(words)
+	elif _menu.page != Menu.Page.TRIAL and _net.role == Net.Role.OFF and _maker_screen == null:
+		Menu.arrived = words
+		_menu.open(Menu.Page.TRIAL)
+
+
 func pick_track(id: String, go := false) -> void:
 	if not go and id != "" and TrackShelf.stale(id):
 		_open_maker(id)

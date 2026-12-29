@@ -116,10 +116,27 @@ static func home_of(ghost: Ghost) -> String:
 	return ""
 
 
-## Keeps a friend's ghost. Returns what to tell the player.
-static func add_friend(ghost: Ghost) -> String:
+## Any of this player's tracks.
+static func road(id: String) -> Track:
+	return Track.load_file("res://tracks/%s.json" % id if Track.comes_with(id) else TrackShelf.path(id))
+
+
+## The link for a ghost, or "" when it can't be sent.
+static func link(id: String, weather: int) -> String:
+	var g := ghost(id, weather)
+	if g == null or g.track == "":
+		return ""
+	var there := road(id)
+	var code := GhostCode.write(g, there) if g.fits(there) else ""
+	return GhostCode.PAGE + code if code != "" else ""
+
+
+## Keeps a friend's ghost that came by link. Returns [what to tell the player, the track or ""].
+static func add_friend(ghost: Ghost) -> Array:
 	var id := home_of(ghost)
 	if id == "":
-		return "THAT GHOST IS FROM A MAP YOU DON'T HAVE. ASK FOR THE MAP TOO"
+		return ["THAT GHOST IS FROM A MAP YOU DON'T HAVE. ASK FOR THE MAP TOO", ""]
+	if not GhostCode.fill(ghost, road(id)):
+		return ["THAT GHOST IS FROM ANOTHER VERSION OF THIS ROAD. YOU BOTH NEED THE NEWEST GEOKART", ""]
 	_write(path(id, ghost.weather, true), ghost)
-	return "%s'S GHOST IS WAITING ON %s%s" % [ghost.name, Cups.row(id)[1], ["", " IN RAIN", " IN SNOW"][ghost.weather]]
+	return ["%s'S GHOST IS READY TO RACE" % (ghost.name if ghost.name != "" else "YOUR FRIEND"), id]

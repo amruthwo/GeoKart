@@ -1,5 +1,5 @@
 #!/bin/sh
-# Adds GeoKart's few lines of Java to Godot's prebuilt Android template, so no Gradle build is needed.
+# Adds GeoKart's few lines of Java and the links that open it to Godot's prebuilt Android template, so no Gradle build is needed.
 # android/make_template.sh, then export as usual. Needs a JDK, the Android SDK and Go.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -24,5 +24,6 @@ for kind in debug release; do
 	mv "$out/$kind/classes.dex" "$out/$kind/classes$((n + 1)).dex"
 	(cd "$out/$kind" && zip -q -X "$out/$kind.apk" "classes$((n + 1)).dex")
 	(cd "$out" && zip -q -X "$out/$kind.apk" lib/arm64-v8a/libgeokart_door.so)
+	(cd "$out/$kind" && unzip -q -o "$out/$kind.apk" AndroidManifest.xml && python3 "$here/add_links.py" AndroidManifest.xml && zip -q -X "$out/$kind.apk" AndroidManifest.xml)
 done
 echo "made $out"
