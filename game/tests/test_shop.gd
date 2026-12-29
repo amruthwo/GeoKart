@@ -42,7 +42,7 @@ func _initialize() -> void:
 	Garage.tune(plain, 0)
 	Garage.tune(tuned, 0, [4, 4, 4])
 	var edge := tuned.top_speed / plain.top_speed - 1.0
-	check(edge > 0.01 and edge < 0.04, "a full speed upgrade is an edge, not a win (%.1f%%)" % (edge * 100.0))
+	check(edge > 0.04 and edge < 0.055, "a full speed upgrade is an edge, not a win (%.1f%%)" % (edge * 100.0))
 	check(Shop.prize(1, 2) > Shop.prize(1, 0) and Shop.prize(1, 0) > Shop.prize(8, 0), "better places and harder rivals pay more")
 	for car in Garage.CARS.size():
 		var model: Node3D = (load("res://cars/%s.glb" % Garage.CARS[car]["body"]) as PackedScene).instantiate()

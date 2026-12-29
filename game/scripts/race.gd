@@ -31,6 +31,8 @@ const HOOK_REACH := 110.0
 const HOOK_TIME := 4.0
 const HOOK_PAST := 4.5     ## the cable lets go this far in front of whoever it grabbed
 const HOOK_ASIDE := 2.6
+const CUT_WINDOW := 0.5    ## a cone or oil dropped behind this many seconds before a hook arrives cuts its cable
+const CUT_SPEED := 20.0    ## a kart whose cable is cut is slowed to its target's speed, but not below this
 const YANK_REACH := 110.0   ## how far back a hook thrown behind can grab
 const YANK_SLOW := 0.3      ## how much speed whoever it grabs keeps
 const RED_TIME := 2.6
@@ -389,7 +391,9 @@ func _fire(kart: KartSim, backward: bool, on_purpose := true) -> void:
 					events.append(["downed", kart.id])
 	else:
 		var trap := _drop(kart, item, -3.4)
-		if not backward:
+		if backward:
+			_cut_hooks(kart)
+		else:
 			trap.dist = track.on_road(kart.hit.dist + 2.0)
 			trap.speed = maxf(kart.speed, 12.0) + 24.0
 	events.append(["use", kart.id, item])
@@ -619,6 +623,27 @@ func _update_hook(kart: KartSim, dt: float) -> void:
 	var heading := atan2(-to.x, -to.z)
 	kart.yaw = lerp_angle(kart.yaw, heading, 1.0 - exp(-9.0 * dt))
 	kart.travel = lerp_angle(kart.travel, heading, 1.0 - exp(-9.0 * dt))
+
+
+## Seconds until a hooked kart reaches this one, or INF when its hook isn't on this one or has already robbed it.
+func hook_left(hooker: KartSim, kart: KartSim) -> float:
+	if hooker.hook_target != kart.id or hooker.hook_robbed:
+		return INF
+	return maxf(kart.progress - hooker.progress - 2.0, 0.0) / maxf(hooker.speed - kart.speed, 4.0)
+
+
+## Lets go of every hook about to arrive: nothing is stolen, and there's no boost past.
+func _cut_hooks(kart: KartSim) -> void:
+	for other in karts:
+		if hook_left(other, kart) > CUT_WINDOW:
+			continue
+		other.hook_target = -1
+		other.hook_time = 0.0
+		other.boost_time = 0.0
+		other.speed = minf(other.speed, maxf(kart.speed, CUT_SPEED))
+		# Losing the ride is enough, without the cone as well.
+		other.pass_time = 0.6
+		events.append(["cut", kart.id, other.id])
 
 
 ## Takes the target's raised item, or 2 coins if there isn't one.

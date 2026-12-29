@@ -6,6 +6,7 @@ const WORDS := {
 	"hit": ["BONK!", Color(1.0, 0.3, 0.25)], "block": ["BLOCKED!", Color(0.35, 0.9, 1.0)],
 	"steal": ["YOINK!", Color(0.4, 1.0, 0.5)], "bump": ["WHAM!", Color(1.0, 0.65, 0.2)], "honk": ["HOOONK!", Color(1.0, 0.8, 0.15)], "pop": ["POP!", Color(0.6, 0.9, 1.0)],
 	"red": ["RED LIGHT!", Color(1.0, 0.2, 0.15)], "repo": ["REPO'D!", Color(1.0, 0.8, 0.15)], "downed": ["DOWNED!", Color(0.4, 1.0, 0.5)],
+	"cut": ["SNAP!", Color(0.4, 1.0, 0.5)],
 }
 const HEAR := 75.0
 
@@ -202,6 +203,9 @@ func _react(e: Array) -> void:
 		"downed":
 			_say("downed", at)
 			_play("pop", at, -2.0, 1.2)
+		"cut":
+			_say("cut", at)
+			_play("pop", at, -2.0, 1.4)
 		"yank":
 			_yanks[e[1]] = [e[2], 0.6]
 			_play("pop", at, -4.0, 0.8)

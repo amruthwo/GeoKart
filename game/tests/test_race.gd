@@ -59,6 +59,44 @@ func _pair(track: Track, gap: float) -> Race:
 	return race
 
 
+## A cone or oil dropped behind just before a hook arrives cuts it. Too early, or forward, doesn't.
+func _cut_cables(track: Track) -> void:
+	for way: Array in [["cone", Race.Item.CONE, 0.45, -1], ["oil", Race.Item.OIL, 0.3, -1], ["early cone", Race.Item.CONE, 1.2, -1], ["cone thrown forward", Race.Item.CONE, 0.45, 0]]:
+		var race := _pair(track, 60.0)
+		race.boxes.clear()
+		race.box_waits.clear()
+		race.pickups.coins.clear()
+		race.pickups.hazards.clear()
+		race.karts[0].speed = 28.0
+		race.karts[1].speed = 28.0
+		race.give(race.karts[1], way[1])
+		race.give(race.karts[0], Race.Item.HOOK)
+		var cut := false
+		var dropped := false
+		var boosted := false
+		var ended := false
+		for i in 330:
+			var both := _idle(2)
+			both[0].raise = i == 0
+			both[0].throttle = 1.0
+			both[1].throttle = 1.0
+			both[1].raise = i == 0
+			if not dropped and race.hook_left(race.karts[0], race.karts[1]) < way[2]:
+				dropped = true
+				both[1].fire = true
+				both[1].aim = way[3]
+			race.step(both, DT)
+			cut = cut or ["cut", 1, 0] in race.events
+			ended = ended or (dropped and race.karts[0].hook_target < 0)
+			boosted = boosted or (ended and race.karts[0].boost_time > 0.0)
+		var works: bool = way[2] < Race.CUT_WINDOW and way[3] < 0
+		check(dropped and cut == works and boosted != works, "a last-moment %s behind cuts a tow hook and its boost" % way[0] if works else "an %s doesn't" % way[0] if way[2] > 1.0 else "a %s doesn't" % way[0])
+		if works:
+			check(race.karts[1].coins == 5 and race.karts[0].coins == 5 and race.karts[0].hits == 0 and race.karts[0].progress < race.karts[1].progress, "and nothing is stolen, nobody spins, and the hooker stays behind")
+		else:
+			check(race.karts[1].coins == 3, "so 2 coins are gone")
+
+
 ## Raises an item and fires it.
 func _fire(race: Race, item: Race.Item, back := false) -> void:
 	race.give(race.karts[0], item)
@@ -184,6 +222,7 @@ func _items(track: Track) -> void:
 			check(race.karts[0].coins == 7 and race.karts[1].coins == 3, "and steals 2 coins")
 		else:
 			check(race.karts[0].item == guard and race.karts[1].guard == 0, "or whatever they had raised")
+	_cut_cables(track)
 	_in_weather(track)
 	_far_reaching(track)
 	race = _pair(track, 160.0)

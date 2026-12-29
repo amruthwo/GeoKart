@@ -161,6 +161,13 @@ func _use_item(kart: KartSim, track: Track, input: KartInput, dt: float) -> void
 				# Guarding racers keep it on their tail for longer before dropping it.
 				fire = not _guards or _hold < -4.0
 				input.aim = -1
+			for other in race.karts:
+				var left := race.hook_left(other, kart)
+				# Some notice a hook in time, and drop it at the last moment to cut the cable.
+				if left < INF and hash(Vector3i(other.id, kart.id, kart.lap)) % 100 < float(level["guards"]) * 40.0:
+					fire = left < Race.CUT_WINDOW * 0.7
+					input.aim = -1
+					_hold = minf(_hold, 0.0)
 		Race.Item.BUBBLE:
 			fire = fire or (kart.guard != 0 and close < Race.BURST_REACH * 0.6 and kart.guard_time > 1.0)
 			for chaser in race.chasers:

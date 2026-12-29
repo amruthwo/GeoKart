@@ -689,6 +689,10 @@ func _show_step(dt: float) -> void:
 				_tell("YANKED BACK %s" % _name_of(e[2]))
 			elif e[0] == "yank" and e[2] == race.me:
 				_tell("%s HOOKED YOU" % _name_of(e[1]))
+			elif e[0] == "cut" and e[1] == race.me:
+				_tell("YOU CUT %s'S HOOK" % _name_of(e[2]))
+			elif e[0] == "cut" and e[2] == race.me:
+				_tell("%s CUT YOUR HOOK" % _name_of(e[1]))
 			elif e[0] == "shoved" and e[1] == race.me:
 				# Whoever did it is often out of sight, and then it feels like a push from nowhere.
 				_tell(("%s HONKED AT YOU" if e[3] == 1 else "%s'S BUBBLES GOT YOU") % _name_of(e[2]))

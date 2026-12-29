@@ -141,6 +141,7 @@ Up to eight players in the same room, each on their own device. An Android phone
 - **Show off:** press drift in the air or on a boost strip to do a stunt. Land it for a little extra speed.
 - **Tailgate:** sit right behind someone for a slipstream, then slingshot past.
 - **Hold up a cone** when someone's behind you. They'll find out why.
+- **On a tow hook?** Drop a cone or oil behind you in the last half second to cut the cable.
 - **Saving Bubble Wrap?** Pop it at the last half second to survive a Repo Drone.
 
 ---

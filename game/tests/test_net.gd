@@ -186,6 +186,11 @@ func _test_late_steering() -> void:
 	for shoved: bool in [false, true]:
 		var on_time := HostSync.new(new_race(track, 9), [1])
 		var late := HostSync.new(new_race(track, 9), [1])
+		for host: HostSync in [on_time, late]:
+			for i in 8:
+				if i != 1:
+					# Out of the way: a kart that touches another is left where it is.
+					host.race.karts[i].place(track, track.start + 300.0 + i * 8.0)
 		var kept: Array[PackedByteArray] = []
 		var off := 0.0
 		for n in 200:

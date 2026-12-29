@@ -49,12 +49,14 @@ func _draw() -> void:
 	var hunted := race.chasers.any(func(c: Race.Chaser) -> bool: return race.drone_gap(c, kart) < INF)
 	_draw_slipstream()
 	_draw_hook(kart)
-	if kart.red_time > 0.0 and not hunted:
+	if kart.red_time > 0.0 and not hunted and not race.karts.any(func(k: KartSim) -> bool: return race.hook_left(k, kart) < INF):
 		ItemArt.icon(self, Race.Item.RED, Vector2(size.x / 2.0, size.y * 0.25), 62.0)
 		Ink.text(self, "RED LIGHT! A BOOST RUNS IT", Vector2(size.x / 2.0, size.y * 0.25 + 92.0), 34, RED)
 	if race.karts.size() < 2:
 		return
-	_draw_drone(kart, now)
+	_draw_drone(kart)
+	if not hunted:
+		_draw_hooker(kart)
 	var seen := race.threats(kart)
 	var urgent := not seen.is_empty() and bool(seen[0][3])
 	_danger = lerpf(_danger, float(urgent), 0.2)
@@ -79,24 +81,46 @@ func _draw() -> void:
 
 
 ## A drone closes in: a ring shrinks to a line, and that's the moment to burst bubble wrap.
-func _draw_drone(kart: KartSim, now: int) -> void:
+func _draw_drone(kart: KartSim) -> void:
 	for chaser in race.chasers:
 		var gap := race.drone_gap(chaser, kart)
 		if gap == INF:
 			continue
 		var ready := gap < Race.BURST_WINDOW
 		var wrapped := kart.guard == Race.Item.BUBBLE
-		var at := Vector2(size.x / 2.0, size.y * 0.27)
-		var color := Color(0.45, 1.0, 0.55) if ready and wrapped else RED
-		ItemArt.icon(self, Race.Item.DRONE, at, 34.0)
-		draw_arc(at, 52.0, 0, TAU, 40, Color(1, 1, 1, 0.85), 5, true)
-		draw_arc(at, 52.0 + 90.0 * clampf((gap - Race.BURST_WINDOW) / Race.DRONE_LOCK, 0.0, 1.0), 0, TAU, 48, Ink.DARK, 13, true)
-		draw_arc(at, 52.0 + 90.0 * clampf((gap - Race.BURST_WINDOW) / Race.DRONE_LOCK, 0.0, 1.0), 0, TAU, 48, color, 7, true)
 		var words := "REPO DRONE!"
 		if wrapped or kart.item == Race.Item.BUBBLE:
 			words = "BURST IT NOW!" if ready and wrapped else "WAIT FOR IT..." if wrapped else "RAISE YOUR BUBBLE WRAP"
-		Ink.text(self, words, at + Vector2(0, 172), 40 if ready else 32, color)
+		_draw_ring(Race.Item.DRONE, (gap - Race.BURST_WINDOW) / Race.DRONE_LOCK, ready, words, ready and wrapped)
 		return
+
+
+## A hook reels somebody in: the same ring, and the moment to drop a cone or oil behind.
+func _draw_hooker(kart: KartSim) -> void:
+	var left := INF
+	for other in race.karts:
+		left = minf(left, race.hook_left(other, kart))
+	if left == INF:
+		return
+	var ready := left < Race.CUT_WINDOW
+	var items := [Race.Item.CONE, Race.Item.OIL]
+	var armed := kart.guard in items or (kart.guard == Race.Item.NONE and kart.item in items)
+	var words := "TOW HOOK!"
+	if armed:
+		words = "DROP IT BEHIND NOW!" if ready else "WAIT, THEN DROP IT BEHIND"
+	_draw_ring(Race.Item.HOOK, (left - Race.CUT_WINDOW) / 2.0, ready, words, ready and armed)
+
+
+## A ring that shrinks to a line around an item, as `share` goes from 1 to 0.
+func _draw_ring(item: Race.Item, share: float, ready: bool, words: String, go: bool) -> void:
+	var at := Vector2(size.x / 2.0, size.y * 0.27)
+	var color := Color(0.45, 1.0, 0.55) if go else RED
+	var r := 52.0 + 90.0 * clampf(share, 0.0, 1.0)
+	ItemArt.icon(self, item, at, 34.0)
+	draw_arc(at, 52.0, 0, TAU, 40, Color(1, 1, 1, 0.85), 5, true)
+	draw_arc(at, r, 0, TAU, 48, Ink.DARK, 13, true)
+	draw_arc(at, r, 0, TAU, 48, color, 7, true)
+	Ink.text(self, words, at + Vector2(0, 172), 40 if ready else 32, color)
 
 
 func _draw_threat(threat: Array, at: Vector2, now: int) -> void:

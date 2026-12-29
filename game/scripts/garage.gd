@@ -19,6 +19,7 @@ const CARS: Array[Dictionary] = [
 const STATS: Array[String] = ["TOP SPEED", "ACCELERATION", "STEERING", "WEIGHT"]
 const MOST := 5.0
 const UPGRADE := 0.5                                  ## points per upgrade
+const EXTRA := 2.0                                    ## an upgraded point is worth this many built-in ones
 const PER_POINT: Array[float] = [0.012, 0.05, 0.035]  ## what a point is worth
 const MIDDLE := 2.0                                   ## a stat with no bonus or penalty
 
@@ -33,9 +34,10 @@ static func stats(car: int, upgrades := []) -> Array[float]:
 
 static func tune(kart: KartSim, car: int, upgrades := []) -> void:
 	var s := stats(car, upgrades)
+	var built := stats(car)
 	var gain: Array[float] = []
 	for i in 3:
-		gain.append(1.0 + PER_POINT[i] * (s[i] - MIDDLE))
+		gain.append(1.0 + PER_POINT[i] * (built[i] - MIDDLE + EXTRA * (s[i] - built[i])))
 	kart.top_speed *= gain[0]
 	kart.boost_speed *= gain[0]
 	kart.accel *= gain[1]
