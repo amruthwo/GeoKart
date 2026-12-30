@@ -113,6 +113,7 @@ var _lamps: Array = []
 var _trees: Array = []
 var _parked: Array = []
 var _crowds: Array = []
+var _on_walks: Array = []
 var _props: Array = []
 
 
@@ -1965,7 +1966,7 @@ func _hang_signals(_n: int) -> void:
 			if spot != Vector2.INF:
 				break
 		if spot != Vector2.INF:
-			var said := wide.name.to_upper().replace("STREET", "ST").replace("AVENUE", "AVE").replace("PLACE", "PL")
+			var said := wide.name.to_upper().replace("STREET", "ST").replace("AVENUE", "AVE").replace("PLACE", "PL").replace("-DORI ST", "-DORI")
 			_signals.append([_r(spot.x), _r(spot.y), _r(u.x, 0.001), _r(u.y, 0.001), _r(c.half + 2.5, 0.1), said, _r(ground.ground(spot))])
 
 
@@ -1979,13 +1980,15 @@ func _line_street(i: int) -> void:
 		var side := c.side(s)
 		for m: float in [-1.0, 1.0]:
 			var p := c.at(s) + side * m * (c.row - 0.55 if c.race else c.half + 0.55)
+			if ground.on_race(p, 0.4) if not c.race else _on_pavement(p, c):
+				continue     # where streets fork or turn, one's sidewalk can lie on the other
 			var turn := (k + int(m > 0.0)) % 3
 			if turn == 0:
 				_lamps.append([_r(p.x), _r(p.y), _r(m * side.x, 0.001), _r(m * side.y, 0.001), _r(c.rise(s))])
 			elif turn == 1 and c.row > 9.0:
 				_trees.append([_r(p.x), _r(p.y), _r(c.rise(s) + 0.1), 0])
 			elif c.race and _rng.randf() < 0.35:
-				_props.append([["hydrant", "mailbox", "bench", "bin", "newsbox"][_rng.randi() % 5], _r(p.x), _r(p.y), _r(atan2(-m * side.x, -m * side.y)), _r(c.rise(s))])
+				_props.append([_furniture()[_rng.randi() % _furniture().size()], _r(p.x), _r(p.y), _r(atan2(-m * side.x, -m * side.y)), _r(c.rise(s))])
 		k += 1
 		s += 13.0
 	if c.race:
@@ -1998,6 +2001,29 @@ func _line_street(i: int) -> void:
 			if _rng.randf() < 0.6 and to_lap(p) > 17.0 and not _drivable(p) and p.distance_to(_spot[c.a]) >= 15.0 and p.distance_to(_spot[c.b]) >= 15.0:
 				_parked.append([_r(p.x), _r(p.y), _r(side.y * m, 0.001), _r(-side.x * m, 0.001), _r(c.rise(s)), _r((c.rise(s + 1.0) - c.rise(s - 1.0)) / 2.0 * m, 0.001)])
 		s += 6.2
+
+
+## What stands on sidewalks there.
+func _furniture() -> Array:
+	if _on_walks.is_empty():
+		var region: String = place["region"]
+		if Region.root(region) in ["america", "mountainwest", "southwest", "pacificcoast"]:
+			_on_walks = ["hydrant", "mailbox", "bench", "bin", "newsbox"]
+		else:
+			_on_walks = ["bench", "bin", "planter", "bollards"]
+			for kind: String in Region.kit(region)["things"]:
+				if kind in ["phonebox", "postbox", "vending", "bikes", "simit", "kiosk", "lantern", "flowers", "pots", "scooter", "coffee", "gelato", "chestnut", "cafe"] and kind not in _on_walks:
+					_on_walks.append(kind)
+	return _on_walks
+
+
+## Whether a spot beside one of the race's streets is on the pavement of another.
+func _on_pavement(p: Vector2, own: Chain) -> bool:
+	for r: Array in _route:
+		var c: Chain = r[0]
+		if c != own and c.at(c.project(p)).distance_to(p) < c.row - 1.2:
+			return true
+	return false
 
 
 func _free(p: Vector2, room: float) -> bool:
@@ -2038,7 +2064,8 @@ func _plant(_n: int) -> void:
 	for c: Array in _closures:
 		if c[6] or _rng.randf() < 0.3:
 			var p := Vector2(c[0] + c[3] * 2.6, c[2] + c[4] * 2.6)
-			if _to_streets(p).y < 0.0:
+			var beside := Vector2(-c[4], c[3]) * 1.8
+			if _to_streets(p).y < 0.0 and not [p, p + beside, p - beside].any(_drivable):
 				_crowds.append([_r(p.x), _r(p.y), c[3], c[4], _r(ground.ground(p))])
 
 

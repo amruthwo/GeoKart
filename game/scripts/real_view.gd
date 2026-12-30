@@ -489,26 +489,67 @@ func _close_streets() -> void:
 		_multimesh(quad, arrows[way], Vector3.ZERO)
 
 
-## Traffic lights on long arms over the crossings, with the name of the street that crosses.
+## Traffic lights at the crossings, with the name of the street that crosses, the way that part of the world has them.
 func _build_signals() -> void:
-	var steel := SetPieces.paint(Color(0.32, 0.34, 0.36), 0.1)
-	var case := SetPieces.paint(Color(0.85, 0.6, 0.08), 0.2)
+	var region: String = track.city.get("region", "america")
+	var family := Region.root(region)
+	var america := family in ["america", "mountainwest", "southwest", "pacificcoast"]
+	var arms := america or family in ["latin", "eastasia", "oceania"]
+	var steel := SetPieces.paint(Color(0.32, 0.34, 0.36) if arms else Color(0.13, 0.13, 0.15), 0.1)
+	var case := SetPieces.paint(Color(0.85, 0.6, 0.08) if america else Color(0.62, 0.65, 0.66) if family == "eastasia" else Color(0.05, 0.05, 0.06), 0.2)
 	for s: Array in track.real["signals"]:
 		var node := Node3D.new()
 		node.transform = Transform3D(_facing(Vector3(-s[2], 0, -s[3])), Vector3(s[0], 0.1 + (s[6] if s.size() > 6 else _land(s[0], s[1])), s[1]))
 		add_child(node)
 		var reach: float = s[4]
+		if not arms:
+			# On a post at the curb, as in Europe.
+			SetPieces.box(node, Vector3(0.16, 4.3, 0.16), Vector3(0, 2.15, 0), steel)
+			_lights(node, Vector3(-0.42, 3.5, 0.1), false, case)
+			_name_plate(node, s[5], Vector3(0.1, 4.75, 0.1), region, family)
+			continue
 		SetPieces.box(node, Vector3(0.26, 6.6, 0.26), Vector3(0, 3.3, 0), steel)
 		SetPieces.box(node, Vector3(reach, 0.18, 0.18), Vector3(-reach / 2.0, 6.3, 0), steel)
-		for x: float in [reach - 0.6, reach * 0.5]:
-			SetPieces.box(node, Vector3(0.6, 1.7, 0.4), Vector3(-x, 5.9, 0.15), case)
-			for k in 3:
-				SetPieces.box(node, Vector3(0.38, 0.38, 0.1), Vector3(-x, 6.42 - k * 0.52, 0.38), SetPieces.paint(Color(0.1, 1.0, 0.35), 1.6) if k == 2 else SetPieces.paint([Color(0.3, 0.05, 0.04), Color(0.32, 0.22, 0.03)][k], 0.0))
-		SetPieces.box(node, Vector3(3.2, 0.72, 0.08), Vector3(-2.1, 5.75, 0.2), SetPieces.paint(RoadSign.color(track.city.get("region", "america"), false), 0.4))
-		var name := Label3D.new()
-		name.text = s[5]
-		name.font_size = 96
-		name.outline_size = 0
-		name.pixel_size = 0.0046
-		name.position = Vector3(-2.1, 5.75, 0.26)
-		node.add_child(name)
+		for x: float in [reach - 0.6, reach * 0.5] if america else [reach - 1.0]:
+			_lights(node, Vector3(-x, 5.9, 0.15), family == "eastasia", case)
+		if america:
+			SetPieces.box(node, Vector3(3.2, 0.72, 0.08), Vector3(-2.1, 5.75, 0.2), SetPieces.paint(RoadSign.color(region, false), 0.4))
+			_write(node, s[5], Vector3(-2.1, 5.75, 0.26), 3.0, Color.WHITE)
+		else:
+			_name_plate(node, s[5], Vector3(-2.3, 5.72, 0.16), region, family)
+
+
+## Red, yellow and green, on top of each other or side by side.
+func _lights(node: Node3D, at: Vector3, flat: bool, case: Material) -> void:
+	SetPieces.box(node, Vector3(1.7, 0.6, 0.4) if flat else Vector3(0.6, 1.7, 0.4), at, case)
+	for k in 3:
+		var off := Vector3((k - 1) * -0.52, 0, 0.23) if flat else Vector3(0, 0.52 - k * 0.52, 0.23)
+		SetPieces.box(node, Vector3(0.38, 0.38, 0.1), at + off, SetPieces.paint(Color(0.1, 1.0, 0.35), 1.6) if k == 2 else SetPieces.paint([Color(0.3, 0.05, 0.04), Color(0.32, 0.22, 0.03)][k], 0.0))
+
+
+## Plate, letters and rim of street names: by place first, then by family.
+const PLATES := {
+	"london": [Color(0.93, 0.93, 0.9), Color(0.05, 0.05, 0.06), Color(0.05, 0.05, 0.06)], "britain": [Color(0.93, 0.93, 0.9), Color(0.05, 0.05, 0.06), Color(0.05, 0.05, 0.06)],
+	"paris": [Color(0.03, 0.1, 0.42), Color.WHITE, Color(0.02, 0.28, 0.16)], "rome": [Color(0.86, 0.84, 0.78), Color(0.12, 0.11, 0.1), Color(0.55, 0.52, 0.46)],
+	"portugal": [Color(0.92, 0.93, 0.95), Color(0.05, 0.14, 0.45), Color(0.05, 0.14, 0.45)], "spain": [Color(0.92, 0.92, 0.9), Color(0.05, 0.14, 0.45), Color(0.05, 0.14, 0.45)],
+}
+
+
+func _name_plate(node: Node3D, said: String, at: Vector3, region: String, family: String) -> void:
+	var look: Array = PLATES.get(region, PLATES.get(family, [Color(0.03, 0.12, 0.45), Color.WHITE, Color(0.85, 0.86, 0.88)]))
+	var wide := clampf(said.length() * 0.2 + 0.5, 1.7, 3.4)
+	SetPieces.box(node, Vector3(wide + 0.12, 0.72, 0.06), at, SetPieces.paint(look[2], 0.2))
+	SetPieces.box(node, Vector3(wide, 0.6, 0.08), at + Vector3(0, 0, 0.02), SetPieces.paint(look[0], 0.35))
+	_write(node, said, at + Vector3(0, 0, 0.08), wide - 0.2, look[1])
+
+
+func _write(node: Node3D, said: String, at: Vector3, wide: float, tint: Color) -> void:
+	var name := Label3D.new()
+	name.text = said
+	name.font = RoadSign.font()
+	name.font_size = 96
+	name.outline_size = 0
+	name.modulate = tint
+	name.pixel_size = minf(0.0046, wide / maxf(RoadSign.font().get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 96).x, 1.0))
+	name.position = at
+	node.add_child(name)

@@ -47,6 +47,8 @@ func _run() -> void:
 ## Where on the road something stands, or nothing.
 func _on(track: Track, at: Transform3D, box: AABB) -> String:
 	var p := Vector2(at.origin.x, at.origin.z)
+	if not track.areas.is_empty() and track.past_wall(p, 0.7) != Vector2.ZERO:
+		return ""     # at the edge of a real street or beyond it, where no kart gets to
 	for i in track._in_square(p):
 		var c := track.centers[i]
 		var way := p - Vector2(c.x, c.z)

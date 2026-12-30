@@ -14,6 +14,7 @@ const ROUND := 3.4         ## corners between streets are rounded this much
 const STEP := 3.0          ## long edges are split, so the surface can bend
 const KEEP := 0.1          ## sidewalks lie this much higher than the road
 const HASH := 12.0
+const LAP := 0.015         ## tiles reach this far into each other, or pinholes show between them
 const REACH := 30.0        ## the ground eases from the streets' height into the land's over this distance
 
 
@@ -79,6 +80,7 @@ var waters: Array = []      ## [shape without holes, height]
 var _wet := {}              ## the same by tile
 
 var spots: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+var _tile := Rect2()        ## the one being laid
 var splits := 0            ## tiles that had to be split because of a hole
 var cut_tiles := 0
 
@@ -364,6 +366,15 @@ func _lay_strip(s: Street) -> void:
 		for m: float in [-1.0, 1.0]:
 			_quad(WALK, _up(a + na * h * m, ya + KEEP), _up(a + na * r * m, ya + KEEP), _up(b + nb * r * m, yb + KEEP), _up(b + nb * h * m, yb + KEEP))
 			_curb(a + na * h * m, b + nb * h * m, ya, yb, na * m, nb * m)
+			_hold(a + na * r * m, b + nb * r * m, ya, yb, (na + nb) * m * 0.03)
+	for e in 2:
+		var v := stops[-1] if e else stops[0]
+		var side := s.side(v)
+		var ahead := side.orthogonal() * 0.06
+		if ahead.dot(s.at(v) - s.at(stops[0] if e else stops[-1])) < 0.0:
+			ahead = -ahead
+		for k in 6:
+			_hold(s.at(v) + side * s.row * (k / 3.0 - 1.0), s.at(v) + side * s.row * ((k + 1) / 3.0 - 1.0), s.rise(v), s.rise(v), ahead)
 	# Tiles leave this out, all but a few centimeters, so no gap shows between the two.
 	for wide: float in [s.half, s.row]:
 		var one := PackedVector2Array()
@@ -393,10 +404,27 @@ func _lay_strip(s: Street) -> void:
 				_strips[t][0 if wide == s.half else 1].append(part)
 
 
+## A wall where the ground just past the edge of a street belongs to another one, higher up or lower down.
+func _hold(a: Vector2, b: Vector2, ya: float, yb: float, out: Vector2) -> void:
+	var ga := ground(a + out)
+	var gb := ground(b + out)
+	if absf(ga - ya) > 0.06 or absf(gb - yb) > 0.06:
+		_quad(YARD, _up(a, ya + KEEP), _up(b, yb + KEEP), _up(b, gb), _up(a, ga))
+
+
 ## The stone edge of a sidewalk: a light top and the face toward the road.
 func _curb(a: Vector2, b: Vector2, ya: float, yb: float, na: Vector2, nb: Vector2) -> void:
+	# A hair longer than it is, and the face reaches the top, or pinholes show between the pieces.
+	var long := a.distance_to(b)
+	if long > 0.01:
+		var more := (b - a) / long * LAP
+		var climb := (yb - ya) / long * LAP
+		a -= more
+		b += more
+		ya -= climb
+		yb += climb
 	_quad(CURB, _up(a, ya + KEEP + 0.01), _up(a + na * 0.22, ya + KEEP + 0.01), _up(b + nb * 0.22, yb + KEEP + 0.01), _up(b, yb + KEEP + 0.01))
-	_quad(CURB, _up(a, ya + KEEP), _up(b, yb + KEEP), _up(b, yb - 0.04), _up(a, ya - 0.04))
+	_quad(CURB, _up(a, ya + KEEP + 0.01), _up(b, yb + KEEP + 0.01), _up(b, yb - 0.04), _up(a, ya - 0.04))
 
 
 # --- Tiles
@@ -429,6 +457,7 @@ func _halve(r: Rect2) -> void:
 
 
 func _do_tile(r: Rect2) -> void:
+	_tile = r
 	var inside: Array[PackedVector2Array] = [_square(r)]
 	var big := r.grow(MARGIN)
 	var key := Vector2i((r.get_center() / HASH).floor())
@@ -520,7 +549,8 @@ func _do_tile(r: Rect2) -> void:
 func _along_race(shapes: Array[PackedVector2Array], lines: Dictionary) -> Array[PackedVector2Array]:
 	if blend <= 0.0 or lines.keys().all(func(k: int) -> bool: return streets[k].race):
 		return shapes
-	var out: Array[PackedVector2Array] = []
+	# The race as one shape, so it's only cut along its outer edge.
+	var race: Array[PackedVector2Array] = []
 	for k: int in lines:
 		var s := streets[k]
 		if not s.race:
@@ -532,16 +562,31 @@ func _along_race(shapes: Array[PackedVector2Array], lines: Dictionary) -> Array[
 				part.append(_seg_a[some[n]])
 			part.append(_seg_b[some[n]])
 		for band in Geometry2D.offset_polyline(part, s.row, Geometry2D.JOIN_MITER, Geometry2D.END_BUTT):
-			var left: Array[PackedVector2Array] = []
-			for shape in shapes:
-				var inside := Geometry2D.intersect_polygons(shape, band)
-				var rest := Geometry2D.clip_polygons(shape, band)
-				if _holed(inside) or _holed(rest):
-					left.append(shape)
-					continue
-				out.append_array(inside)
-				left.append_array(rest)
-			shapes = left
+			var apart: Array[PackedVector2Array] = []
+			for other in race:
+				var both := Geometry2D.merge_polygons(band, other)
+				if both.size() == 1:
+					band = both[0]
+				else:
+					apart.append(other)
+			apart.append(band)
+			race = apart
+	var out: Array[PackedVector2Array] = []
+	for band in race:
+		# Both sides overlap a little, or hairlines show between them.
+		var wide := Geometry2D.offset_polygon(band, 0.05, Geometry2D.JOIN_MITER)
+		var left: Array[PackedVector2Array] = []
+		for shape in shapes:
+			var rest := Geometry2D.clip_polygons(shape, band)
+			var inside: Array[PackedVector2Array] = []
+			for w in wide:
+				inside.append_array(Geometry2D.intersect_polygons(shape, w))
+			if rest.is_empty() or inside.is_empty() or _holed(inside) or _holed(rest):
+				left.append(shape)
+				continue
+			out.append_array(inside)
+			left.append_array(rest)
+		shapes = left
 	out.append_array(shapes)
 	return out
 
@@ -656,14 +701,18 @@ func _fill(kind: int, shape: PackedVector2Array, up: float, again := true) -> vo
 		var b := clean[(i + 1) % clean.size()]
 		var axis := 1 if absf(a.x - b.x) < 0.002 else 0 if absf(a.y - b.y) < 0.002 else -1
 		if axis >= 0:
-			# Tiles meet here. Both split the edge at the same places, or hairline gaps show.
+			# Tiles meet here. Both split the edge at the same places, or gaps show. Where the ground bends, open
+			# ground needs the places in between too: on a cliff, the gap would be as tall as the cliff.
 			ring.append(a)
 			var way := signf(b[axis] - a[axis])
-			var at := (floorf(a[axis] / step) + 1.0 if way > 0.0 else ceilf(a[axis] / step) - 1.0) * step
+			var at := (floorf(a[axis] / STEP) + 1.0 if way > 0.0 else ceilf(a[axis] / STEP) - 1.0) * STEP
 			while (b[axis] - at) * way > 0.02:
 				if (at - a[axis]) * way > 0.02:
-					ring.append(a.lerp(b, (at - a[axis]) / (b[axis] - a[axis])))
-				at += step * way
+					var p := a
+					p[axis] = at
+					if step == STEP or posmod(roundi(at / STEP), 2) == 0 or _bends(p, axis):
+						ring.append(p)
+				at += STEP * way
 			continue
 		var many := ceili(a.distance_to(b) / step - 0.01)
 		for k in maxi(many, 1):
@@ -679,11 +728,31 @@ func _fill(kind: int, shape: PackedVector2Array, up: float, again := true) -> vo
 		order = _loosely(ring)
 	var tall := PackedVector3Array()
 	for p in ring:
-		tall.append(Vector3(p.x, ground(p) + up, p.y))
+		# Open ground is split the same on both sides, so only streets need to reach across.
+		var at := _lapped(p) if kind < CURB else p
+		tall.append(_up(at, ground(at) + up))
 	var into := spots[kind]
 	for i in order:
 		into.append(tall[i])
 	spots[kind] = into
+
+
+## Whether the ground isn't straight between the two spots a step before and after this one.
+func _bends(p: Vector2, axis: int) -> bool:
+	var off := Vector2.ZERO
+	off[axis] = STEP
+	return absf(ground(p) * 2.0 - ground(p - off) - ground(p + off)) > 0.02
+
+
+## A spot on the edge of the tile, moved a little into the next one. Any other spot stays where it is.
+func _lapped(p: Vector2) -> Vector2:
+	var out := p
+	for axis in 2:
+		if absf(p[axis] - _tile.position[axis]) < 0.003:
+			out[axis] -= LAP
+		elif absf(p[axis] - _tile.end[axis]) < 0.003:
+			out[axis] += LAP
+	return out
 
 
 ## Triangles for a shape that can't be cut the clean way.
