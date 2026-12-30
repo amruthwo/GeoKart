@@ -49,7 +49,12 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 
 	var slip := 1.0 - minf(kart.hold_of(false) / 9.0, 1.0)   # 0 on a dry road
 	var ahead := kart.hit.dist + 8.0 + kart.speed * 0.32
-	var to := track.point_at(ahead) + track.right_at(ahead) * _aim - kart.pos
+	var lane := _aim
+	var spot := track.point_at(ahead) + track.right_at(ahead) * lane
+	while not track.areas.is_empty() and absf(lane) > 0.3 and track.off_street(Vector2(spot.x, spot.z)) > -1.3:
+		lane *= 0.7       # streets differ in width
+		spot = track.point_at(ahead) + track.right_at(ahead) * lane
+	var to := spot - kart.pos
 	var error := wrapf(atan2(-to.x, -to.z) - soon(kart, 0.06 + 0.3 * slip), -PI, PI)
 	var input := KartInput.new()
 	input.steer = clampf(-error * 3.0, -1, 1)

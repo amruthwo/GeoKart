@@ -174,7 +174,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 	_update_height(dt)
 	_update_lap(before, track)
 
-	on_grass = absf(hit.lateral) > track.half_width
+	on_grass = absf(hit.lateral) > track.half_width if track.areas.is_empty() else track.off_street(Vector2(pos.x, pos.z)) > 0.0
 	on_dirt = not on_grass and track.unpaved(hit.index)
 	for pad in track.pads:
 		if pos.y - hit.height < 0.7 and absf(hit.dist - pad) < 2.5 and absf(hit.lateral) < 3.0:
@@ -391,6 +391,14 @@ func _update_speed(input: KartInput, dt: float) -> void:
 
 
 func _collide_walls(track: Track) -> void:
+	if not track.areas.is_empty():
+		var past := track.past_wall(Vector2(pos.x, pos.z), BODY)
+		if past != Vector2.ZERO:
+			pos -= Vector3(past.x, 0, past.y)
+			hit = track.locate(pos, hit.index)
+			past = past.normalized()
+			_glance(Vector3(past.x, 0, past.y))
+		return
 	var limit := track.half_width + track.verge - BODY
 	if absf(hit.lateral) <= limit:
 		return
@@ -399,12 +407,17 @@ func _collide_walls(track: Track) -> void:
 	hit.height += hit.bank * (side * limit - hit.lateral)
 	hit.tilt += hit.bank * (side * limit - hit.lateral)
 	hit.lateral = side * limit
+	_glance(hit.right * side)
+
+
+## Slides along a wall, given the way that leads out through it.
+func _glance(out: Vector3) -> void:
 	var dir := Vector3(-sin(travel), 0, -cos(travel)) * signf(speed)
-	var into := dir.dot(hit.right) * side
+	var into := dir.dot(out)
 	if into <= 0.0:
 		return
 	# Glance along the wall, and lose more speed the more head-on the hit is.
-	var along := dir - hit.right * side * into * 1.25
+	var along := dir - out * into * 1.25
 	along = along.normalized() * signf(speed)
 	travel = atan2(-along.x, -along.z)
 	yaw = lerp_angle(yaw, travel, 0.25)

@@ -25,7 +25,18 @@ var lap_length := 0.0  ## meters from start to finish
 var dirt := PackedByteArray()  ## 1 where the road isn't paved. Empty when it all is
 var snowy := false             ## whether it ever snows here
 var weather := 0               ## a Weather kind, chosen for each race
+var real := {}  ## for races on real streets: what to draw, and the streets that can be driven on
+var areas: Array[Area] = []
 var city := {}  ## buildings, ground and landmarks for tracks made from real places
+
+
+## A piece of street that can be driven on. Where two of them cross, the crossing is open.
+class Area:
+	var from := Vector2.ZERO
+	var way := Vector2.RIGHT
+	var long := 0.0
+	var half := 0.0
+	var verge := 0.0
 
 
 class Hit:
@@ -63,6 +74,16 @@ static func from_data(data: Dictionary) -> Track:
 	track.name = data["name"]
 	track.half_width = float(data["width"]) / 2.0
 	track.verge = float(data["verge"])
+	track.real = data.get("real", {})
+	for a: Array in track.real.get("areas", []):
+		var area := Area.new()
+		area.from = Vector2(a[0], a[1])
+		var run := Vector2(a[2], a[3]) - area.from
+		area.long = run.length()
+		area.way = run / area.long
+		area.half = a[4]
+		area.verge = a[5]
+		track.areas.append(area)
 	var points := PackedVector3Array()
 	for p in data["points"]:
 		points.append(Vector3(p[0], p[1], p[2]))
@@ -87,7 +108,8 @@ static func from_data(data: Dictionary) -> Track:
 	for f in data.get("boost_pads", []):
 		track.pads.append(float(f) * track.length)
 	Ground.settle(track)
-	track._find_jumps()
+	if track.areas.is_empty():
+		track._find_jumps()
 	track.snowy = Weather.snows_on(data)
 	return track
 
@@ -119,7 +141,35 @@ func _build(points: PackedVector3Array) -> void:
 		rights.append(Vector3(-along.z, 0, along.x).normalized())
 		dists.append(length)
 		length += _flat(centers[step_index(i, 1, count)] - centers[i]).length()
-	_build_banks()
+	if areas.is_empty():
+		_build_banks()
+	else:
+		banks.resize(size())     # Real streets are flat.
+
+
+## How far off the pavement a spot is, or below zero on it. Only for races on real streets.
+func off_street(at: Vector2) -> float:
+	var best := INF
+	for a in areas:
+		var u := (at - a.from).dot(a.way)
+		best = minf(best, maxf(maxf(-u, u - a.long), absf((at - a.from).cross(a.way)) - a.half))
+	return best
+
+
+## How to get back within the walls, for something this wide: the way out through the nearest wall, times how far past it.
+func past_wall(at: Vector2, room: float) -> Vector2:
+	var best := INF
+	var out := Vector2.ZERO
+	for a in areas:
+		var u := (at - a.from).dot(a.way)
+		var across := Vector2(-a.way.y, a.way.x)
+		var v := (at - a.from).dot(across)
+		var ends := maxf(-u, u - a.long)
+		var sides := absf(v) - a.half - a.verge
+		if maxf(ends, sides) < best:
+			best = maxf(ends, sides)
+			out = across * signf(v) if sides > ends else a.way * (1.0 if u > a.long - u else -1.0)
+	return out * (best + room) if best > -room else Vector2.ZERO
 
 
 ## Tilts corners toward their inside. Real streets are flat, but this reads better at kart speed.

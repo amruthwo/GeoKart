@@ -362,11 +362,15 @@ func _build_jumps() -> void:
 		add_child(node)
 
 
+func _arch_reach() -> float:
+	return track.half_width + track.verge + 0.6
+
+
 func _build_arch(dist: float) -> void:
 	var arch := Node3D.new()
 	arch.transform = _on_road(dist)
 	add_child(arch)
-	var x := track.half_width + track.verge + 0.6
+	var x := _arch_reach()
 	for part: Array in [
 		[Vector3(0.7, 10, 0.7), Vector3(-x, 5, 0)], [Vector3(0.7, 10, 0.7), Vector3(x, 5, 0)],
 		[Vector3(x * 2 + 0.7, 2.6, 0.5), Vector3(0, 9.0, 0)],
