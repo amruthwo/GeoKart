@@ -17,6 +17,8 @@ var _traffic: Array[Node3D] = []
 
 ## Height of the town's hills. tools/make_test_town.py has the same rule.
 func _land(x: float, z: float) -> float:
+	if not track.real.has("hills"):
+		return 0.0     # everything comes with its height
 	var h: Dictionary = track.real["hills"]
 	var a := _share(x, h["x"], h["hx"])
 	var b := _share(z, h["z"], h["hz"])
@@ -50,6 +52,8 @@ var _cuts := {}
 
 
 func _splits(axis: String, from: float, to: float) -> PackedFloat32Array:
+	if not track.real.has("hills"):
+		return PackedFloat32Array([from, to])
 	if not _cuts.has(axis):
 		var h: Dictionary = track.real["hills"]
 		var all := PackedFloat32Array()
@@ -111,6 +115,9 @@ func _flat_box(r: Array, y: float, tone: Color, by := 60.0) -> void:
 
 
 func _build_ground() -> void:
+	if track.real.has("mesh"):
+		super()
+		return
 	_dirty()
 	_flat_box([-1500, -1500, 1500, 1500], -0.35, GRASS, 300.0)
 	_drape(track.real["town"][0], 40.0, track.real["town"][2], track.real["town"][1], -0.1, GRASS)
@@ -128,6 +135,35 @@ static func _spots(flat: Array) -> Array[Vector3]:
 
 
 func _build_road() -> void:
+	if track.real.has("mesh"):
+		_lay_mesh()
+	else:
+		_lay_town()
+	_paint_lines()
+
+
+## A real neighbourhood: triangles made by tools/make_real_city.py.
+func _lay_mesh() -> void:
+	const TONES := [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
+	for part: Array in track.real["mesh"]:
+		_dirty()
+		var spots := _spots(part.slice(1))
+		_tool.set_color(TONES[part[0]])
+		_tool.set_uv(Vector2(0, 1))
+		for i in range(0, spots.size(), 3):
+			var up := (spots[i + 1] - spots[i]).cross(spots[i + 2] - spots[i]).normalized()
+			_tool.set_normal(up if up.y >= 0.0 else -up)
+			for k in 3:
+				_tool.add_vertex(spots[i + k])
+			if i % 24000 == 23997:
+				_finish()
+				_dirty()
+				_tool.set_color(TONES[part[0]])
+				_tool.set_uv(Vector2(0, 1))
+		_finish()
+
+
+func _lay_town() -> void:
 	_dirty()
 	var t: Array = track.real["town"]
 	_drape(t[0], t[1], t[2], t[3], 0.0, ASPHALT)
@@ -187,6 +223,9 @@ func _build_road() -> void:
 				_face([a, c, c - UP * 0.12, a - UP * 0.12], out, CURB)
 				_face([a, c, c - out * 0.22, a - out * 0.22], UP, CURB, 1.0)
 	_finish()
+
+
+func _paint_lines() -> void:
 	_dirty()
 	var many := 0
 	for l: Array in track.real["lines"]:
@@ -217,7 +256,7 @@ func _build_road() -> void:
 ## Concrete along the freeway and its ramps, and low fences between buildings in town.
 func _build_walls() -> void:
 	_dirty()
-	for flat: Array in track.real["rails"]:
+	for flat: Array in track.real.get("rails", []):
 		var p := _spots(flat)
 		for i in p.size() - 1:
 			var out := Vector3(-(p[i + 1].z - p[i].z), 0, p[i + 1].x - p[i].x).normalized() * 0.16
@@ -225,7 +264,14 @@ func _build_walls() -> void:
 			for s: float in [-1.0, 1.0]:
 				_face([p[i] + out * s * 1.7, p[i + 1] + out * s * 1.7, p[i + 1] + out * s + top, p[i] + out * s + top], out.normalized() * s, CONCRETE)
 			_face([p[i] - out + top, p[i + 1] - out + top, p[i + 1] + out + top, p[i] + out + top], UP, CONCRETE * 1.15)
-	for f: Array in track.real["fences"]:
+	for f: Array in track.real.get("walls", []):
+		var a := Vector3(f[0], f[1], f[2])
+		var c := Vector3(f[3], f[4], f[5])
+		var out := Vector3(-(c.z - a.z), 0, c.x - a.x).normalized() * 0.14
+		for s: float in [-1.0, 1.0]:
+			_face([a + out * s - UP * 0.3, c + out * s - UP * 0.3, c + out * s + UP, a + out * s + UP], out.normalized() * s, Color(0.55, 0.5, 0.43))
+		_face([a - out + UP, c - out + UP, c + out + UP, a + out + UP], UP, CURB)
+	for f: Array in track.real.get("fences", []):
 		var line := _bends(Vector3(f[0], 0.1, f[1]), Vector3(f[2], 0.1, f[3]))
 		for k in line.size() - 1:
 			var a := line[k]
@@ -246,7 +292,7 @@ func _build_ends() -> void:
 
 
 func _arch_reach() -> float:
-	return 13.0
+	return track.real.get("arch", 13.0)
 
 
 func _build_arrows() -> void:
@@ -261,7 +307,7 @@ func _build_extras() -> void:
 	_build_trees()
 	_close_streets()
 	_build_signals()
-	for g: Array in track.real["gantries"]:
+	for g: Array in track.real.get("gantries", []):
 		var node := Node3D.new()
 		node.basis = _facing(Vector3(-g[3], 0, -g[4]))
 		node.position = Vector3(g[0], g[1], g[2])
@@ -273,6 +319,12 @@ func _build_extras() -> void:
 	rng.seed = 21
 	const PAINTS: Array[Color] = [Color(0.92, 0.92, 0.94), Color(0.2, 0.22, 0.28), Color(0.75, 0.16, 0.16), Color(0.2, 0.4, 0.75), Color(0.68, 0.7, 0.74), Color(0.95, 0.75, 0.15)]
 	for c: Array in track.real["parked"]:
+		if c.size() > 5:
+			var way := Vector3(c[2], c[5], c[3]).normalized()
+			var over := UP.cross(way).normalized()
+			cars.append(Transform3D(Basis(over, way.cross(over), way), Vector3(c[0], c[4], c[1])))
+			paints.append(PAINTS[rng.randi() % 6])
+			continue
 		var ahead := Vector3(c[2], _land(c[0] + c[2], c[1] + c[3]) - _land(c[0] - c[2], c[1] - c[3]), c[3])
 		ahead = Vector3(c[2], ahead.y / 2.0, c[3]).normalized()
 		var beside := UP.cross(ahead).normalized()
@@ -285,11 +337,11 @@ func _build_extras() -> void:
 	for p: Array in track.real["props"]:
 		if not spots.has(p[0]):
 			spots[p[0]] = [] as Array[Transform3D]
-		spots[p[0]].append(Transform3D(Basis(UP, p[3]), Vector3(p[1], 0.1 + _land(p[1], p[2]), p[2])))
+		spots[p[0]].append(Transform3D(Basis(UP, p[3]), Vector3(p[1], 0.1 + (p[4] if p.size() > 4 else _land(p[1], p[2])), p[2])))
 	for kind: String in spots:
 		_stamp(Roadside.make(kind, _dark()), spots[kind], false, 160.0)
 	# Life goes on over on the other side of the freeway.
-	for k in 14:
+	for k in 14 if track.real.has("strips") else 0:
 		var car := Node3D.new()
 		add_child(car)
 		var before := get_child_count()
@@ -299,6 +351,13 @@ func _build_extras() -> void:
 		car.position = Vector3(-850.0 + k * 122.0 + rng.randf_range(-30.0, 30.0), 7.02, -28.0 + (k % 4 - 1.5) * 4.8)
 		car.set_meta("pace", 24.0 + (k % 4) * 1.5)
 		_traffic.append(car)
+	if track.city.has("sea"):
+		var water := PlaneMesh.new()
+		water.size = Vector2(5000, 5000)
+		var wet := ShaderMaterial.new()
+		wet.shader = load("res://scripts/water.gdshader")
+		water.material = wet
+		SetPieces.add(self, water, Vector3(track.centers[0].x, track.city["sea"], track.centers[0].z))
 	_build_horizon()
 	_build_birds()
 
@@ -315,7 +374,7 @@ func _process(dt: float) -> void:
 func _turned(list: Array) -> Array[Transform3D]:
 	var out: Array[Transform3D] = []
 	for p: Array in list:
-		out.append(Transform3D(_facing(Vector3(-p[2], 0, -p[3])), Vector3(p[0], _land(p[0], p[1]), p[1])))
+		out.append(Transform3D(_facing(Vector3(-p[2], 0, -p[3])), Vector3(p[0], p[4] if p.size() > 4 else _land(p[0], p[1]), p[1])))
 	return out
 
 
@@ -357,7 +416,7 @@ func _build_signals() -> void:
 	var case := SetPieces.paint(Color(0.85, 0.6, 0.08), 0.2)
 	for s: Array in track.real["signals"]:
 		var node := Node3D.new()
-		node.transform = Transform3D(_facing(Vector3(-s[2], 0, -s[3])), Vector3(s[0], 0.1 + _land(s[0], s[1]), s[1]))
+		node.transform = Transform3D(_facing(Vector3(-s[2], 0, -s[3])), Vector3(s[0], 0.1 + (s[6] if s.size() > 6 else _land(s[0], s[1])), s[1]))
 		add_child(node)
 		var reach: float = s[4]
 		SetPieces.box(node, Vector3(0.26, 6.6, 0.26), Vector3(0, 3.3, 0), steel)

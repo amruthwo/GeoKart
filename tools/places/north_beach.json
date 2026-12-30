@@ -1,0 +1,9 @@
+{
+  "name": "Real San Francisco",
+  "region": "bayarea",
+  "center": [37.7980, -122.4090],
+  "route": ["Columbus Avenue", "Washington Street", "Taylor Street", "Union Street"],
+  "start": [37.7994, -122.4088],
+  "pads": [0.4, 0.62],
+  "landmarks": [["coit", 37.80239, -122.40582, 16, -1.136], ["pyramid", 37.79516, -122.40279, 30, -2.263], ["church", 37.80150, -122.41010, 12, 0.16]]
+}
