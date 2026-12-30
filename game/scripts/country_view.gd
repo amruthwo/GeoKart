@@ -293,7 +293,7 @@ func _build_walls() -> void:
 			var turn := Basis(UP, atan2(ways[0].x, ways[0].z))
 			if kind == Edge.RAIL or kind == Edge.FENCE:
 				# The side of the road, for whoever sees it from further down the hill.
-				_face([feet[0] + UP * 0.02, feet[1] + UP * 0.02, feet[1] - UP * 1.8, feet[0] - UP * 1.8], ways[0], rock * 1.3)
+				_face([feet[0] - UP * 0.03, feet[1] - UP * 0.03, feet[1] - UP * 1.8, feet[0] - UP * 1.8], ways[0], rock * 1.3, 0.0, 0.8)
 			match kind:
 				Edge.RAIL:
 					# A steel beam with a fold along the middle.
