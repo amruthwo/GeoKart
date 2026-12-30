@@ -114,6 +114,7 @@ var _trees: Array = []
 var _parked: Array = []
 var _crowds: Array = []
 var _on_walks: Array = []
+var _rules := {}            ## how streets are painted there, from Region.ROADS
 var _props: Array = []
 
 
@@ -1852,6 +1853,8 @@ func _paint_street(i: int) -> void:
 	var c := _chains[i]
 	if c.half < 3.4:
 		return
+	var rules := _road_rules()
+	var keep := -1.0 if rules["left"] else 1.0
 	var ends := PackedFloat32Array()
 	for e in 2:
 		var s := c.paint[e]
@@ -1863,11 +1866,24 @@ func _paint_street(i: int) -> void:
 				func(off: float) -> bool: return ground.on_race(c.at(from + way * (s + on)) + c.side(from + way * (s + on)) * off, 0.3)))
 		if many > 2 and s + 7.0 < c.long / 2.0 and clear:
 			var bars := int(c.half * 2.0 / 1.3)
-			for k in bars:
-				var off := -c.half + 0.65 + k * (c.half * 2.0 - 1.3) / maxi(bars - 1, 1)
-				_stroke(0, 0.55, c, from + way * (s + 0.5), off, from + way * (s + 3.1), off)
-			# Whoever comes toward the crossing keeps to the right and stops here.
-			_stroke(0, 0.5, c, from + way * (s + 4.4), -way * 0.3, from + way * (s + 4.4), -way * (c.half - 0.3))
+			if rules["cross"] == "zebra":
+				for k in bars:
+					var off := -c.half + 0.65 + k * (c.half * 2.0 - 1.3) / maxi(bars - 1, 1)
+					_stroke(0, 0.55, c, from + way * (s + 0.5), off, from + way * (s + 3.1), off)
+			else:
+				for at: float in [s + 0.6, s + 3.0]:
+					if rules["cross"] == "lines":
+						_stroke(0, 0.16, c, from + way * at, 0.2 - c.half, from + way * at, c.half - 0.2)
+						continue
+					for k in bars:
+						var off := -c.half + 0.65 + k * (c.half * 2.0 - 1.3) / maxi(bars - 1, 1)
+						_stroke(0, 0.24, c, from + way * at, off - 0.12, from + way * at, off + 0.12)
+			# Whoever comes toward the crossing keeps to their side and stops here.
+			_stroke(0, 0.5 if keep > 0.0 else 0.35, c, from + way * (s + 4.4), -way * keep * 0.3, from + way * (s + 4.4), -way * keep * (c.half - 0.3))
+			if rules["diamond"] and c.half > 4.6 and s + 24.0 < c.long / 2.0:
+				var mid := -way * keep * minf(c.half / 2.0, 3.0)
+				for tip: Array in [[17.0, 0.0, 19.5, 0.75], [19.5, 0.75, 22.0, 0.0], [22.0, 0.0, 19.5, -0.75], [19.5, -0.75, 17.0, 0.0]]:
+					_stroke(0, 0.2, c, from + way * (s + tip[0]), mid + tip[1], from + way * (s + tip[2]), mid + tip[3])
 			ends.append(s + 5.2)
 		else:
 			ends.append(s if many > 2 else 0.0)
@@ -1875,15 +1891,32 @@ func _paint_street(i: int) -> void:
 	var b := c.long - ends[1]
 	if b - a < 6.0 or not _close_to_lap(c, 110.0):
 		return
-	if c.half > 4.6:
+	if c.half > 4.6 and rules["solid"]:
 		for off: float in [-0.17, 0.17]:
 			_stroke(1, 0.13, c, a, off, b, off)
+	elif c.half > 4.6:
+		var q := a + 1.0
+		while q < b - 1.0:
+			_stroke(1, 0.15, c, q, 0.0, minf(q + 3.0, b), 0.0)
+			q += 7.0
 	if c.half > 6.5:
 		for off: float in [-c.half + 2.2, c.half - 2.2]:
+			var tint := 3 if rules["bay"] == "blue" else 0
+			if rules["bay"] != "ticks":
+				_stroke(tint, 0.1, c, a + 3.5, off, maxf(b - 3.5, a + 3.6), off)
 			var q := a + 3.5
 			while q < b - 3.0:
-				_stroke(0, 0.12, c, q, off, q, signf(off) * (c.half - 0.2))
+				_stroke(tint, 0.12, c, q, off, q, signf(off) * (c.half - 0.2))
 				q += 7.0
+	elif rules["curb"]:
+		for off: float in [0.55 - c.half, 0.3 - c.half, c.half - 0.3, c.half - 0.55]:
+			_stroke(4, 0.09, c, a, off, b, off)
+
+
+func _road_rules() -> Dictionary:
+	if _rules.is_empty():
+		_rules = Region.roads(place["region"])
+	return _rules
 
 
 func _close_to_lap(c: Chain, d: float) -> bool:
@@ -1926,7 +1959,9 @@ func _paint_arrows(_n: int) -> void:
 			if s > c.long - 6.0:
 				continue
 			s = c.long - s if f else s
-			var off := fwd * m * (c.half - 2.2) * (0.72 if m > 0.0 else 0.3)
+			# In the lane people drive in: by the curb for a turn to that side, by the middle line for the other.
+			var hand := -1.0 if _road_rules()["left"] else 1.0
+			var off := fwd * hand * (c.half - 2.2) * (0.72 if m == hand else 0.42)
 			_stroke(0, 0.3, c, s - fwd * 2.2, off, s + fwd * 0.9, off)
 			_stroke(0, 0.3, c, s + fwd * 0.76, off, s + fwd * 0.76, off + fwd * m * 0.9)
 			var face: Array = [0]
@@ -1950,7 +1985,7 @@ func _hang_signals(_n: int) -> void:
 			continue
 		var line := _ordered(r)
 		var u := (line[-1] - line[-2]).normalized()
-		var right := Vector2(-u.y, u.x)
+		var right := Vector2(-u.y, u.x) * (-1.0 if _road_rules()["left"] else 1.0)     # the side people drive on
 		var want: Vector2 = _spot[n] + u * (wide.half + 2.0) + right * (c.half + 1.7)
 		if _signals.any(func(s: Array) -> bool: return want.distance_to(Vector2(s[0], s[1])) < 25.0):
 			continue
@@ -1999,7 +2034,8 @@ func _line_street(i: int) -> void:
 		for m: float in [-1.0, 1.0]:
 			var p := c.at(s) + side * m * (c.half - 1.15)
 			if _rng.randf() < 0.6 and to_lap(p) > 17.0 and not _drivable(p) and p.distance_to(_spot[c.a]) >= 15.0 and p.distance_to(_spot[c.b]) >= 15.0:
-				_parked.append([_r(p.x), _r(p.y), _r(side.y * m, 0.001), _r(-side.x * m, 0.001), _r(c.rise(s)), _r((c.rise(s + 1.0) - c.rise(s - 1.0)) / 2.0 * m, 0.001)])
+				var ahead := -m if _road_rules()["left"] else m
+				_parked.append([_r(p.x), _r(p.y), _r(side.y * ahead, 0.001), _r(-side.x * ahead, 0.001), _r(c.rise(s)), _r((c.rise(s + 1.0) - c.rise(s - 1.0)) / 2.0 * ahead, 0.001)])
 		s += 6.2
 
 

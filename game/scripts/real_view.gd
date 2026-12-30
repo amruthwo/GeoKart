@@ -10,6 +10,7 @@ const GRASS := Color(0.13, 0.25, 0.07)
 const EARTH := Color(0.16, 0.24, 0.08)
 const PAINT_WHITE := Color(0.82, 0.82, 0.8)
 const PAINT_YELLOW := Color(0.9, 0.58, 0.05)
+const PAINT_BLUE := Color(0.12, 0.33, 0.68)
 const RAIL := 0.95
 const SQUARE := 100.0    ## streets are drawn in squares this large
 
@@ -309,7 +310,7 @@ func _paint_lines() -> void:
 		var side := Vector3(-(c.z - a.z), 0, c.x - a.x).normalized() * float(l[1]) / 2.0
 		var line := _bends(a, c)
 		for k in line.size() - 1:
-			_face([line[k] - side, line[k + 1] - side, line[k + 1] + side, line[k] + side], UP, RAILS if l[0] == 2 else PAINT_YELLOW if l[0] == 1 and yellow else PAINT_WHITE, 1.0, 0.0)
+			_face([line[k] - side, line[k + 1] - side, line[k + 1] + side, line[k] + side], UP, [PAINT_WHITE, PAINT_YELLOW if yellow else PAINT_WHITE, RAILS, PAINT_BLUE, PAINT_YELLOW][int(l[0])], 1.0, 0.0)
 		many += 1
 		if many % 700 == 0:
 			_finish()
@@ -495,6 +496,7 @@ func _build_signals() -> void:
 	var family := Region.root(region)
 	var america := family in ["america", "mountainwest", "southwest", "pacificcoast"]
 	var arms := america or family in ["latin", "eastasia", "oceania"]
+	var hand := -1.0 if Region.roads(region)["left"] else 1.0     # they stand on the side people drive on
 	var steel := SetPieces.paint(Color(0.32, 0.34, 0.36) if arms else Color(0.13, 0.13, 0.15), 0.1)
 	var case := SetPieces.paint(Color(0.85, 0.6, 0.08) if america else Color(0.62, 0.65, 0.66) if family == "eastasia" else Color(0.05, 0.05, 0.06), 0.2)
 	for s: Array in track.real["signals"]:
@@ -505,18 +507,18 @@ func _build_signals() -> void:
 		if not arms:
 			# On a post at the curb, as in Europe.
 			SetPieces.box(node, Vector3(0.16, 4.3, 0.16), Vector3(0, 2.15, 0), steel)
-			_lights(node, Vector3(-0.42, 3.5, 0.1), false, case)
+			_lights(node, Vector3(-0.42 * hand, 3.5, 0.1), false, case)
 			_name_plate(node, s[5], Vector3(0.1, 4.75, 0.1), region, family)
 			continue
 		SetPieces.box(node, Vector3(0.26, 6.6, 0.26), Vector3(0, 3.3, 0), steel)
-		SetPieces.box(node, Vector3(reach, 0.18, 0.18), Vector3(-reach / 2.0, 6.3, 0), steel)
+		SetPieces.box(node, Vector3(reach, 0.18, 0.18), Vector3(-reach / 2.0 * hand, 6.3, 0), steel)
 		for x: float in [reach - 0.6, reach * 0.5] if america else [reach - 1.0]:
-			_lights(node, Vector3(-x, 5.9, 0.15), family == "eastasia", case)
+			_lights(node, Vector3(-x * hand, 5.9, 0.15), family == "eastasia", case)
 		if america:
 			SetPieces.box(node, Vector3(3.2, 0.72, 0.08), Vector3(-2.1, 5.75, 0.2), SetPieces.paint(RoadSign.color(region, false), 0.4))
 			_write(node, s[5], Vector3(-2.1, 5.75, 0.26), 3.0, Color.WHITE)
 		else:
-			_name_plate(node, s[5], Vector3(-2.3, 5.72, 0.16), region, family)
+			_name_plate(node, s[5], Vector3(-2.3 * hand, 5.72, 0.16), region, family)
 
 
 ## Red, yellow and green, on top of each other or side by side.

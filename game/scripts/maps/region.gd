@@ -453,9 +453,40 @@ static func _ball(lat: float, lon: float) -> Vector3:
 
 
 ## The complete style a place grew from.
+## How streets are painted and used. A place has what its base has, except for what's listed here.
+## "left": traffic keeps to the left. "yellow": the line in the middle. "solid": that line is double and unbroken.
+## "cross": crossings are a zebra, two rows of dots, or two lines. "bay": parking has short ticks, or white or blue boxes.
+## "curb": double yellow lines where nobody may park. "diamond": a warning on the road before crossings.
+const ROADS := {
+	"america": {"yellow": true, "solid": true, "bay": "ticks"}, "mountainwest": {"yellow": true, "solid": true, "bay": "ticks"},
+	"southwest": {"yellow": true, "solid": true, "bay": "ticks"}, "pacificcoast": {"yellow": true, "solid": true, "bay": "ticks"},
+	"latin": {"yellow": true, "solid": true, "bay": "ticks"}, "hawaii": {"yellow": true, "solid": true, "bay": "ticks"}, "quebec": {"yellow": true, "solid": true, "bay": "ticks"},
+	"chile": {"yellow": false, "solid": false, "bay": "white"}, "jamaica": {"yellow": false, "solid": false, "left": true}, "bahamas": {"left": true},
+	"britain": {"left": true, "cross": "dots", "curb": true}, "germany": {"cross": "lines"}, "rome": {"bay": "blue"}, "tuscany": {"bay": "blue"},
+	"sicily": {"bay": "blue"}, "naples": {"bay": "blue"}, "puglia": {"bay": "blue"}, "sardinia": {"bay": "blue"}, "venice": {"bay": "blue"},
+	"fjords": {"yellow": true}, "lofoten": {"yellow": true}, "cyprus": {"left": true},
+	"oceania": {"left": true, "cross": "lines"}, "southasia": {"left": true}, "tibet": {"left": false, "yellow": true},
+	"japan": {"left": true, "diamond": true}, "hongkong": {"left": true}, "beijing": {"yellow": true, "solid": true}, "shanghai": {"yellow": true, "solid": true},
+	"xinjiang": {"yellow": true, "solid": true}, "taiwan": {"yellow": true, "solid": true}, "korea": {"yellow": true, "solid": true},
+	"srilanka": {"left": true}, "thailand": {"left": true, "yellow": true}, "cambodia": {"left": false, "yellow": false},
+	"laos": {"left": false}, "myanmar": {"left": false}, "vietnam": {"yellow": true}, "java": {"left": true}, "bali": {"left": true}, "malaya": {"left": true},
+	"eastafrica": {"left": true}, "ethiopia": {"left": false}, "madagascar": {"left": false}, "southafrica": {"left": true},
+}
+
+
+## The road rules of a place, complete.
+static func roads(name: String) -> Dictionary:
+	var out: Dictionary = ROADS.get(name, {}).duplicate()
+	while PLACES.has(name):
+		name = PLACES[name]["base"]
+		out.merge(ROADS.get(name, {}))
+	out.merge({"left": false, "yellow": false, "solid": false, "cross": "zebra", "bay": "white", "curb": false, "diamond": false})
+	return out
+
+
 ## Whether the line in the middle of the road is yellow, as in the Americas.
 static func yellow_lines(name: String) -> bool:
-	return root(name) in ["america", "mountainwest", "southwest", "pacificcoast", "latin"]
+	return roads(name)["yellow"]
 
 
 static func root(name: String) -> String:
