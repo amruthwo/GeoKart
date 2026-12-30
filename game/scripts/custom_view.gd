@@ -643,7 +643,7 @@ func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 			var spot := k * 13 + int(run * 10.0)
 			if home:
 				pass
-			elif not porch and _luck(seed, spot + 20) < w["awnings"]:
+			elif not porch and _luck(seed, spot + 20) < w["awnings"] and _headroom(at.call(mid - 1.15, 1.98, 1.2), at.call(mid + 1.15, 1.98, 1.2)):
 				var canvas: Color = ([paint, Color(0.93, 0.88, 0.76), bright[seed % 5]][(seed + k) % 3] as Color) * dark
 				var stripes := 5 if (seed + k) % 2 else 1
 				for j in stripes:
@@ -652,7 +652,7 @@ func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 					var to := x + 2.3 / stripes
 					_quad(st, at.call(x, 2.72, 0.03), at.call(to, 2.72, 0.03), at.call(to, 2.2, 1.2), at.call(x, 2.2, 1.2), (Vector3.UP + o * 0.4).normalized(), cloth)
 					_quad(st, at.call(x, 2.2, 1.2), at.call(to, 2.2, 1.2), at.call(to, 1.98, 1.2), at.call(x, 1.98, 1.2), o, cloth.darkened(0.1))
-			elif _luck(seed, spot + 21) < w["boards"]:
+			elif _luck(seed, spot + 21) < w["boards"] and _headroom(at.call(mid - 1.15, 2.36, 0.2), at.call(mid + 1.15, 2.36, 0.2)):
 				var board: Color = bright[(seed + k * 3) % 5].lerp(paint, 0.35)
 				var ink := Color(0.2, 0.2, 0.26) if board.get_luminance() > 0.55 else Color(0.97, 0.95, 0.88)
 				_mark = 3.0
@@ -746,6 +746,11 @@ func _glyph(st: SurfaceTool, wall: Array, x: float, y: float, size: float, far: 
 		_quad(st, at.call(l, b, far), at.call(r, b, far), at.call(r, t, far), at.call(l, t, far), wall[3], tone)
 
 
+## Whether there's room to walk under something. On a steep street the sidewalk climbs past a building's awnings.
+func _headroom(_a: Vector3, _b: Vector3) -> bool:
+	return true
+
+
 ## Awnings and shop signs at street level, and whatever people here hang on their walls.
 func _dress_front(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
 	var middle := Vector2.ZERO
@@ -775,13 +780,13 @@ func _dress_front(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 		for k in shops:
 			var pick := (seed + k * 3 + i) % 5
 			var x := (k + 0.5) * run / shops - 1.9
-			if pick < 3:
+			if pick < 3 and _headroom(at.call(x, 1.95, 1.3), at.call(x + 3.8, 1.95, 1.3)):
 				var tone: Color = bright[(seed + k) % 5] * dark
 				for j in 6:
 					var stripe: Color = tone if j % 2 else Color(0.96, 0.94, 0.9) * dark
 					_quad(st, at.call(x + j * 0.63, 2.7, 0.05), at.call(x + j * 0.63 + 0.63, 2.7, 0.05), at.call(x + j * 0.63 + 0.63, 2.2, 1.3), at.call(x + j * 0.63, 2.2, 1.3), (Vector3.UP + o * 0.4).normalized(), stripe)
 					_quad(st, at.call(x + j * 0.63, 2.2, 1.3), at.call(x + j * 0.63 + 0.63, 2.2, 1.3), at.call(x + j * 0.63 + 0.63, 1.95, 1.3), at.call(x + j * 0.63, 1.95, 1.3), o, stripe)
-			if pick != 1:
+			if pick != 1 and _headroom(at.call(x + 0.2, 2.78, 0.2), at.call(x + 3.6, 2.78, 0.2)):
 				var sign: Color = bright[(seed + k + 2) % 5] * maxf(dark, 0.8)
 				plate.call(x + 0.2, 2.78, 3.4, 0.55, 0.12, sign)
 				for j in 4:

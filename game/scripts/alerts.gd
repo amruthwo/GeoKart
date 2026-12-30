@@ -15,6 +15,7 @@ var _danger := 0.0
 var _pull := 0.0       ## how close the slipstream is to a boost, from 0 to 1
 var _burst := 0.0      ## fades after the boost comes
 var _rush := 0.0       ## how far the lines have run
+var _astray := 0.0     ## how long the player has faced the wrong way
 
 
 func _ready() -> void:
@@ -37,6 +38,7 @@ func _process(dt: float) -> void:
 			_pull = 0.0
 		_pull = move_toward(_pull, share, dt * 4.0)
 		_burst = move_toward(_burst, 0.0, dt * 2.2)
+		_astray = move_toward(_astray, 1.4, dt) if backward(kart) else maxf(minf(_astray, 1.0) - dt * 4.0, 0.0)
 		_rush += dt * (0.9 + 2.6 * maxf(_pull, _burst))
 	queue_redraw()
 
@@ -52,6 +54,8 @@ func _draw() -> void:
 	if kart.red_time > 0.0 and not hunted and not race.karts.any(func(k: KartSim) -> bool: return race.hook_left(k, kart) < INF):
 		ItemArt.icon(self, Race.Item.RED, Vector2(size.x / 2.0, size.y * 0.25), 62.0)
 		Ink.text(self, "RED LIGHT! A BOOST RUNS IT", Vector2(size.x / 2.0, size.y * 0.25 + 92.0), 34, RED)
+	if _astray >= 1.0:
+		_draw_wrong_way(now)
 	if race.karts.size() < 2:
 		return
 	_draw_drone(kart)
@@ -93,6 +97,21 @@ func _draw_drone(kart: KartSim) -> void:
 			words = "BURST IT NOW!" if ready and wrapped else "WAIT FOR IT..." if wrapped else "RAISE YOUR BUBBLE WRAP"
 		_draw_ring(Race.Item.DRONE, (gap - Race.BURST_WINDOW) / Race.DRONE_LOCK, ready, words, ready and wrapped)
 		return
+
+
+## Facing back down the track. Spinning out doesn't count, and neither does backing away from a wall.
+static func backward(kart: KartSim) -> bool:
+	if kart.hit == null or kart.hit_time > 0.0 or not kart.grounded or kart.speed < -1.0:
+		return false
+	return Vector3(-sin(kart.yaw), 0, -cos(kart.yaw)).dot(kart.hit.forward) < -0.4
+
+
+func _draw_wrong_way(now: int) -> void:
+	var at := Vector2(size.x / 2.0, size.y * 0.4)
+	var wide := 250.0 + 8.0 * sin(now * 0.012)
+	Ink.plate(self, Rect2(at - Vector2(wide + 8.0, 58), Vector2(wide * 2.0 + 16.0, 116)), Color.WHITE)
+	Ink.plate(self, Rect2(at - Vector2(wide, 50), Vector2(wide * 2.0, 100)), RED if now % 700 < 450 else Ink.DARK)
+	Ink.text(self, "WRONG WAY!", at, 64)
 
 
 ## A hook reels somebody in: the same ring, and the moment to drop a cone or oil behind.

@@ -461,4 +461,4 @@ func _finish(path: PackedInt32Array, loop: bool) -> Dictionary:
 		how.append(_kind_of.get(Vector2i(mini(path[i], n), maxi(path[i], n)), GROUND) if loop or i < path.size() - 1 else GROUND)
 		if loop or i < path.size() - 1:
 			long += _star.get_point_position(path[i]).distance_to(_star.get_point_position(n))
-	return {"line": line, "kinds": how, "length": long, "loop": loop}
+	return {"line": line, "kinds": how, "length": long, "loop": loop, "ids": path}

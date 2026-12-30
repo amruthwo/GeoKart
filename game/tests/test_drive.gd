@@ -37,7 +37,21 @@ func _initialize() -> void:
 	_test_banking()
 	_test_assist()
 	_test_dirt()
+	_test_wrong_way(track)
 	quit(1 if failures else 0)
+
+
+func _test_wrong_way(track: Track) -> void:
+	var kart := KartSim.new()
+	kart.place(track, 40.0, 0.0)
+	var ahead := Alerts.backward(kart)
+	kart.yaw += PI
+	var turned := Alerts.backward(kart)
+	kart.speed = -5.0
+	var backing := Alerts.backward(kart)
+	kart.speed = 5.0
+	kart.hit_time = 0.5
+	check(not ahead and turned and not backing and not Alerts.backward(kart), "facing backward is the wrong way, but not when backing up or spinning out")
 
 
 ## Letting go of the wheel shouldn't end in the wall, and steering must still work.

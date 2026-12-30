@@ -25,6 +25,7 @@ class Chain:
 	var name := ""
 	var kind := ""
 	var paint := Vector2.ZERO       ## where the paint starts at both ends
+	var nodes := PackedInt64Array()
 	var hill := PackedFloat32Array()    ## heights every 2 m between the level parts, over a hill no crossing knows of
 	var lean := PackedFloat32Array()    ## heights every 2 m, for the race's streets
 
@@ -59,6 +60,7 @@ var place := {}
 var problem := ""               ## why there is no race, if there isn't
 var out := {}                   ## the finished track
 var ground := CityGround.new()
+var source: RefCounted          ## whoever gives the land's heights
 
 var _ways: Array = []           ## [ids, points, name, kind]
 var _houses: Array = []         ## [ring, height or 0, name, mosque]
@@ -227,6 +229,7 @@ func _cut_streets(_n: int) -> void:
 		var c := Chain.new()
 		c.a = ids[0]
 		c.b = ids[-1]
+		c.nodes = ids
 		c.name = p[1]
 		c.kind = p[2]
 		c.set_line(line)
@@ -246,7 +249,9 @@ func _gather() -> void:
 
 # --- The route
 func _find_route(_n: int) -> void:
-	if place.has("via"):
+	if place.has("ids"):
+		_route_by_ids()
+	elif place.has("via"):
 		_route_by_stops()
 	else:
 		_route_by_names()
@@ -361,6 +366,32 @@ func _shortest(from: int, to: int, used: Dictionary) -> Array:
 				came[m] = [c, c.a == n]
 				open[m] = cost
 	return []
+
+
+## Along a way already found, given as the spots it passes.
+func _route_by_ids() -> void:
+	var first := {}
+	for c in _chains:
+		first[Vector2i(c.a, c.nodes[1])] = [c, true]
+		first[Vector2i(c.b, c.nodes[-2])] = [c, false]
+	var ids: PackedInt64Array = place["ids"]
+	var n := ids.size()
+	var from := -1
+	for i in n:
+		if _at.has(ids[i]) and first.has(Vector2i(ids[i], ids[(i + 1) % n])):
+			from = i
+			break
+	if from < 0:
+		problem = "This way doesn't follow the streets."
+		return
+	var i := 0
+	while i < n:
+		var r: Variant = first.get(Vector2i(ids[(from + i) % n], ids[(from + i + 1) % n]))
+		if r == null:
+			problem = "This way leaves the streets on the ground."
+			return
+		_route.append(r)
+		i += (r[0] as Chain).nodes.size() - 1
 
 
 func _route_by_names() -> void:
@@ -518,8 +549,11 @@ static func simplify(line: PackedVector2Array, by: float) -> PackedVector2Array:
 func _smooth_route(_n: int) -> void:
 	var first := PackedInt32Array()
 	for i in _route.size():
-		if absf(_bend(i)[2]) > deg_to_rad(28.0) and _route[i - 1][0].name != _route[i][0].name:
+		var bend := absf(_bend(i)[2])
+		if bend > deg_to_rad(28.0) and (_route[i - 1][0].name != _route[i][0].name or bend > deg_to_rad(50.0)):
 			first.append(i)
+	if first.is_empty():
+		first.append(0)
 	for t in first.size():
 		var i := first[t]
 		var j := first[t + 1] if t + 1 < first.size() else first[0] + _route.size()
@@ -1084,9 +1118,21 @@ func _make_course(_n: int) -> void:
 			soft[i] = (_path[i - 1] + 2.0 * _path[i] + _path[(i + 1) % _path.size()]) / 4.0
 		_path = soft
 	var begin: Vector2 = place.get("start", _path[0])
+	# The grid needs a straight behind the line, and some road ahead before the first corner.
 	var from := 0
-	for i in _path.size():
-		if _path[i].distance_squared_to(begin) < _path[from].distance_squared_to(begin):
+	var least := INF
+	var n := _path.size()
+	for i in n:
+		var room := 1.0
+		for k in range(-12, 8):
+			var one := _path[(i + k + n) % n] - _path[(i + k - 1 + n) % n]
+			var two := _path[(i + k + 1 + n) % n] - _path[(i + k + n) % n]
+			if absf(one.angle_to(two)) > 0.06:
+				room = 0.0
+				break
+		var d := _path[i].distance_to(begin) + (1.0 - room) * 100000.0
+		if d < least:
+			least = d
 			from = i
 	_path = _path.slice(from) + _path.slice(0, from)
 	var d := 0.0
@@ -1111,6 +1157,21 @@ func _close(p: Vector2, out_to: Vector2, wide: float, way := 0) -> void:
 	_closures.append([_r(p.x), _r(ground.ground(p)), _r(p.y), _r(out_to.x, 0.0001), _r(out_to.y, 0.0001), _r(wide), way])
 
 
+## Where the outside edges of the two streets of a turn meet.
+func _outside(n: int) -> Vector2:
+	var t: Array = _turns[n]
+	var c: Chain = _route[t[0]][0]
+	var o: Chain = _route[(t[0] + 1) % _route.size()][0]
+	var u: Vector2 = t[1]
+	var v: Vector2 = t[2]
+	var m := signf(t[3])
+	var lv := Vector2(v.y, -v.x) * m    # away from the turn
+	var base := _spot[n] as Vector2 + Vector2(u.y, -u.x) * m * c.row
+	if absf(u.dot(lv)) > 0.05:
+		return base + u * ((_spot[n] as Vector2 + lv * o.row - base).dot(lv) / u.dot(lv))
+	return base
+
+
 func _make_areas(_n: int) -> void:
 	for r: Array in _route:
 		var c: Chain = r[0]
@@ -1121,7 +1182,9 @@ func _make_areas(_n: int) -> void:
 			for e in 2:
 				var n := (c.a if r[1] else c.b) if e == 0 else (c.b if r[1] else c.a)
 				if _turns.has(n) and k == (0 if e == 0 else line.size() - 2):
-					more[e] = c.row / maxf(absf(sin(_turns[n][3])), 0.4) + 3.0
+					# Just as far as the outside corner. Any further, and it would stick out behind the barricades.
+					var need := (_outside(n) - (_spot[n] as Vector2)).dot(-u if e == 0 else u)
+					more[e] = minf(c.row / maxf(absf(sin(_turns[n][3])), 0.4) + 3.0, maxf(need, 0.0) + 1.0)
 			var p: Vector2 = line[k] - u * more[0]
 			var q: Vector2 = line[k + 1] + u * more[1]
 			_areas.append([_r(p.x), _r(p.y), _r(q.x), _r(q.y), _r(c.half), _r(c.row - c.half)])
@@ -1130,21 +1193,18 @@ func _make_areas(_n: int) -> void:
 	for n: int in _turns:
 		var t: Array = _turns[n]
 		var c: Chain = _route[t[0]][0]
-		var o: Chain = _route[(t[0] + 1) % _route.size()][0]
 		var u: Vector2 = t[1]
 		var v: Vector2 = t[2]
 		var angle: float = t[3]
 		var m := signf(angle)
-		var lu := Vector2(u.y, -u.x) * m    # away from the turn
-		var lv := Vector2(v.y, -v.x) * m
-		var at: Vector2 = _spot[n]
-		# Where the outside edges of the two streets meet.
-		var base := at + lu * c.row
-		var corner := base
-		if absf(u.dot(lv)) > 0.05:
-			corner = base + u * ((at + lv * o.row - base).dot(lv) / u.dot(lv))
+		var corner := _outside(n)
 		var sharp := absf(sin(angle / 2.0)) / 0.7
-		var one := corner - u * 15.5 * minf(sharp, 1.3)
+		var back := 15.5 * minf(sharp, 1.3)
+		if absf(angle) > PI / 2.0:
+			# Past a right angle, the next street reaches out beyond this one's edge. Start where the two edges cross.
+			var o: Chain = _route[(t[0] + 1) % _route.size()][0]
+			back = maxf(back, 2.0 * o.row / maxf(absf(sin(angle)), 0.5) + 1.0)
+		var one := corner - u * back
 		var two := corner - u * 4.5 * minf(sharp, 1.0) + v * 11.0 * minf(sharp, 1.0)
 		if absf(angle) > deg_to_rad(100.0):
 			two = corner - u * 5.0 + v * 9.0

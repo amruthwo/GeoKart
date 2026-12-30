@@ -156,13 +156,20 @@ func _build_road() -> void:
 	_paint_lines()
 
 
+var _streets: CityGround
+
+
 ## A real neighbourhood: streets built here from their middle lines and widths.
 func _grow_streets() -> void:
-	var ground := CityGround.unpack(track.real["ground"])
-	ground.begin()
-	ground.work(INF)
-	for kind in ground.spots.size():
-		_lay_surface(kind, ground.spots[kind])
+	_streets = CityGround.unpack(track.real["ground"])
+	_streets.begin()
+	_streets.work(INF)
+	for kind in _streets.spots.size():
+		_lay_surface(kind, _streets.spots[kind])
+
+
+func _headroom(a: Vector3, b: Vector3) -> bool:
+	return _streets == null or minf(a.y - _streets.ground(Vector2(a.x, a.z)), b.y - _streets.ground(Vector2(b.x, b.z))) > 1.75
 
 
 ## The same as triangles made by tools/make_real_city.py.
