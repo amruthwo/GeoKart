@@ -25,8 +25,29 @@ class Street:
 	var half := 0.0                     ## from the middle to the curb
 	var level := Vector2.ZERO           ## how much at both ends belongs to the crossings
 	var stops := PackedFloat32Array()   ## where the surface bends
+	var ribbon := PackedVector2Array()  ## its outline up to the houses
 	var tall := PackedFloat32Array()    ## heights, evenly spaced from start to end
 	var race := false                   ## leads through its crossings; side streets start from its edge
+
+	func set_line(to: PackedVector2Array) -> void:
+		line = to
+		runs = PackedFloat32Array()
+		runs.resize(line.size())
+		for i in range(1, line.size()):
+			runs[i] = runs[i - 1] + line[i - 1].distance_to(line[i])
+		long = runs[-1]
+
+	## How far along the point closest to this one is.
+	func project(p: Vector2) -> float:
+		var best := INF
+		var out := 0.0
+		for i in line.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(p, line[i], line[i + 1])
+			var d := q.distance_squared_to(p)
+			if d < best:
+				best = d
+				out = runs[i] + q.distance_to(line[i])
+		return out
 
 	func rise(s: float) -> float:
 		var f := clampf(s / long, 0.0, 1.0) * (tall.size() - 1)
@@ -45,7 +66,8 @@ class Street:
 
 var streets: Array[Street] = []
 var blend := 0.0           ## how far from the race's edge side streets keep to its height, 0 for level crossings
-var region := PackedVector2Array()
+var route := PackedVector2Array()   ## the lap; the surface reaches this far from it:
+var seen := 135.0
 var parks: Array[PackedVector2Array] = []
 var land := PackedFloat32Array()
 var land_from := Vector2.ZERO
@@ -71,13 +93,9 @@ var _known := {}
 
 func add(line: PackedVector2Array, row: float, half: float) -> Street:
 	var s := Street.new()
-	s.line = line
+	s.set_line(line)
 	s.row = row
 	s.half = half
-	s.runs.resize(line.size())
-	for i in range(1, line.size()):
-		s.runs[i] = s.runs[i - 1] + line[i - 1].distance_to(line[i])
-	s.long = s.runs[-1]
 	streets.append(s)
 	return s
 
@@ -96,8 +114,8 @@ static func _into(squares: Dictionary, box: Rect2, size: float, what: Variant) -
 				squares[key] = [what]
 
 
-## Call once everything is added.
-func begin() -> void:
+## Call once every street is added: makes heights known.
+func index() -> void:
 	for k in streets.size():
 		var s := streets[k]
 		for i in s.line.size() - 1:
@@ -109,18 +127,107 @@ func begin() -> void:
 			var box := Rect2(s.line[i], Vector2.ZERO).expand(s.line[i + 1])
 			_into(_near, box.grow(s.row + MARGIN + 1.0), HASH, n)
 			_into(_wide, box.grow(s.row + REACH), HASH * 4.0, n)
-		_lay_strip(s)
-	var box := Rect2(region[0], Vector2.ZERO)
-	for p in region:
+
+
+## Everything needed to build the surface again, small enough to keep in a track.
+func pack() -> Dictionary:
+	var some := []
+	for s in streets:
+		some.append({"p": _flat(s.line), "row": snappedf(s.row, 0.01), "half": snappedf(s.half, 0.01), "level": [snappedf(s.level.x, 0.01), snappedf(s.level.y, 0.01)],
+			"stops": _short(s.stops), "tall": _short(s.tall), "race": int(s.race)})
+	var crossings := {}
+	for square: Array in _discs.values():
+		for d: Array in square:
+			crossings[d] = true
+	var discs := []
+	for d: Array in crossings:
+		discs.append([snappedf(d[0].x, 0.01), snappedf(d[0].y, 0.01), snappedf(d[1], 0.01), snappedf(d[2], 0.01)])
+	# Of the land, only what's near enough to be built.
+	var box := Rect2(route[0], Vector2.ZERO)
+	for p in route:
 		box = box.expand(p)
-	for x in range(floori(box.position.x / TILE), ceili(box.end.x / TILE)):
-		for y in range(floori(box.position.y / TILE), ceili(box.end.y / TILE)):
-			_queue.append(Rect2(x * TILE, y * TILE, TILE, TILE))
+	box = box.grow(seen + TILE * 2.0)
+	var from := Vector2i(((box.position - land_from) / land_cell).floor())
+	var to := Vector2i(((box.end - land_from) / land_cell).ceil())
+	var heights := []
+	for y in range(from.y, to.y + 1):
+		for x in range(from.x, to.x + 1):
+			heights.append(snappedf(land[y * land_cols + x], 0.1))
+	return {"streets": some, "crossings": discs, "parks": parks.map(_flat), "route": _flat(route), "seen": seen, "blend": blend,
+		"land": {"x": land_from.x + from.x * land_cell, "z": land_from.y + from.y * land_cell, "cell": land_cell, "cols": to.x - from.x + 1, "h": heights}}
+
+
+static func unpack(d: Dictionary) -> CityGround:
+	var g := CityGround.new()
+	for c: Dictionary in d["streets"]:
+		var s := g.add(_line(c["p"]), c["row"], c["half"])
+		s.level = Vector2(c["level"][0], c["level"][1])
+		s.stops = PackedFloat32Array(c["stops"])
+		s.tall = PackedFloat32Array(c["tall"])
+		s.race = bool(c["race"])
+	for c: Array in d["crossings"]:
+		g.add_crossing(Vector2(c[0], c[1]), c[2], c[3])
+	for p: Array in d["parks"]:
+		g.parks.append(_line(p))
+	g.route = _line(d["route"])
+	g.seen = d["seen"]
+	g.blend = d["blend"]
+	g.land = PackedFloat32Array(d["land"]["h"])
+	g.land_from = Vector2(d["land"]["x"], d["land"]["z"])
+	g.land_cell = d["land"]["cell"]
+	g.land_cols = int(d["land"]["cols"])
+	g.index()
+	return g
+
+
+static func _flat(line: PackedVector2Array) -> Array:
+	var out := []
+	for p in line:
+		out.append(snappedf(p.x, 0.01))
+		out.append(snappedf(p.y, 0.01))
+	return out
+
+
+static func _short(v: PackedFloat32Array) -> Array:
+	return Array(v).map(func(f: float) -> float: return snappedf(f, 0.01))
+
+
+static func _line(v: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(0, v.size(), 2):
+		out.append(Vector2(v[i], v[i + 1]))
+	return out
+
+
+## Lays the straight stretches and lines up the tiles, for work().
+func begin() -> void:
+	for s in streets:
+		_lay_strip(s)
+	var found := {}
+	for i in route.size():
+		var a := route[i]
+		var b := route[(i + 1) % route.size()]
+		var many := maxi(ceili(a.distance_to(b) / TILE), 1)
+		for k in many:
+			var p := a.lerp(b, float(k) / many)
+			var mid := Vector2i((p / TILE).floor())
+			if found.has(mid):
+				continue
+			found[mid] = true
+	var wide := ceili(seen / TILE)
+	var tiles := {}
+	for mid: Vector2i in found:
+		for x in range(-wide, wide + 1):
+			var high := int(sqrt(maxf(wide * wide - x * x, 0.0)))
+			for y in range(-high, high + 1):
+				tiles[mid + Vector2i(x, y)] = true
+	for t: Vector2i in tiles:
+		_queue.append(Rect2(Vector2(t) * TILE, Vector2(TILE, TILE)))
 
 
 ## Works for about this long, and says whether it's done.
 func work(ms: float) -> bool:
-	var until := Time.get_ticks_usec() + int(ms * 1000.0)
+	var until := Time.get_ticks_usec() + int(minf(ms, 1.0e6) * 1000.0)
 	while _next < _queue.size():
 		_do_tile(_queue[_next])
 		_next += 1
@@ -234,13 +341,33 @@ func _lay_strip(s: Street) -> void:
 		for m: float in [-1.0, 1.0]:
 			_quad(WALK, _up(a + na * h * m, ya + KEEP), _up(a + na * r * m, ya + KEEP), _up(b + nb * r * m, yb + KEEP), _up(b + nb * h * m, yb + KEEP))
 			_curb(a + na * h * m, b + nb * h * m, ya, yb, na * m, nb * m)
-		var road := PackedVector2Array([a - na * h, a + na * h, b + nb * h, b - nb * h])
-		var row := PackedVector2Array([a - na * r, a + na * r, b + nb * r, b - nb * r])
-		if Geometry2D.is_polygon_clockwise(row):
-			road.reverse()
-			row.reverse()
-		var box := Rect2(row[0], Vector2.ZERO).expand(row[1]).expand(row[2]).expand(row[3])
-		_into(_strips, box, TILE, [road, row])
+	# Tiles leave this out, all but a few centimeters, so no gap shows between the two.
+	for wide: float in [s.half, s.row]:
+		var one := PackedVector2Array()
+		var two := PackedVector2Array()
+		for v in stops:
+			one.append(s.at(v) - s.side(v) * wide)
+			two.append(s.at(v) + s.side(v) * wide)
+		two.reverse()
+		one.append_array(two)
+		if Geometry2D.is_polygon_clockwise(one):
+			one.reverse()
+		for part in Geometry2D.offset_polygon(one, -0.04, Geometry2D.JOIN_MITER):
+			if Geometry2D.is_polygon_clockwise(part):
+				continue
+			var tiles := {}
+			for v in stops:
+				for m: float in [-1.0, 0.0, 1.0]:
+					var at := s.at(v) + s.side(v) * wide * m
+					for t: Array in [[-6.0, -6.0], [6.0, -6.0], [-6.0, 6.0], [6.0, 6.0]]:
+						tiles[Vector2i(((at + Vector2(t[0], t[1])) / TILE).floor())] = true
+			for v in range(int(stops[0]), ceili(stops[-1]) + 1, 6):
+				for m in range(-3, 4):
+					tiles[Vector2i(((s.at(clampf(v, stops[0], stops[-1])) + s.side(v) * wide * m / 3.0) / TILE).floor())] = true
+			for t: Vector2i in tiles:
+				if not _strips.has(t):
+					_strips[t] = [[], []]
+				_strips[t][0 if wide == s.half else 1].append(part)
 
 
 ## The stone edge of a sidewalk: a light top and the face toward the road.
@@ -279,10 +406,7 @@ func _halve(r: Rect2) -> void:
 
 
 func _do_tile(r: Rect2) -> void:
-	var inside: Array[PackedVector2Array] = []
-	inside.assign(Geometry2D.intersect_polygons(_square(r), region))
-	if inside.is_empty():
-		return
+	var inside: Array[PackedVector2Array] = [_square(r)]
 	var big := r.grow(MARGIN)
 	var key := Vector2i((r.get_center() / HASH).floor())
 	# The streets around here, each as one ribbon.
@@ -350,9 +474,11 @@ func _do_tile(r: Rect2) -> void:
 		walk = _without(walk, s)
 	# The strips are there already.
 	var curbs := road
-	for s: Array in _strips.get(Vector2i((r.get_center() / TILE).floor()), []):
-		road = _without(road, s[0])
-		walk = _without(walk, s[1])
+	var strips: Array = _strips.get(Vector2i((r.get_center() / TILE).floor()), [[], []])
+	for s: PackedVector2Array in strips[0]:
+		road = _without(road, s)
+	for s: PackedVector2Array in strips[1]:
+		walk = _without(walk, s)
 	if (_holed(road) or _holed(walk) or _holed(yard)) and r.size.x > 0.7:
 		_halve(r)
 		return
@@ -409,6 +535,17 @@ func _fill(kind: int, shape: PackedVector2Array, up: float, again := true) -> vo
 	for i in clean.size():
 		var a := clean[i]
 		var b := clean[(i + 1) % clean.size()]
+		var axis := 1 if absf(a.x - b.x) < 0.002 else 0 if absf(a.y - b.y) < 0.002 else -1
+		if axis >= 0:
+			# Tiles meet here. Both split the edge at the same places, or hairline gaps show.
+			ring.append(a)
+			var way := signf(b[axis] - a[axis])
+			var at := (floorf(a[axis] / step) + 1.0 if way > 0.0 else ceilf(a[axis] / step) - 1.0) * step
+			while (b[axis] - at) * way > 0.02:
+				if (at - a[axis]) * way > 0.02:
+					ring.append(a.lerp(b, (at - a[axis]) / (b[axis] - a[axis])))
+				at += step * way
+			continue
 		var many := ceili(a.distance_to(b) / step - 0.01)
 		for k in maxi(many, 1):
 			ring.append(a.lerp(b, float(k) / maxi(many, 1)))

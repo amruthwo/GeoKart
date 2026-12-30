@@ -127,7 +127,7 @@ func _flat_box(r: Array, y: float, tone: Color, by := 60.0) -> void:
 
 
 func _build_ground() -> void:
-	if track.real.has("mesh"):
+	if track.real.has("mesh") or track.real.has("ground"):
 		super()
 		return
 	_dirty()
@@ -147,31 +147,41 @@ static func _spots(flat: Array) -> Array[Vector3]:
 
 
 func _build_road() -> void:
-	if track.real.has("mesh"):
+	if track.real.has("ground"):
+		_grow_streets()
+	elif track.real.has("mesh"):
 		_lay_mesh()
 	else:
 		_lay_town()
 	_paint_lines()
 
 
-## A real neighbourhood: triangles made by tools/make_real_city.py.
+## A real neighbourhood: streets built here from their middle lines and widths.
+func _grow_streets() -> void:
+	var ground := CityGround.unpack(track.real["ground"])
+	ground.begin()
+	ground.work(INF)
+	for kind in ground.spots.size():
+		_lay_surface(kind, ground.spots[kind])
+
+
+## The same as triangles made by tools/make_real_city.py.
 func _lay_mesh() -> void:
-	const TONES := [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
 	for part: Array in track.real["mesh"]:
+		_lay_surface(part[0], PackedVector3Array(_spots(part.slice(1))))
+
+
+func _lay_surface(kind: int, spots: PackedVector3Array) -> void:
+	const TONES := [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
+	for from in range(0, spots.size(), 24000):
 		_dirty()
-		var spots := _spots(part.slice(1))
-		_tool.set_color(TONES[part[0]])
+		_tool.set_color(TONES[kind])
 		_tool.set_uv(Vector2(0, 1))
-		for i in range(0, spots.size(), 3):
+		for i in range(from, mini(from + 24000, spots.size()), 3):
 			var up := (spots[i + 1] - spots[i]).cross(spots[i + 2] - spots[i]).normalized()
 			_tool.set_normal(up if up.y >= 0.0 else -up)
 			for k in 3:
 				_tool.add_vertex(spots[i + k])
-			if i % 24000 == 23997:
-				_finish()
-				_dirty()
-				_tool.set_color(TONES[part[0]])
-				_tool.set_uv(Vector2(0, 1))
 		_finish()
 
 
