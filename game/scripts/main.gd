@@ -205,6 +205,7 @@ func _ready() -> void:
 		"las_vegas": world = CityView.new()
 		"custom": world = CustomView.new()
 		"real": world = RealView.new()
+		"country": world = CountryView.new()
 		"san_francisco": world = SanFranciscoView.new()
 		_: world = TrackView.new()
 	_world = world

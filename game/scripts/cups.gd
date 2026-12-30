@@ -23,7 +23,7 @@ const LIST: Array[Dictionary] = [
 
 ## Tracks outside the cups, for single races, multiplayer and custom cups.
 const EXTRAS := {"name": "EXTRAS", "color": Color(0.35, 0.32, 0.55), "tracks": [
-	["realtown", "REAL STREETS TEST", 2, "TEST TOWN"], ["paris", "PARIS", 2, "FRANCE"], ["london", "LONDON", 4, "ENGLAND"], ["osaka", "OSAKA", 5, "JAPAN"], ["izmir", "IZMIR", 2, "TÜRKİYE"],
+	["realtown", "REAL STREETS TEST", 2, "TEST TOWN"], ["realroad", "REAL MOUNTAIN TEST", 1, "AUSTRIA"], ["paris", "PARIS", 2, "FRANCE"], ["london", "LONDON", 4, "ENGLAND"], ["osaka", "OSAKA", 5, "JAPAN"], ["izmir", "IZMIR", 2, "TÜRKİYE"],
 	["kas", "TURQUOISE COAST", 1, "KAŞ, TÜRKİYE"], ["santorini", "SANTORINI", 1, "GREECE"], ["copacabana", "COPACABANA", 1, "BRAZIL"], ["mulholland", "MULHOLLAND", 1, "CALIFORNIA"],
 	["glockner", "GROSSGLOCKNER", 1, "AUSTRIA"], ["greenhell", "GREEN HELL", 1, "GERMANY"], ["haruna", "MOUNT HARUNA", 1, "JAPAN"], ["lapaz", "DEATH ROAD", 1, "BOLIVIA"],
 	["crownrange", "CROWN RANGE", 1, "NEW ZEALAND"], ["hafeet", "DESERT PEAK", 1, "UNITED ARAB EMIRATES"], ["atlantic", "ATLANTIC ROAD", 1, "NORWAY"],

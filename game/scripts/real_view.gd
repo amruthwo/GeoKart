@@ -11,32 +11,8 @@ const EARTH := Color(0.16, 0.24, 0.08)
 const PAINT_WHITE := Color(0.82, 0.82, 0.8)
 const PAINT_YELLOW := Color(0.9, 0.58, 0.05)
 const RAIL := 0.95
-const UP := Vector3.UP
 
-var _tool: SurfaceTool
 var _traffic: Array[Node3D] = []
-
-
-func _dirty() -> void:
-	_tool = SurfaceTool.new()
-	_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-
-func _finish(shadows := false) -> void:
-	_tool.set_material(_shader("res://scripts/real.gdshader"))
-	var node := MeshInstance3D.new()
-	node.mesh = _tool.commit()
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(node)
-
-
-func _face(points: Array, up: Vector3, tone: Color, paint := 0.0, rough := 1.0) -> void:
-	_tool.set_color(tone)
-	_tool.set_normal(up)
-	_tool.set_uv(Vector2(paint, rough))
-	for i in range(1, points.size() - 1):
-		for p: Vector3 in [points[0], points[i], points[i + 1]]:
-			_tool.add_vertex(p)
 
 
 ## Height of the town's hills. tools/make_test_town.py has the same rule.

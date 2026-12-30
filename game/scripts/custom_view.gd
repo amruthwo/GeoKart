@@ -2,10 +2,12 @@ class_name CustomView
 extends SanFranciscoView
 ## Tracks made on the phone. Everything comes from the track file, dressed for its part of the world.
 
+const UP := Vector3.UP
 const LAMP_GAP := 9.0      ## meters from one lamp in a tunnel to the next
 
 var _hidden := PackedByteArray()   ## which samples of the race are in a tunnel
 var _kit := {}
+var _tool: SurfaceTool
 var _far := Node3D.new()       ## hills and clouds, which stay as far away as the horizon
 var _sky := Node3D.new()
 var _birds: Array[Node3D] = []
@@ -29,6 +31,29 @@ func build(source: Track) -> void:
 	cornices = _walls["cornices"] or _facade == "victorian"
 	bay = {"provence": 2.9, "japan": 2.6, "parts": _walls["bay"]}.get(_facade, 0.0)
 	super.build(source)
+
+
+# --- Drawing with real.gdshader
+func _dirty() -> void:
+	_tool = SurfaceTool.new()
+	_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+
+func _finish(shadows := false) -> void:
+	_tool.set_material(_shader("res://scripts/real.gdshader"))
+	var node := MeshInstance3D.new()
+	node.mesh = _tool.commit()
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+
+
+func _face(points: Array, up: Vector3, tone: Color, paint := 0.0, rough := 1.0) -> void:
+	_tool.set_color(tone)
+	_tool.set_normal(up)
+	_tool.set_uv(Vector2(paint, rough))
+	for i in range(1, points.size() - 1):
+		for p: Vector3 in [points[0], points[i], points[i + 1]]:
+			_tool.add_vertex(p)
 
 
 func _building_material() -> ShaderMaterial:
