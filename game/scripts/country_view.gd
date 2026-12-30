@@ -14,13 +14,53 @@ const STEPS := 5          ## samples looked at each way, so edges don't change e
 
 
 var _tint := PackedByteArray()
+var _land := {}           ## the land theme, on tracks that have one
+var _sides := {}          ## what each side of the road is edged with
+
+
+func build(source: Track) -> void:
+	_land = Lands.of(source.city)
+	super(source)
+
+
+## The forest floor is dark, so that gaps between the trees look deep.
+func _build_ground() -> void:
+	var g: Dictionary = track.city["ground"]
+	if _land.has("floor") and track.city.has("forest"):
+		var cover := Marshalls.base64_to_raw(track.city["forest"])
+		var tint := Marshalls.base64_to_raw(g["tint"])
+		var deep: Color = _land["floor"]
+		for i in cover.size():
+			for k in 3:
+				tint[i * 3 + k] = roundi(lerpf(tint[i * 3 + k], deep[k] * 255.0, cover[i] * 0.2))
+		track.city["ground"] = g.duplicate()
+		track.city["ground"]["tint"] = Marshalls.raw_to_base64(tint)
+	super()
+
+
+func _build_extras() -> void:
+	super()
+	if track.city.has("forest"):
+		Forest.grow(self)
+
+
+## The height of the land this far beyond the edge, on top of the rock where there is some.
+func land_beside(i: int, side: float, out: float) -> float:
+	var x := track.half_width + track.verge
+	if _sides[side][i] == Edge.ROCK and out < OUT:
+		var line := _cut(i, side, x)
+		var top := Vector2(line[-2].x - line[0].x, line[-2].z - line[0].z).length()
+		return lerpf(line[-2].y, line[-1].y, clampf((out - top) / (OUT - top), 0.0, 1.0))
+	return _foot(i, side, x).y + _land_above(i, side, out)
 
 
 func _road_material() -> ShaderMaterial:
 	var m := super()
 	m.set_shader_parameter("country", 1.0)
-	m.set_shader_parameter("verge_dark", Vector3(0.23, 0.2, 0.16))
-	m.set_shader_parameter("verge_light", Vector3(0.38, 0.34, 0.28))
+	m.set_shader_parameter("yellow", float(Region.root(track.city.get("region", "")) in ["america", "mountainwest", "southwest", "pacificcoast", "latin"]))
+	var verge: Array = _land.get("verge", [Vector3(0.23, 0.2, 0.16), Vector3(0.38, 0.34, 0.28)])
+	m.set_shader_parameter("verge_dark", verge[0])
+	m.set_shader_parameter("verge_light", verge[1])
 	return m
 
 
@@ -59,17 +99,24 @@ func _edges(side: float) -> PackedInt32Array:
 		for i in n:
 			if track.dists[i] >= s[0] * track.length - 4.0 and track.dists[i] <= s[1] * track.length + 4.0:
 				out[i] = Edge.WALL
+	if _land.get("guard", "") == "stone":
+		for i in n:
+			if out[i] == Edge.RAIL:
+				out[i] = Edge.WALL
 	return out
 
 
 func _build_walls() -> void:
 	var x := track.half_width + track.verge
 	var n := track.size()
+	var wood: Color = _land.get("wood", WOOD)
+	var rock: Color = _land.get("rock", ROCK)
 	var posts: Array[Transform3D] = []
 	var stakes: Array[Transform3D] = []
 	var markers: Array[Transform3D] = []
 	for side: float in [-1.0, 1.0]:
 		var kinds := _edges(side)
+		_sides[side] = kinds
 		_dirty()
 		for i in n - (1 if track.open else 0):
 			var j := (i + 1) % n
@@ -88,8 +135,8 @@ func _build_walls() -> void:
 					posts.append(Transform3D(turn, feet[0] + ways[0] * 0.2 + UP * 0.1))
 				Edge.FENCE:
 					for low: float in [0.4, 0.78]:
-						_face([feet[0] + UP * low, feet[1] + UP * low, feet[1] + UP * (low + 0.17), feet[0] + UP * (low + 0.17)], toward, WOOD, 0.0, 0.6)
-						_face([feet[0] + UP * (low + 0.17), feet[1] + UP * (low + 0.17), feet[1] + ways[1] * 0.1 + UP * (low + 0.17), feet[0] + ways[0] * 0.1 + UP * (low + 0.17)], UP, WOOD * 1.4, 0.0, 0.6)
+						_face([feet[0] + UP * low, feet[1] + UP * low, feet[1] + UP * (low + 0.17), feet[0] + UP * (low + 0.17)], toward, wood, 0.0, 0.6)
+						_face([feet[0] + UP * (low + 0.17), feet[1] + UP * (low + 0.17), feet[1] + ways[1] * 0.1 + UP * (low + 0.17), feet[0] + ways[0] * 0.1 + UP * (low + 0.17)], UP, wood * 1.4, 0.0, 0.6)
 					stakes.append(Transform3D(turn, feet[0] + ways[0] * 0.12 + UP * 0.35))
 				Edge.WALL:
 					_face([feet[0] - UP * 0.1, feet[1] - UP * 0.1, feet[1] + UP * 0.9, feet[0] + UP * 0.9], toward, STONE)
@@ -103,7 +150,7 @@ func _build_walls() -> void:
 							var up: Vector3 = (three[1] - three[0]).cross(three[2] - three[0]).normalized()
 							if up.dot(toward + UP) < 0.0:
 								up = -up
-							_face(three, up, ROCK * (0.8 + 0.4 * _luck(i * 7 + k, int(side) + 2)) if k < a.size() - 2 else _turf(a[-1]), 0.0, 1.0 if k < a.size() - 2 else 0.0)
+							_face(three, up, rock * (0.8 + 0.4 * _luck(i * 7 + k, int(side) + 2)) if k < a.size() - 2 else _turf(a[-1]), 0.0, 1.0 if k < a.size() - 2 else 0.0)
 			if kind != Edge.WALL and i % 9 == 0:
 				markers.append(Transform3D(turn, feet[0] - ways[0] * 0.5 + UP * 0.45))
 			if i % 150 == 149:
@@ -111,7 +158,7 @@ func _build_walls() -> void:
 				_dirty()
 		_finish(true)
 	_posts(Vector3(0.14, 1.1, 0.16), posts, STEEL * 0.8)
-	_posts(Vector3(0.16, 1.5, 0.16), stakes, WOOD * 1.2)
+	_posts(Vector3(0.16, 1.5, 0.16), stakes, wood * 1.2)
 	_posts(Vector3(0.13, 0.9, 0.06), markers, Color(0.92, 0.92, 0.9))
 	var bands: Array[Transform3D] = []
 	for m in markers:

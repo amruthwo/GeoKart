@@ -10,6 +10,7 @@ uniform float lamp_offset = 10.0;
 uniform float brick_from = -1.0;   // a stretch paved in red brick
 uniform float brick_to = -1.0;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform float yellow = 0.0;         // on country roads, 1 for the double yellow line of the Americas
 uniform float country = 0.0;        // 1 for a real road out of town: plain paint, a gravel shoulder and no kerbs
 uniform float dark = 1.0;           // how bright snow is, less at night
 global uniform float wet;
@@ -61,7 +62,9 @@ void fragment() {
 	if (country > 0.5) {
 		float middle = (1.0 - smoothstep(0.09, 0.09 + aa, ax)) * step(fract(UV.y / 12.0), 0.5);
 		float side = 1.0 - smoothstep(0.1, 0.1 + aa, abs(ax - (half_width - 0.45)));
-		col = mix(col, vec3(0.82), max(middle, side) * smoothstep(0.2, 0.55, grain + 0.2) * (1.0 - dirt));
+		float pair = 1.0 - smoothstep(0.06, 0.06 + aa, abs(ax - 0.16));
+		col = mix(col, vec3(0.86, 0.56, 0.05), pair * yellow * smoothstep(0.2, 0.55, grain + 0.2) * (1.0 - dirt));
+		col = mix(col, vec3(0.82), max(middle * (1.0 - yellow), side) * smoothstep(0.2, 0.55, grain + 0.2) * (1.0 - dirt));
 	}
 	float kerb = (1.0 - country) * smoothstep(half_width - 0.7, half_width - 0.7 + aa, ax) * (1.0 - dirt);
 	col = mix(col, mix(vec3(0.8, 0.05, 0.06), vec3(0.88), step(0.5, fract(UV.y / 3.0))) * (0.8 + 0.25 * grain), kerb);

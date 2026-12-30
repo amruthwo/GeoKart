@@ -22,6 +22,7 @@ var _mark := 2.0              ## what is being drawn, for the wall shaders: 2 fo
 
 func build(source: Track) -> void:
 	_kit = Region.kit(source.city.get("region", "europe"))
+	_kit.merge(Lands.of(source.city).get("kit", {}), true)
 	var region: String = source.city.get("region", "europe")
 	_facade = _kit.get("facade", "parts")
 	if _facade == "facade" and source.city.get("look", "") != "night":
