@@ -149,6 +149,8 @@ func _input(event: InputEvent) -> void:
 		elif event.is_action_pressed("ui_cancel"):
 			if page == Page.PAUSE:
 				go_pressed.emit()
+			elif page == Page.DONE:
+				quit_pressed.emit()   # the race has to end too, not just its page
 			else:
 				back()
 			accept_event()
