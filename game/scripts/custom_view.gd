@@ -827,6 +827,8 @@ func _build_trees() -> void:
 	rng.seed = 4
 	var kinds := {}
 	for p: Array in track.city["trees"]:
+		if track.passes(Vector2(p[0], p[1]), track.half_width + track.verge + 2.0, p[2] - 3.0, p[2] + 17.0):
+			continue   # under a bridge too low for it, it would come up through the road
 		var kind := int(p[3]) if p.size() > 3 else 0
 		if not kinds.has(kind):
 			kinds[kind] = [] as Array[Transform3D]

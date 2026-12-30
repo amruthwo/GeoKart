@@ -67,11 +67,6 @@ func _measure() -> void:
 			for k in range(maxi(mc - reach, 0), mini(mc + reach + 1, _cols)):
 				var dx := float(_g["x"]) + k * _cell - c.x
 				_away[r * _cols + k] = minf(_away[r * _cols + k], sqrt(dx * dx + dz * dz))
-	var room := _track.half_width + _track.verge + 1.6
-	for i in _track.size():
-		for s in range(-5, 6):
-			var p := _track.centers[i] + _track.rights[i] * room * s / 5.0
-			_kept[Vector2i(floori(p.x / 3.0), floori(p.z / 3.0))] = true
 	for p: Array in _track.city.get("props", []):
 		for dx in [-3.0, 0.0, 3.0]:
 			for dz in [-3.0, 0.0, 3.0]:
@@ -79,7 +74,8 @@ func _measure() -> void:
 
 
 func _free(x: float, z: float) -> bool:
-	return not _kept.has(Vector2i(floori(x / 3.0), floori(z / 3.0))) and not _view.hides_sign(x, z)
+	# Beside one leg of a switchback can be the middle of the next one.
+	return not _kept.has(Vector2i(floori(x / 3.0), floori(z / 3.0))) and not _view.hides_sign(x, z) and not _track.passes(Vector2(x, z), _track.half_width + _track.verge + 1.6)
 
 
 func _tint() -> Color:
@@ -103,7 +99,7 @@ func _line_road() -> void:
 				var out := row + _rng.randf_range(-0.7, 1.6)
 				var at := _track.centers[i] + _track.rights[i] * side * (x + out)
 				var thick := _thick(at.x, at.z)
-				if not _free(at.x, at.z) or _rng.randf() > CHANCE[thick] * (0.62 if row < 5.0 else 0.95):
+				if _rng.randf() > CHANCE[thick] * (0.62 if row < 5.0 else 0.95) or not _free(at.x, at.z):
 					continue
 				at.y = _view.land_beside(i, side, out)
 				if absf(at.y - _track.centers[i].y) > 16.0:

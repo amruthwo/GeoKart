@@ -12,6 +12,7 @@ const STONE := Color(0.42, 0.4, 0.38)
 const OUT := 12.0         ## how far beyond the edge the land is itself again
 const TAPER := 16.0       ## how long the ends of a rock face take to go down into the ground
 const GAP := 45.0         ## a shorter gap than this between two rock faces is rock as well
+const BETWEEN := 150.0    ## between two bridges closer than this there is no room for rock or fences
 const ASIDE := 30.0       ## side roads this close to the race are left out, since they can't join it
 const SIGHT := 60.0       ## how far before a sign nothing may hide it
 const STEPS := 5          ## samples looked at each way, so edges don't change every few meters
@@ -323,9 +324,15 @@ func _edges(side: float) -> PackedInt32Array:
 			votes[first[track.step_index(i, k, n)]] += 1
 		out.append(votes.find(votes.max()))
 	_close_gaps(out, side)
-	for s: Array in track.city.get("spans", []):
+	var spans: Array = (track.city.get("spans", []) as Array).map(func(s: Array) -> Vector2: return Vector2(s[0], s[1]) * track.length)
+	spans.sort()
+	for k in spans.size():
+		# The wall carries on to a next bridge or tunnel that is close.
+		var last: float = spans[k].y
+		if k + 1 < spans.size() and spans[k + 1].x - last < BETWEEN:
+			last = maxf(last, spans[k + 1].x)
 		for i in n:
-			if track.dists[i] >= s[0] * track.length - 4.0 and track.dists[i] <= s[1] * track.length + 4.0:
+			if track.dists[i] >= spans[k].x - 4.0 and track.dists[i] <= last + 4.0:
 				out[i] = Edge.WALL
 	if _land.get("guard", "") == "stone":
 		for i in n:

@@ -8,6 +8,7 @@ elevation tiles. Rules, not hand work: streets are as wide as the space between 
 level, the blocks between them are as steep as the real ones, and every street the race doesn't take is closed
 where it meets the race. x is east, z is south, in meters.
 """
+import heapq
 import json
 import math
 import random
@@ -158,17 +159,57 @@ def along(name, a, goals):
     return min(goals, key=lambda g: best[g][0]), best
 
 
-names = PLACE["route"]
-corners = [crossing(names[i - 1], names[i]) for i in range(len(names))]
-start_node = corners[0][0]
-route, here = [], start_node
-for i, name in enumerate(names):
-    goal, best = along(name, here, corners[(i + 1) % len(names)])
-    route += best[goal][1]
-    here = goal
-if here != start_node:               # the last corner can be two crossings close together
-    goal, best = along(names[0], here, [start_node])
-    route += best[goal][1]
+def shortest(a, b, used):
+    """The quickest way between two crossings, on wide streets where there's a choice, and never one twice."""
+    slow = {"primary": 1.0, "secondary": 1.0, "tertiary": 1.0, "pedestrian": 1.5, "living_street": 1.6}
+    best, queue = {a: (0, [])}, [(0, a)]
+    while queue:
+        d, n = heapq.heappop(queue)
+        if n == b:
+            return best[n][1]
+        if d > best[n][0]:
+            continue
+        for c in at_node[n]:
+            m, cost = c.b if c.a == n else c.a, d + c.long * slow.get(c.kind, 1.3) * (20 if id(c) in used else 1)
+            if m not in best or cost < best[m][0]:
+                best[m] = (cost, best[n][1] + [(c, c.a == n)])
+                heapq.heappush(queue, (cost, m))
+    raise SystemExit("no way between two stops")
+
+
+if "via" in PLACE:                   # stops instead of street names
+    # Only the largest connected net counts, so no stop lands in a closed courtyard.
+    net, seen = set(), set()
+    for n in list(at_node):
+        if n in seen:
+            continue
+        group, queue = {n}, [n]
+        while queue:
+            for c in at_node[queue.pop()]:
+                for m in (c.a, c.b):
+                    if m not in group:
+                        group.add(m)
+                        queue.append(m)
+        seen |= group
+        net = max(net, group, key=len)
+    stops_at = [min(sorted(net), key=lambda n: math.dist(spot[n], local(*v))) for v in PLACE["via"]]
+    route, used = [], set()
+    for a, b in zip(stops_at, stops_at[1:] + stops_at[:1]):
+        way = shortest(a, b, used)
+        used |= {id(c) for c, _ in way}
+        route += way
+else:
+    names = PLACE["route"]
+    corners = [crossing(names[i - 1], names[i]) for i in range(len(names))]
+    start_node = corners[0][0]
+    route, here = [], start_node
+    for i, name in enumerate(names):
+        goal, best = along(name, here, corners[(i + 1) % len(names)])
+        route += best[goal][1]
+        here = goal
+    if here != start_node:               # the last corner can be two crossings close together
+        goal, best = along(names[0], here, [start_node])
+        route += best[goal][1]
 # Drop pieces driven there and back.
 k = 0
 while k < len(route):
@@ -276,8 +317,7 @@ for c in chains:
     c.half = c.row - walk
 route_names = {}
 for c, _ in route:
-    route_names.setdefault(c.name, c.row)
-    c.row = route_names[c.name]
+    c.row = route_names.setdefault(c.name or id(c), c.row)
     c.half = c.row - LEAST_WALK
 
 
