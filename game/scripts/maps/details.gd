@@ -12,11 +12,19 @@ const APART := {
 	"cow": 380.0, "sheep": 380.0, "hay": 420.0, "fence": 260.0, "stonewall": 260.0, "logs": 380.0, "teagarden": 260.0, "phonebox": 260.0, "boat": 320.0, "barrels": 320.0, "prayerflags": 260.0, "drums": 260.0, "surfboards": 260.0,
 	"geyser": 260.0, "arch": 160.0, "butte": 60.0, "hoodoo": 60.0, "chimney": 34.0, "sequoia": 12.0, "rock": 0.0, "olive": 90.0,
 	"corn": 320.0, "tea": 280.0, "lavender": 200.0, "paddy": 280.0, "vineyard": 240.0, "sunflowers": 320.0, "flowers": 220.0,
+	"lighthouse": 1500.0, "pyramid": 1300.0, "maya": 1300.0, "stavechurch": 1300.0, "mudmosque": 1100.0, "onionchurch": 1000.0, "watertower": 1200.0, "elevator": 1000.0, "dinosaur": 900.0, "stones": 900.0,
+	"stupa": 800.0, "goldstupa": 450.0, "cabin": 520.0, "chalet": 380.0, "trullo": 380.0, "rondavel": 380.0, "rorbu": 300.0, "stilthouse": 420.0, "windturbine": 300.0, "maypole": 900.0, "totem": 600.0, "hoop": 600.0,
+	"bigfoot": 1200.0, "alien": 700.0, "airstream": 500.0, "oilpump": 350.0, "terracotta": 350.0, "panda": 600.0, "lion": 900.0, "zebra": 500.0, "ostrich": 500.0, "kangaroo": 450.0, "yak": 400.0, "sealion": 450.0,
+	"cotton": 260.0, "wheat": 240.0, "agave": 240.0, "pumpkins": 320.0, "hops": 260.0, "barley": 260.0, "rapeseed": 260.0, "orchard": 260.0,
 	"bench": 110.0, "bin": 80.0, "planter": 55.0, "bollards": 70.0, "streetsign": 130.0, "flock": 110.0, "bus": 90.0, "cafe": 60.0,
 }
 const USUALLY_APART := 180.0
 ## How many of a kind stand together: rows of crops and small herds.
-const GROUP := {"chimney": 6, "hoodoo": 4, "sequoia": 5, "rock": 2, "corn": 5, "tea": 4, "lavender": 6, "paddy": 4, "vineyard": 5, "sunflowers": 4, "flowers": 4, "olive": 4, "fence": 4, "stonewall": 4, "cow": 3, "sheep": 3, "reindeer": 3, "bison": 3, "giraffe": 2, "horse": 2, "llama": 2, "hay": 2}
+const BIG: Array[String] = ["butte", "arch", "barn", "redbarn", "farmhouse", "corn", "tea", "lavender", "paddy", "vineyard",
+	"cotton", "wheat", "agave", "pumpkins", "hops", "barley", "rapeseed", "orchard", "lighthouse", "watertower", "elevator", "windturbine", "cabin", "chalet", "onionchurch", "stavechurch",
+	"rorbu", "stilthouse", "stupa", "goldstupa", "pyramid", "maya", "rondavel", "trullo", "stones", "mudmosque", "dinosaur"]
+const GROUP := {"chimney": 6, "hoodoo": 4, "sequoia": 5, "rock": 2, "corn": 5, "tea": 4, "lavender": 6, "paddy": 4, "vineyard": 5, "sunflowers": 4, "flowers": 4, "olive": 4, "fence": 4, "stonewall": 4, "cow": 3, "sheep": 3, "reindeer": 3, "bison": 3, "giraffe": 2, "horse": 2, "llama": 2, "hay": 2,
+	"cotton": 5, "wheat": 5, "agave": 4, "pumpkins": 3, "hops": 4, "barley": 5, "rapeseed": 5, "orchard": 4, "windturbine": 3, "zebra": 2, "goat": 2, "highlander": 2, "buffalo": 2, "yak": 2, "kangaroo": 2, "stilthouse": 2, "rorbu": 2}
 ## Always there, however many there are.
 const PLAIN: Array[String] = ["lamp", "crowd", "bunting", "fuel", "stadium", "muslim", "christian", "buddhist", "shinto", "hindu", "jewish"]
 
@@ -133,7 +141,7 @@ func _thin_out(all: Array) -> Array:
 
 ## Whether it's been long enough since the last one of these.
 func _is_new(kind: String, at: Vector2) -> bool:
-	var gap: float = APART.get(kind, USUALLY_APART)
+	var gap: float = APART.get(kind, 900.0 if kind.begins_with("giant_") else USUALLY_APART)
 	for p: Vector2 in _seen.get(kind, []):
 		if p.distance_squared_to(at) < gap * gap:
 			return false
@@ -330,7 +338,6 @@ func _mark_junctions() -> void:
 ## Fields, barns and animals wherever there's open country beside the road.
 func _farm() -> void:
 	var fields: Array = _kit.get("fields", Region.FIELDS)
-	var big := ["butte", "arch", "barn", "redbarn", "farmhouse", "corn", "tea", "lavender", "paddy", "vineyard"]
 	var same := ""
 	var left := 0
 	var group: Array[Vector2] = []      # not noted until it's complete, or it would keep itself away
@@ -354,7 +361,7 @@ func _farm() -> void:
 			# No crops in the woods, or in the middle of a city park.
 			if _zone(_beside(dist, side, 8.0)) in [TrackMaker.Zone.WOODS, TrackMaker.Zone.OPEN] and not _kit.has("wild"):
 				continue
-			var out := 9.5 if same in big else 5.0
+			var out := 9.5 if same in BIG else 5.0
 			var at := _beside(dist, side, out + _rng.randf_range(0.0, 1.5) + (absf(lane) - 1.0) * 17.0)
 			if same == "":
 				_plant(at)
@@ -363,21 +370,21 @@ func _farm() -> void:
 				continue
 			var open := true
 			for k in 8:
-				var spot := at + Vector2.from_angle(k * TAU / 8.0) * (7.0 if same in big else 3.5)
-				open = open and not _busy.has(_key(spot)) and cover(spot) < 2 and absf(height(spot) - height(at)) < (1.3 if same in big else 2.0)
+				var spot := at + Vector2.from_angle(k * TAU / 8.0) * (7.0 if same in BIG else 3.5)
+				open = open and not _busy.has(_key(spot)) and cover(spot) < 2 and absf(height(spot) - height(at)) < (1.3 if same in BIG else 2.0)
 			if not open:
 				continue
 			var way := _track.right_at(dist) * -side
 			_put(same, at, atan2(way.x, way.z), 0.25)
 			group.append(at)
-			_fill(at, 7.0 if same in big else 4.0)
+			_fill(at, 7.0 if same in BIG else 4.0)
 			if same == "barn" and _rng.randf() < 0.6:
 				_put("silo", at + Vector2(way.z, -way.x) * 7.0, 0.0, 0.3)
 
 
 ## A clump of what grows here: a few trees and bushes, or rocks and flowers.
 func _plant(at: Vector2) -> void:
-	var trees: Array = _kit["trees"].filter(func(kind: int) -> bool: return kind < 10)
+	var trees: Array = _kit["trees"].filter(func(kind: int) -> bool: return kind != 10)
 	var roll := _rng.randf()
 	if trees.is_empty() or roll < 0.45:
 		return

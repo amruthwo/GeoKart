@@ -1,6 +1,6 @@
 extends SceneTree
 ## One of each hazard, with the cone's size drawn on the ground.
-## godot --path game -s res://tests/shot_hazards.gd -- <folder>
+## godot --path game -s res://tests/shot_hazards.gd -- <folder> [page]
 
 
 func _initialize() -> void:
@@ -12,6 +12,9 @@ func _run() -> void:
 	for kind: String in Hazards.KINDS.values():
 		if not kind in kinds:
 			kinds.append(kind)
+	# Shows one page of 28 at a time.
+	var page := int(OS.get_cmdline_user_args()[1]) if OS.get_cmdline_user_args().size() > 1 else 0
+	kinds = kinds.slice(page * 28, page * 28 + 28)
 	var stage := Node3D.new()
 	root.add_child(stage)
 	var sun := DirectionalLight3D.new()
@@ -46,5 +49,5 @@ func _run() -> void:
 	for i in 5:
 		await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0] + "/hazards.png")
+	root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0] + "/hazards%d.png" % page)
 	quit()

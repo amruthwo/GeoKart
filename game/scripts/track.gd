@@ -100,13 +100,18 @@ static func from_data(data: Dictionary) -> Track:
 	track.city = data.get("city", {})
 	var recipe: Dictionary = data.get("recipe", {})
 	var drawn: Array = recipe.get("stops", []) + recipe.get("line", [])
-	if not drawn.is_empty() and track.city.has("region"):
-		# Tracks made before there were local styles get theirs.
-		var lat := rad_to_deg(atan(sinh(PI * (1.0 - 2.0 * drawn[0][1]))))
-		var lon: float = drawn[0][0] * 360.0 - 180.0
-		track.city["region"] = Region.at(lat, lon)
-		if not track.city.has("place"):
-			track.city["place"] = [lat, lon]
+	if track.city.has("region"):
+		# Looked up again each time, so tracks made before a local style was added get it too.
+		if not drawn.is_empty() and not track.city.has("place"):
+			track.city["place"] = [rad_to_deg(atan(sinh(PI * (1.0 - 2.0 * drawn[0][1])))), drawn[0][0] * 360.0 - 180.0]
+		if track.city.has("place"):
+			track.city["region"] = Region.at(track.city["place"][0], track.city["place"][1])
+		# ...and the trees that grow there.
+		var grows: Array = Region.kit(track.city["region"])["trees"]
+		for i: int in track.city.get("trees", []).size():
+			var tree: Array = track.city["trees"][i]
+			if tree.size() > 3 and not int(tree[3]) in grows:
+				tree[3] = grows[i % grows.size()]
 	track._find_dirt()
 	for f in data.get("boost_pads", []):
 		track.pads.append(float(f) * track.length)

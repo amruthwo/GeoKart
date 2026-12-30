@@ -12,7 +12,7 @@ static func _p(color: Color, glow := 0.16) -> StandardMaterial3D:
 	return SetPieces.paint(color, glow)
 
 
-static func make(kind: String, night: bool) -> Node3D:
+static func make(kind: String, night: bool, wild: Array = Region.NATURE["temperate"]) -> Node3D:
 	var p := Node3D.new()
 	var B := func(x: float, y: float, z: float, at: Vector3, c: Color, turn := Vector3.ZERO, glow := 0.16) -> void:
 		SetPieces.box(p, Vector3(x, y, z), at, _p(c, glow), turn)
@@ -20,6 +20,13 @@ static func make(kind: String, night: bool) -> Node3D:
 		SetPieces.tube(p, low, high, tall, at, _p(c, glow), turn, sides)
 	var O := func(size: Vector3, at: Vector3, c: Color, glow := 0.16) -> void:
 		SetPieces.ball(p, size, at, _p(c, glow))
+	if kind.begins_with("giant_"):   # the town's pride, on a stone
+		var model := Hazards.make(kind.trim_prefix("giant_"))
+		model.scale = Vector3.ONE * 2.8
+		model.position.y = 0.7
+		p.add_child(model)
+		T.call(2.3, 2.1, 1.4, Vector3(0, 0.0, 0), Color(0.72, 0.7, 0.66), 14)
+		return p
 	match kind:
 		"slot", "chips", "cards":
 			SetPieces.prop(p, kind, 1)
@@ -573,22 +580,22 @@ static func make(kind: String, night: bool) -> Node3D:
 			for k in 5:
 				O.call(Vector3(1.1, 0.7, 1.1), Vector3(-1.6 + k * 0.8, 1.05 + 0.08 * (k % 2), 0), Color(0.2, 0.47, 0.21))
 		"bush":
-			O.call(Vector3(1.9, 1.5, 1.7), Vector3(0, 0.45, 0), Color(0.2, 0.43, 0.18))
-			O.call(Vector3(1.3, 1.1, 1.2), Vector3(0.8, 0.35, 0.3), Color(0.27, 0.51, 0.22))
-			O.call(Vector3(1.1, 1.0, 1.1), Vector3(-0.75, 0.3, 0.35), Color(0.24, 0.47, 0.2))
+			O.call(Vector3(1.9, 1.5, 1.7), Vector3(0, 0.45, 0), wild[0])
+			O.call(Vector3(1.3, 1.1, 1.2), Vector3(0.8, 0.35, 0.3), wild[1])
+			O.call(Vector3(1.1, 1.0, 1.1), Vector3(-0.75, 0.3, 0.35), (wild[0] as Color).lerp(wild[1], 0.5))
 		"rock":
-			T.call(1.0, 0.5, 1.3, Vector3(0, 0.15, 0), Color(0.55, 0.52, 0.5), 6)
-			T.call(0.6, 0.25, 0.8, Vector3(1.0, 0.05, 0.4), Color(0.62, 0.59, 0.56), 5, Vector3(0.1, 0.6, 0))
+			T.call(1.0, 0.5, 1.3, Vector3(0, 0.15, 0), wild[4], 6)
+			T.call(0.6, 0.25, 0.8, Vector3(1.0, 0.05, 0.4), wild[5], 5, Vector3(0.1, 0.6, 0))
 		"tuft":
 			for k in 5:
 				var a := k * 1.26
-				T.call(0.1, 0.0, 0.7, Vector3(sin(a) * 0.17, 0.25, cos(a) * 0.17), Color(0.36, 0.56, 0.2) if k % 2 else Color(0.28, 0.48, 0.18), 3, Vector3(cos(a) * 0.35, 0, -sin(a) * 0.35))
+				T.call(0.1, 0.0, 0.7, Vector3(sin(a) * 0.17, 0.25, cos(a) * 0.17), wild[2 + k % 2], 3, Vector3(cos(a) * 0.35, 0, -sin(a) * 0.35))
 		"wildflowers":
 			for k in 6:
 				var a := k * 1.05
 				var out := 0.25 + 0.3 * (k % 2)
-				T.call(0.05, 0.02, 0.7, Vector3(sin(a) * out, 0.2, cos(a) * out), Color(0.3, 0.52, 0.2), 3)
-				T.call(0.03, 0.16, 0.12, Vector3(sin(a) * out, 0.58, cos(a) * out), [Color(0.95, 0.25, 0.2), GOLD, WHITE][k % 3], 5, Vector3.ZERO, 0.3)
+				T.call(0.05, 0.02, 0.7, Vector3(sin(a) * out, 0.2, cos(a) * out), wild[3], 3)
+				T.call(0.03, 0.16, 0.12, Vector3(sin(a) * out, 0.58, cos(a) * out), wild[6 + k % 3], 5, Vector3.ZERO, 0.3)
 		"tires":
 			for x: float in [-1.2, 0.0, 1.2]:
 				for k in 3:
@@ -851,6 +858,449 @@ static func make(kind: String, night: bool) -> Node3D:
 		"sheep":
 			for k in 3:
 				_beast(p, Vector3([-1.6, 0.2, 1.7][k], 0, [0.0, 0.7, -0.2][k]), WHITE, Color(0.2, 0.18, 0.2), Vector3(1.2, 0.95, 0.85), 0.55, 0.15, 0.42)
+		"cotton", "wheat", "agave", "pumpkins", "hops", "barley", "rapeseed", "orchard":
+			for row in 5:
+				var z := -3.4 + row * 1.7
+				for k in 8:
+					var at := Vector3(-5.4 + k * 1.5 + 0.3 * (row % 2), 0, z)
+					match kind:
+						"cotton":
+							O.call(Vector3(1.2, 1.0, 1.0), at + Vector3(0, 0.5, 0), Color(0.36, 0.42, 0.2))
+							for j in 3:
+								O.call(Vector3.ONE * 0.42, at + Vector3(-0.3 + j * 0.3, 0.95 - 0.12 * (j % 2), 0.2), WHITE, 0.35)
+						"wheat", "barley", "rapeseed":
+							var c: Color = {"wheat": Color(0.9, 0.7, 0.28), "barley": Color(0.72, 0.76, 0.4), "rapeseed": Color(1.0, 0.86, 0.1)}[kind]
+							B.call(1.6, 0.9, 1.75, at + Vector3(0, 0.4, 0), c.darkened(0.12 * ((k + row) % 2)))
+							for j in 3:
+								T.call(0.22, 0.03, 0.5, at + Vector3(-0.45 + j * 0.45, 1.05, 0.4 * (j % 2)), c.lightened(0.15), 4)
+						"agave":
+							for j in 6:
+								T.call(0.17, 0.01, 1.5, at + Vector3(sin(j * 1.05) * 0.36, 0.6, cos(j * 1.05) * 0.36), Color(0.36, 0.6, 0.62), 4, Vector3(cos(j * 1.05) * 0.6, 0, -sin(j * 1.05) * 0.6))
+						"pumpkins":
+							O.call(Vector3(1.4, 0.5, 1.2), at + Vector3(0, 0.15, 0), Color(0.3, 0.5, 0.2))
+							if (k + row) % 2:
+								O.call(Vector3(1.0, 0.8, 1.0), at + Vector3(0, 0.42, 0), Color(1.0, 0.45, 0.06))
+						"hops":
+							T.call(0.5, 0.2, 4.4, at + Vector3(0, 2.1, 0), Color(0.36, 0.6, 0.22).lightened(0.08 * (k % 2)), 6)
+						"orchard":
+							if k % 2 == 0 and row % 2 == 0:
+								T.call(0.2, 0.15, 1.3, at + Vector3(0, 0.6, 0), WOOD, 6)
+								O.call(Vector3(2.5, 2.2, 2.5), at + Vector3(0, 2.1, 0), Color(0.26, 0.5, 0.2))
+								for j in 7:
+									O.call(Vector3.ONE * 0.36, at + Vector3(sin(j * 2.4) * 1.15, 1.6 + (j % 4) * 0.36, cos(j * 2.4) * 1.15), Color(0.95, 0.2, 0.12))
+		"lighthouse":
+			for k in 5:
+				T.call(1.9 - k * 0.2, 1.7 - k * 0.2, 2.6, Vector3(0, 1.0 + k * 2.6, 0), WHITE if k % 2 else RED, 14)
+			T.call(1.35, 1.35, 0.25, Vector3(0, 12.8, 0), Color(0.2, 0.22, 0.28), 14)
+			T.call(0.7, 0.7, 1.5, Vector3(0, 13.6, 0), Color(1.0, 0.95, 0.6), 10, Vector3.ZERO, 1.8 if night else 0.5)
+			T.call(1.0, 0.1, 0.9, Vector3(0, 14.8, 0), RED, 12)
+			B.call(4.4, 2.8, 3.6, Vector3(3.2, 1.2, 0), WHITE)
+			T.call(3.2, 0.2, 1.7, Vector3(3.2, 3.4, 0), RED, 4, Vector3(0, PI / 4, 0))
+		"lobstertraps":
+			for k in 5:
+				var at := Vector3([-1.0, 0.25, 1.5, -0.4, 0.8][k], 0.36 + (0.75 if k > 2 else 0.0), 0)
+				B.call(1.15, 0.62, 0.8, at, Color(0.66, 0.46, 0.26))
+				B.call(1.0, 0.45, 0.84, at, Color(0.22, 0.28, 0.24))
+			for k in 4:
+				O.call(Vector3(0.36, 0.6, 0.36), Vector3(-1.2 + k * 0.9, 0.35, 0.75), [RED, GOLD, Color(0.2, 0.5, 0.85), WHITE][k])
+		"watertower":
+			for k in 4:
+				T.call(0.14, 0.14, 9.0, Vector3(sin(k * TAU / 4 + 0.78) * 1.7, 4.3, cos(k * TAU / 4 + 0.78) * 1.7), Color(0.6, 0.64, 0.7), 5)
+			T.call(0.36, 0.36, 9.0, Vector3(0, 4.3, 0), Color(0.6, 0.64, 0.7), 8)
+			O.call(Vector3(6.2, 4.6, 6.2), Vector3(0, 10.6, 0), Color(0.75, 0.88, 0.92))
+			T.call(3.12, 3.12, 0.8, Vector3(0, 10.6, 0), RED, 18)
+			T.call(0.9, 0.1, 0.7, Vector3(0, 13.1, 0), Color(0.6, 0.64, 0.7), 8)
+		"elevator":
+			B.call(5.0, 11.0, 5.0, Vector3(0, 5.2, 0), Color(0.72, 0.2, 0.14))
+			B.call(3.0, 3.4, 5.0, Vector3(0, 12.0, 0), Color(0.72, 0.2, 0.14))
+			for s: float in [-1.0, 1.0]:
+				B.call(1.8, 0.25, 5.4, Vector3(s * 2.0, 10.9, 0), Color(0.35, 0.34, 0.36), Vector3(0, 0, -s * 0.8))
+				B.call(2.1, 0.25, 5.4, Vector3(s * 0.85, 14.1, 0), Color(0.35, 0.34, 0.36), Vector3(0, 0, -s * 0.6))
+			B.call(4.2, 1.5, 0.1, Vector3(0, 7.8, 2.56), WHITE)
+			B.call(4.0, 3.4, 5.0, Vector3(4.4, 1.5, 0), Color(0.8, 0.3, 0.2))
+			B.call(4.4, 0.25, 5.4, Vector3(4.4, 3.4, 0), Color(0.35, 0.34, 0.36))
+		"oilpump":
+			for s: float in [-1.0, 1.0]:
+				B.call(0.24, 3.4, 0.24, Vector3(s * 0.55, 1.6, 0), Color(0.25, 0.27, 0.32), Vector3(0, 0, s * 0.32))
+			B.call(5.4, 0.42, 0.42, Vector3(0, 3.4, 0), RED, Vector3(0, 0, 0.2))
+			B.call(0.6, 1.9, 0.6, Vector3(2.7, 3.7, 0), RED, Vector3(0, 0, 0.2))
+			B.call(0.06, 3.0, 0.06, Vector3(2.9, 1.6, 0), Color(0.7, 0.72, 0.78))
+			B.call(1.2, 1.4, 0.7, Vector3(-2.3, 1.6, 0), Color(0.25, 0.27, 0.32))
+			B.call(6.4, 0.3, 1.8, Vector3(0, 0.1, 0), Color(0.6, 0.58, 0.55))
+			T.call(0.4, 0.4, 0.8, Vector3(2.9, 0.4, 0), Color(0.25, 0.27, 0.32), 10)
+		"totem":
+			for k in 4:
+				var c: Color = [Color(0.15, 0.42, 0.45), RED, Color(0.2, 0.22, 0.28), Color(0.6, 0.36, 0.2)][k]
+				T.call(0.72 - k * 0.05, 0.68 - k * 0.05, 1.6, Vector3(0, 0.7 + k * 1.6, 0), c, 10)
+				for s: float in [-0.26, 0.26]:
+					O.call(Vector3(0.4, 0.34, 0.2), Vector3(s, 1.05 + k * 1.6, 0.62 - k * 0.04), WHITE)
+					O.call(Vector3.ONE * 0.17, Vector3(s, 1.05 + k * 1.6, 0.72 - k * 0.04), Color(0.08, 0.08, 0.1))
+				B.call(0.75, 0.17, 0.2, Vector3(0, 0.4 + k * 1.6, 0.66 - k * 0.04), [RED, WHITE, GOLD, RED][k])
+			for s: float in [-1.0, 1.0]:
+				B.call(2.0, 0.75, 0.2, Vector3(s * 1.3, 5.5, 0), Color(0.15, 0.42, 0.45), Vector3(0, 0, s * 0.2))
+				B.call(1.3, 0.26, 0.24, Vector3(s * 1.4, 5.4, 0), WHITE, Vector3(0, 0, s * 0.2))
+			T.call(0.24, 0.02, 0.9, Vector3(0, 5.7, 0.9), GOLD, 6, Vector3(PI / 2, 0, 0))
+		"alien":
+			O.call(Vector3(0.7, 1.1, 0.5), Vector3(0, 0.95, 0), Color(0.45, 0.85, 0.45), 0.4)
+			O.call(Vector3(1.2, 1.15, 1.0), Vector3(0, 2.05, 0), Color(0.45, 0.85, 0.45), 0.4)
+			for s: float in [-1.0, 1.0]:
+				O.call(Vector3(0.42, 0.55, 0.2), Vector3(s * 0.28, 2.05, 0.44), Color(0.05, 0.05, 0.08))
+				T.call(0.1, 0.08, 0.7, Vector3(s * 0.2, 0.3, 0), Color(0.45, 0.85, 0.45), 6)
+				T.call(0.07, 0.07, 1.0, Vector3(s * 0.55, 1.3 + (0.3 if s > 0 else -0.2), 0), Color(0.45, 0.85, 0.45), 6, Vector3(0, 0, -s * (0.7 if s > 0 else 2.6)))
+			B.call(1.9, 0.9, 0.1, Vector3(1.9, 1.7, 0), Color(0.2, 0.2, 0.32))
+			O.call(Vector3(1.1, 0.3, 0.1), Vector3(1.9, 1.7, 0.06), GOLD, 0.6)
+			T.call(0.07, 0.07, 1.6, Vector3(1.9, 0.7, 0), WOOD, 5)
+		"adirondack", "rocker":
+			for k in 2:
+				var x := -1.1 + k * 2.2
+				var c: Color = [RED, Color(0.2, 0.5, 0.6)][k] if kind == "adirondack" else WHITE
+				B.call(1.2, 0.12, 1.1, Vector3(x, 0.62, 0.1), c, Vector3(-0.15, 0, 0))
+				for j in 5:
+					B.call(0.2, 1.5 - absf(j - 2) * 0.14, 0.1, Vector3(x - 0.48 + j * 0.24, 1.3, -0.55), c, Vector3(-0.32, 0, 0))
+				for s: float in [-0.68, 0.68]:
+					B.call(0.24, 0.1, 1.3, Vector3(x + s, 1.0, 0.05), c)
+					B.call(0.12, 1.0, 0.12, Vector3(x + s, 0.5, 0.55), c)
+					if kind == "rocker":
+						B.call(0.1, 0.1, 1.7, Vector3(x + s, 0.08, 0), WOOD)
+			T.call(0.36, 0.36, 0.7, Vector3(0, 0.35, 0.2), WOOD, 8)
+		"windturbine":
+			T.call(0.6, 0.3, 19.0, Vector3(0, 9.2, 0), WHITE, 10)
+			B.call(0.9, 0.9, 2.2, Vector3(0, 19.0, 0.2), WHITE)
+			for k in 3:
+				var a := TAU * k / 3.0 + 0.4
+				B.call(0.7, 8.0, 0.16, Vector3(sin(a) * 4.0, 19.0 + cos(a) * 4.0, 1.4), WHITE, Vector3(0, 0, -a))
+		"cabin", "chalet":
+			var log := Color(0.5, 0.32, 0.18) if kind == "cabin" else Color(0.66, 0.4, 0.2)
+			for k in 7:
+				B.call(6.4, 0.46, 5.4 if k % 2 else 5.2, Vector3(0, 0.1 + k * 0.48, 0), log.darkened(0.14 * (k % 2)))
+			for k in 4:
+				B.call(6.0 - k * 1.5, 0.5, 5.0, Vector3(0, 3.5 + k * 0.48, 0), log)
+			for s: float in [-1.0, 1.0]:
+				B.call(4.6, 0.3, 7.4, Vector3(s * 1.95, 4.2, 0.4), Color(0.26, 0.36, 0.3) if kind == "cabin" else Color(0.42, 0.24, 0.16), Vector3(0, 0, -s * 0.52))
+				B.call(1.1, 1.1, 0.14, Vector3(s * 1.9, 1.9, 2.75), Color(1.0, 0.85, 0.5), Vector3.ZERO, 1.4 if night else 0.35)
+			B.call(1.2, 2.3, 0.16, Vector3(0, 1.1, 2.75), WOOD.darkened(0.3))
+			if kind == "cabin":
+				B.call(1.1, 6.4, 1.3, Vector3(3.5, 2.9, 0), Color(0.55, 0.54, 0.52))
+				for x: float in [-2.8, 2.8]:
+					T.call(0.13, 0.13, 3.0, Vector3(x, 1.4, 3.7), log, 6)
+			else:
+				B.call(6.8, 0.2, 1.3, Vector3(0, 2.75, 3.2), log)
+				B.call(6.8, 0.6, 0.14, Vector3(0, 3.1, 3.8), log.darkened(0.2))
+				for k in 9:
+					O.call(Vector3(0.7, 0.5, 0.4), Vector3(-2.9 + k * 0.72, 3.45, 3.86), RED if k % 2 else Color(1.0, 0.5, 0.7))
+		"beehives":
+			for k in 4:
+				var x := -2.1 + k * 1.4
+				var c: Color = [WHITE, GOLD, Color(0.55, 0.78, 0.9), Color(0.7, 0.85, 0.55)][k]
+				for j in 3 - k % 2:
+					B.call(1.0, 0.55, 0.9, Vector3(x, 0.55 + j * 0.57, 0), c.darkened(0.08 * (j % 2)))
+				B.call(1.16, 0.14, 1.06, Vector3(x, 0.9 + (2 - k % 2) * 0.57, 0), Color(0.62, 0.65, 0.7))
+				B.call(0.6, 0.1, 0.1, Vector3(x, 0.4, 0.46), Color(0.12, 0.1, 0.1))
+		"onionchurch":
+			B.call(5.2, 6.0, 5.2, Vector3(0, 2.8, 0), WHITE)
+			for k in 5:
+				var at := Vector3([0.0, -1.8, 1.8, -1.8, 1.8][k], 6.0, [0.0, -1.8, -1.8, 1.8, 1.8][k])
+				var big := 1.5 if k == 0 else 0.9
+				var c: Color = [GOLD, Color(0.2, 0.5, 0.75), Color(0.25, 0.62, 0.4), Color(0.25, 0.62, 0.4), Color(0.2, 0.5, 0.75)][k]
+				T.call(0.6 * big, 0.6 * big, 2.0 * big, at + Vector3(0, 0.8 * big, 0), WHITE, 10)
+				O.call(Vector3(1.8, 1.7, 1.8) * big, at + Vector3(0, 2.4 * big, 0), c, 0.3)
+				T.call(0.42 * big, 0.02, 1.1 * big, at + Vector3(0, 3.5 * big, 0), c, 8, Vector3.ZERO, 0.3)
+				B.call(0.1, 0.9 * big, 0.1, at + Vector3(0, 4.3 * big, 0), GOLD)
+				B.call(0.5 * big, 0.1, 0.1, at + Vector3(0, 4.4 * big, 0), GOLD)
+			B.call(1.4, 2.6, 0.2, Vector3(0, 1.3, 2.65), WOOD)
+		"stavechurch":
+			var tar := Color(0.27, 0.17, 0.11)
+			for k in 4:
+				var w := 6.4 - k * 1.6
+				B.call(w * 0.8, 2.0, w, Vector3(0, 0.9 + k * 2.5, 0), tar.lightened(0.08))
+				for s: float in [-1.0, 1.0]:
+					B.call(w * 0.62, 0.22, w * 1.16, Vector3(s * w * 0.25, 2.4 + k * 2.5, 0), tar, Vector3(0, 0, -s * 0.85))
+					if k > 0:
+						B.call(0.12, 1.1, 0.4, Vector3(0, 3.2 + k * 2.5, s * w * 0.6), GOLD.darkened(0.3), Vector3(s * 0.5, 0, 0))
+			T.call(0.5, 0.02, 3.4, Vector3(0, 12.6, 0), tar, 4)
+			B.call(1.3, 2.0, 0.2, Vector3(0, 1.0, 3.25), Color(0.6, 0.3, 0.15))
+		"rorbu", "stilthouse":
+			var c := RED.darkened(0.15) if kind == "rorbu" else Color(0.62, 0.45, 0.28)
+			for x: float in [-2.4, 0.0, 2.4]:
+				for z: float in [-1.8, 1.8]:
+					T.call(0.14, 0.14, 2.6, Vector3(x, 0.8, z), WOOD, 6)
+			B.call(6.4, 0.25, 5.8, Vector3(0, 2.0, 0.5), WOOD.lightened(0.15))
+			B.call(5.4, 2.5, 4.0, Vector3(0, 3.3, 0), c)
+			for s: float in [-1.0, 1.0]:
+				B.call(3.7, 0.3, 5.0, Vector3(s * 1.5, 5.3, 0), Color(0.36, 0.42, 0.36) if kind == "rorbu" else Color(0.72, 0.58, 0.32), Vector3(0, 0, -s * 0.68))
+				B.call(1.0, 1.0, 0.14, Vector3(s * 1.7, 3.5, 2.05), WHITE)
+				B.call(0.7, 0.7, 0.17, Vector3(s * 1.7, 3.5, 2.06), Color(1.0, 0.85, 0.5) if night else Color(0.45, 0.62, 0.72), Vector3.ZERO, 1.4 if night else 0.2)
+			B.call(1.0, 1.9, 0.14, Vector3(0, 3.0, 2.05), WHITE if kind == "rorbu" else WOOD)
+			B.call(0.9, 0.16, 2.6, Vector3(0, 1.1, 4.3), WOOD, Vector3(0.75, 0, 0))
+		"stupa", "goldstupa":
+			var c := WHITE if kind == "stupa" else GOLD
+			for k in 3:
+				B.call(7.0 - k * 1.3, 0.8, 7.0 - k * 1.3, Vector3(0, 0.3 + k * 0.8, 0), WHITE if k % 2 == 0 else c)
+			O.call(Vector3(5.0, 4.8, 5.0), Vector3(0, 3.3, 0), c, 0.3)
+			B.call(1.5, 1.1, 1.5, Vector3(0, 6.0, 0), GOLD, Vector3.ZERO, 0.3)
+			if kind == "stupa":
+				for s: float in [-0.36, 0.36]:
+					O.call(Vector3(0.5, 0.28, 0.1), Vector3(s, 6.1, 0.78), Color(0.1, 0.2, 0.5))
+			for k in 7:
+				T.call(0.68 - k * 0.08, 0.6 - k * 0.08, 0.4, Vector3(0, 6.8 + k * 0.42, 0), GOLD, 10, Vector3.ZERO, 0.4)
+			T.call(0.12, 0.01, 1.3, Vector3(0, 10.2, 0), GOLD, 6, Vector3.ZERO, 0.6)
+			if kind == "stupa":
+				for k in 14:
+					for s: float in [-1.0, 1.0]:
+						B.call(0.42, 0.4, 0.04, Vector3(s * (0.5 + k * 0.32), 8.8 - k * 0.58, 0.4), [Color(0.2, 0.4, 0.85), WHITE, RED, Color(0.25, 0.65, 0.3), GOLD][k % 5])
+		"pyramid", "maya":
+			var c := Color(0.88, 0.74, 0.48) if kind == "pyramid" else Color(0.7, 0.67, 0.58)
+			var steps := 9 if kind == "pyramid" else 6
+			for k in steps:
+				var w := 11.5 - k * (11.0 / steps if kind == "pyramid" else 1.35)
+				B.call(w, 1.02 if kind == "pyramid" else 1.3, w, Vector3(0, 0.3 + k * (1.0 if kind == "pyramid" else 1.28), 0), c.darkened(0.07 * (k % 2)))
+			if kind == "maya":
+				B.call(2.2, 9.6, 0.5, Vector3(0, 3.6, 3.7), c.lightened(0.12), Vector3(-0.49, 0, 0))
+				B.call(3.4, 2.0, 3.0, Vector3(0, 8.6, 0), c)
+				B.call(3.8, 0.4, 3.4, Vector3(0, 9.7, 0), c.darkened(0.15))
+				B.call(0.9, 1.4, 0.1, Vector3(0, 8.4, 1.52), Color(0.15, 0.13, 0.12))
+		"rondavel":
+			for k in 2:
+				var at := Vector3(-2.6 + k * 5.2, 0, -k * 1.6)
+				T.call(1.9, 1.9, 2.4, at + Vector3(0, 1.0, 0), Color(0.85, 0.58, 0.38), 14)
+				for j in 7:
+					B.call(0.5, 0.5, 0.1, at + Vector3(sin((j - 3) * 0.36) * 1.92, 1.1 + 0.3 * (j % 2), cos((j - 3) * 0.36) * 1.92), [RED, WHITE, Color(0.15, 0.4, 0.75)][j % 3], Vector3(0, (j - 3) * 0.36, PI / 4))
+				T.call(2.6, 0.12, 2.4, at + Vector3(0, 3.3, 0), Color(0.72, 0.58, 0.34), 14)
+				B.call(0.9, 1.7, 0.2, at + Vector3(0, 0.8, 1.86), WOOD.darkened(0.3))
+		"terracotta":
+			var clay := Color(0.62, 0.47, 0.36)
+			for k in 3:
+				var at := Vector3(-1.4 + k * 1.4, 0, -0.3 * (k % 2))
+				T.call(0.42, 0.34, 1.2, at + Vector3(0, 0.6, 0), clay.darkened(0.06 * k), 8)
+				O.call(Vector3(0.9, 0.95, 0.6), at + Vector3(0, 1.45, 0), clay)
+				O.call(Vector3(0.46, 0.55, 0.48), at + Vector3(0, 2.1, 0), clay.lightened(0.1))
+				O.call(Vector3(0.3, 0.3, 0.3), at + Vector3(0.08, 2.45, 0), clay.darkened(0.2))
+				B.call(0.75, 0.6, 0.06, at + Vector3(0, 1.4, 0.3), clay.darkened(0.15))
+		"panda":
+			for k in 2:
+				var at := Vector3(-0.8 + k * 1.7, 0, 0.3 * k)
+				var model := Hazards.make("panda")
+				model.scale = Vector3.ONE * (1.3 if k == 0 else 0.85)
+				model.position = at
+				p.add_child(model)
+		"kangaroo":
+			for k in 2:
+				var at := Vector3(-0.9 + k * 2.1, 0, 0)
+				var big := 1.0 if k == 0 else 0.7
+				var fur := Color(0.72, 0.44, 0.26)
+				O.call(Vector3(0.9, 1.4, 0.8) * big, at + Vector3(0, 1.1, 0) * big, fur)
+				O.call(Vector3(0.6, 0.75, 0.55) * big, at + Vector3(0.1, 1.95, 0) * big, fur)
+				O.call(Vector3(0.62, 0.42, 0.4) * big, at + Vector3(0.28, 2.5, 0) * big, fur)
+				T.call(0.2 * big, 0.05 * big, 1.6 * big, at + Vector3(-0.85, 0.35, 0) * big, fur, 7, Vector3(0, 0, 1.15))
+				for s: float in [-1.0, 1.0]:
+					O.call(Vector3(0.14, 0.5, 0.17) * big, at + Vector3(0.1, 2.85, s * 0.14) * big, fur)
+					B.call(0.85 * big, 0.16 * big, 0.2 * big, at + Vector3(0.24, 0.1, s * 0.3) * big, fur)
+					O.call(Vector3(0.75, 0.6, 0.3) * big, at + Vector3(0, 0.6, s * 0.36) * big, fur)
+		"zebra":
+			for k in 2:
+				var at := Vector3(-0.6 + k * 2.4, 0, -k * 1.3)
+				_beast(p, at, WHITE, WHITE, Vector3(2.0, 1.1, 0.85), 1.1, 0.7, 0.5)
+				for j in 6:
+					T.call(0.44, 0.44, 0.13, at + Vector3(-0.7 + j * 0.28, 1.56, 0), Color(0.1, 0.09, 0.12), 12, Vector3(0, 0, PI / 2))
+				B.call(0.4, 0.95, 0.12, at + Vector3(0.72, 2.45, 0), Color(0.1, 0.09, 0.12), Vector3(0, 0, -0.4))
+		"lion":
+			_beast(p, Vector3.ZERO, Color(0.86, 0.62, 0.3), Color(0.86, 0.62, 0.3), Vector3(2.2, 1.1, 0.95), 0.75, 0.3, 0.72)
+			for k in 10:
+				O.call(Vector3.ONE * 0.62, Vector3(0.95, 1.85 + cos(k * TAU / 10) * 0.5, sin(k * TAU / 10) * 0.5), Color(0.55, 0.28, 0.1))
+			T.call(0.06, 0.06, 1.2, Vector3(-1.4, 1.2, 0), Color(0.86, 0.62, 0.3), 5, Vector3(0, 0, 0.8))
+			O.call(Vector3.ONE * 0.3, Vector3(-1.8, 0.8, 0), Color(0.55, 0.28, 0.1))
+		"ostrich", "emu":
+			for k in 2:
+				var at := Vector3(-0.9 + k * 1.9, 0, 0.4 * k)
+				var c: Color = Color(0.14, 0.13, 0.16) if kind == "ostrich" else Color(0.45, 0.35, 0.26)
+				O.call(Vector3(1.5, 1.1, 1.1), at + Vector3(0, 1.75, 0), c)
+				O.call(Vector3(0.6, 0.6, 0.7), at + Vector3(-0.75, 1.9, 0), WHITE if kind == "ostrich" else c)
+				T.call(0.13, 0.09, 1.6, at + Vector3(0.72, 2.7, 0), Color(0.95, 0.68, 0.6) if kind == "ostrich" else Color(0.4, 0.5, 0.62), 6, Vector3(0, 0, -0.15))
+				O.call(Vector3(0.5, 0.3, 0.3), at + Vector3(0.95, 3.5, 0), Color(0.95, 0.68, 0.6) if kind == "ostrich" else c)
+				for s: float in [-0.2, 0.2]:
+					T.call(0.09, 0.07, 1.4, at + Vector3(0, 0.6, s), Color(0.95, 0.68, 0.6), 5)
+		"yak", "buffalo", "highlander":
+			var fur: Color = {"yak": Color(0.24, 0.17, 0.14), "buffalo": Color(0.32, 0.3, 0.34), "highlander": Color(0.8, 0.42, 0.16)}[kind]
+			_beast(p, Vector3.ZERO, fur, fur, Vector3(2.5, 1.4, 1.2), 0.9, 0.2, 0.75)
+			if kind != "buffalo":
+				B.call(2.1, 1.0, 1.25, Vector3(-0.05, 1.05, 0), fur.darkened(0.12))
+				O.call(Vector3(0.5, 0.6, 0.7), Vector3(1.7, 2.1, 0), fur.lightened(0.15))
+			for s: float in [-1.0, 1.0]:
+				T.call(0.13, 0.03, 1.1, Vector3(1.35, 2.35, s * 0.72), WHITE if kind != "buffalo" else Color(0.18, 0.16, 0.18), 6, Vector3(s * 0.95, 0, 0))
+			if kind == "yak":
+				B.call(1.0, 0.16, 1.3, Vector3(-0.1, 2.1, 0), RED)
+		"goat":
+			for k in 3:
+				var at := Vector3(-1.6 + k * 1.6, 0, 0.5 * (k % 2))
+				var fur: Color = [WHITE, Color(0.45, 0.3, 0.2), Color(0.25, 0.22, 0.22)][k]
+				_beast(p, at, fur, fur, Vector3(1.2, 0.7, 0.55), 0.7, 0.36, 0.38)
+				for s: float in [-1.0, 1.0]:
+					T.call(0.06, 0.01, 0.5, at + Vector3(0.6, 2.0, s * 0.1), Color(0.6, 0.52, 0.42), 5, Vector3(0, 0, 0.5))
+		"donkey":
+			_beast(p, Vector3.ZERO, Color(0.55, 0.52, 0.52), Color(0.55, 0.52, 0.52), Vector3(1.8, 1.05, 0.85), 0.95, 0.6, 0.5)
+			for s: float in [-1.0, 1.0]:
+				O.call(Vector3(0.14, 0.7, 0.2), Vector3(0.95, 2.95, s * 0.18), Color(0.55, 0.52, 0.52))
+				T.call(0.42, 0.5, 0.75, Vector3(0, 1.4, s * 0.62), Color(0.75, 0.52, 0.28), 10)
+				for k in 3:
+					O.call(Vector3.ONE * 0.36, Vector3(-0.25 + k * 0.25, 1.85, s * 0.62), Color(1.0, 0.6, 0.1) if s > 0 else Color(0.4, 0.68, 0.25))
+		"sealion":
+			B.call(3.8, 0.5, 2.4, Vector3(0, 0.1, 0), WOOD)
+			for k in 3:
+				var at := Vector3(-1.2 + k * 1.2, 0.35, 0.3 * (k % 2))
+				var skin := Color(0.4, 0.27, 0.2).lightened(0.08 * k)
+				O.call(Vector3(0.9, 0.7, 1.9), at + Vector3(0, 0.35, -0.2), skin)
+				O.call(Vector3(0.65, 1.1, 0.65), at + Vector3(0, 0.85, 0.55), skin)
+				O.call(Vector3(0.46, 0.42, 0.62), at + Vector3(0, 1.45, 0.72), skin)
+				for s: float in [-1.0, 1.0]:
+					O.call(Vector3(0.7, 0.1, 0.36), at + Vector3(s * 0.5, 0.12, 0.42), skin.darkened(0.2))
+		"trullo":
+			for k in 2:
+				var at := Vector3(-2.2 + k * 4.4, 0, -0.8 * k)
+				T.call(2.2, 2.1, 2.4, at + Vector3(0, 1.0, 0), WHITE, 14)
+				for j in 5:
+					T.call(2.4 - j * 0.46, 2.0 - j * 0.46, 0.75, at + Vector3(0, 2.5 + j * 0.72, 0), Color(0.55, 0.53, 0.52).darkened(0.1 * (j % 2)), 14)
+				O.call(Vector3.ONE * 0.5, at + Vector3(0, 6.2, 0), WHITE)
+				B.call(1.0, 1.8, 0.2, at + Vector3(0, 0.9, 2.1), WOOD)
+		"maypole":
+			T.call(0.17, 0.12, 11.0, Vector3(0, 5.3, 0), WHITE, 8)
+			for k in 11:
+				B.call(0.36, 0.2, 0.36, Vector3(0, 0.6 + k * 0.95, 0), Color(0.15, 0.45, 0.85), Vector3(0, k * 0.5, 0.4))
+			for y: float in [7.0, 9.0]:
+				for k in 12:
+					O.call(Vector3.ONE * 0.36, Vector3(sin(k * TAU / 12) * (y - 5.6) * 0.45, y + 1.0, cos(k * TAU / 12) * (y - 5.6) * 0.45), Color(0.25, 0.55, 0.22))
+			for k in 3:
+				B.call(2.6 - k * 0.5, 0.1, 0.1, Vector3(0, 3.6 + k * 1.3, 0.2), WOOD)
+				for s: float in [-1.0, 1.0]:
+					B.call(0.6, 0.6, 0.1, Vector3(s * (1.0 - k * 0.2), 3.95 + k * 1.3, 0.2), [RED, GOLD, Color(0.25, 0.65, 0.3)][k])
+		"stones":
+			for k in 5:
+				var a := (k - 2) * 0.62
+				B.call(1.1, [3.4, 4.2, 4.6, 3.9, 3.0][k], 0.8, Vector3(sin(a) * 4.0, 1.7, 1.6 - cos(a) * 3.0), Color(0.55, 0.55, 0.52).darkened(0.06 * (k % 3)), Vector3(0.04 * k, a * 0.8, 0.05 * (k - 2)))
+			B.call(3.6, 0.7, 0.9, Vector3(0.9, 4.2, -1.3), Color(0.5, 0.5, 0.48), Vector3(0, 0.2, -0.05))
+		"beachhut":
+			for k in 4:
+				var x := -3.3 + k * 2.2
+				var c: Color = [RED, Color(0.25, 0.6, 0.85), GOLD, Color(0.4, 0.75, 0.6)][k]
+				B.call(1.9, 2.2, 1.9, Vector3(x, 1.2, 0), WHITE)
+				for j in 4:
+					B.call(0.24, 2.2, 1.96, Vector3(x - 0.72 + j * 0.48, 1.2, 0), c)
+				for s: float in [-1.0, 1.0]:
+					B.call(1.3, 0.14, 2.3, Vector3(x + s * 0.5, 2.7, 0), c.darkened(0.2), Vector3(0, 0, -s * 0.6))
+				B.call(0.8, 1.6, 0.1, Vector3(x, 0.95, 1.0), WHITE)
+		"mudmosque":
+			var mud := Color(0.78, 0.55, 0.34)
+			B.call(10.0, 5.0, 5.0, Vector3(0, 2.2, 0), mud)
+			for x: float in [-3.6, 0.0, 3.6]:
+				T.call(1.3, 0.55, 8.4 if x == 0.0 else 7.0, Vector3(x, 4.0, 2.2), mud.lightened(0.06), 8)
+				O.call(Vector3(0.36, 0.6, 0.36), Vector3(x, 8.4 if x == 0.0 else 7.7, 2.2), WHITE)
+				for y in 4:
+					for s: float in [-0.45, 0.0, 0.45]:
+						B.call(0.11, 0.11, 0.9, Vector3(x + s, 2.6 + y * 1.1, 3.1 - y * 0.17), WOOD)
+			for k in 10:
+				T.call(0.36, 0.04, 1.1, Vector3(-4.6 + k * 1.02, 5.1, 2.2), mud, 6)
+			B.call(1.2, 2.0, 0.2, Vector3(-1.8, 1.0, 2.55), WOOD.darkened(0.3))
+		"reedboat", "dhow", "junk":
+			var reed: Color = Color(0.88, 0.7, 0.34) if kind == "reedboat" else Color(0.45, 0.28, 0.16)
+			B.call(4.0, 0.8, 1.4, Vector3(0, 0.6, 0), reed)
+			for s: float in [-1.0, 1.0]:
+				B.call(1.5, 0.6, 1.0, Vector3(s * 2.4, 1.05, 0), reed, Vector3(0, 0, s * 0.62))
+			T.call(0.09, 0.07, 5.0, Vector3(0, 3.0, 0), WOOD, 6)
+			if kind == "junk":
+				for k in 5:
+					B.call(3.0 - absf(k - 1.5) * 0.3, 0.72, 0.08, Vector3(0.1, 2.0 + k * 0.75, 0.12), RED.darkened(0.1 * (k % 2)), Vector3(0, 0, 0.05 * k))
+			elif kind == "dhow":
+				T.call(1.9, 0.02, 4.2, Vector3(0.2, 3.3, 0.1), WHITE, 3, Vector3(0, 0.5, 0.2))
+			else:
+				O.call(Vector3(0.9, 0.9, 1.0), Vector3(2.9, 1.8, 0), GOLD)
+				for k in 4:
+					B.call(2.0, 0.5, 0.06, Vector3(0, 2.2 + k * 0.55, 0.1), reed.lightened(0.1 * (k % 2)))
+		"airstream":
+			var tin := Color(0.82, 0.85, 0.9)
+			for k in 5:
+				O.call(Vector3(2.4, 2.3, 2.2), Vector3(-1.6 + k * 0.8, 1.6, 0), tin, 0.3)
+			B.call(3.4, 0.28, 2.26, Vector3(0, 1.1, 0), RED)
+			for x: float in [-1.3, 1.4]:
+				B.call(0.9, 0.6, 0.1, Vector3(x, 1.95, 1.08), Color(0.2, 0.3, 0.4))
+			B.call(0.8, 1.6, 0.1, Vector3(0.1, 1.4, 1.1), WHITE)
+			for x: float in [-0.5, 0.5]:
+				T.call(0.42, 0.42, 0.3, Vector3(x, 0.4, 0.9), Color(0.1, 0.1, 0.13), 10, Vector3(PI / 2, 0, 0))
+		"bigfoot":
+			var fur := Color(0.36, 0.23, 0.15)
+			O.call(Vector3(1.4, 1.9, 1.0), Vector3(0, 2.2, 0), fur)
+			O.call(Vector3(0.85, 1.0, 0.85), Vector3(0, 3.4, 0.1), fur)
+			O.call(Vector3(0.55, 0.55, 0.3), Vector3(0, 3.4, 0.42), Color(0.75, 0.55, 0.4))
+			for s: float in [-1.0, 1.0]:
+				T.call(0.32, 0.26, 1.6, Vector3(s * 0.36, 0.7, s * 0.3), fur, 8, Vector3(-s * 0.24, 0, 0))
+				B.call(0.45, 0.24, 0.9, Vector3(s * 0.36, 0.08, 0.2 + s * 0.42), fur.darkened(0.2))
+				T.call(0.24, 0.2, 1.9, Vector3(s * 0.85, 2.0, -s * 0.36), fur, 8, Vector3(s * 0.4, 0, s * 0.15))
+				O.call(Vector3.ONE * 0.12, Vector3(s * 0.13, 3.5, 0.56), Color(0.08, 0.08, 0.1))
+		"hoop":
+			T.call(0.12, 0.1, 5.0, Vector3(0, 2.4, 0), Color(0.3, 0.32, 0.4), 7)
+			B.call(2.2, 1.5, 0.12, Vector3(0, 4.9, 0.4), WHITE)
+			B.call(0.8, 0.6, 0.05, Vector3(0, 4.7, 0.48), RED)
+			for k in 10:
+				var a := TAU * k / 10.0
+				B.call(0.3, 0.08, 0.08, Vector3(sin(a) * 0.42, 4.4, 0.9 + cos(a) * 0.42), Color(1.0, 0.45, 0.06), Vector3(0, a, 0))
+				B.call(0.04, 0.6, 0.04, Vector3(sin(a) * 0.36, 4.1, 0.9 + cos(a) * 0.36), WHITE)
+			O.call(Vector3.ONE * 0.6, Vector3(1.0, 0.3, 0.6), Color(1.0, 0.45, 0.1))
+		"dinosaur":
+			var skin := Color(0.4, 0.66, 0.35)
+			O.call(Vector3(4.2, 2.2, 1.9), Vector3(0, 2.6, 0), skin)
+			for k in 7:
+				O.call(Vector3.ONE * (1.2 - k * 0.1), Vector3(1.8 + k * 0.36, 3.2 + k * 0.62, 0), skin)
+				O.call(Vector3.ONE * (1.2 - k * 0.15), Vector3(-1.9 - k * 0.55, 2.3 - k * 0.26, 0), skin)
+			O.call(Vector3(1.3, 0.75, 0.75), Vector3(4.4, 7.3, 0), skin)
+			for s: float in [-1.0, 1.0]:
+				O.call(Vector3.ONE * 0.24, Vector3(4.4, 7.55, s * 0.32), Color(0.08, 0.08, 0.1))
+				for x: float in [-1.1, 1.1]:
+					T.call(0.5, 0.42, 2.2, Vector3(x, 0.9, s * 0.6), skin.darkened(0.12), 8)
+		"sleddog":
+			B.call(2.0, 0.12, 0.7, Vector3(-1.6, 0.6, 0), WOOD)
+			for z: float in [-0.32, 0.32]:
+				B.call(2.8, 0.1, 0.1, Vector3(-1.5, 0.1, z), WOOD.darkened(0.2))
+				B.call(0.1, 1.4, 0.1, Vector3(-2.6, 0.9, z), WOOD)
+			O.call(Vector3(1.4, 0.7, 0.62), Vector3(-1.5, 0.95, 0), RED)
+			for k in 2:
+				var at := Vector3(0.6 + k * 1.7, 0, 0.3 * (k * 2 - 1))
+				_beast(p, at, Color(0.45, 0.48, 0.55), WHITE, Vector3(1.2, 0.65, 0.5), 0.55, 0.24, 0.4)
+				O.call(Vector3(0.7, 0.24, 0.24), at + Vector3(-0.65, 1.2, 0), WHITE)
+		"canoe":
+			for s: float in [-1.0, 1.0]:
+				B.call(0.14, 1.0, 1.2, Vector3(s * 1.2, 0.5, 0), WOOD)
+			for k in 7:
+				O.call(Vector3(1.0, 0.75 - absf(k - 3) * 0.08, 1.1 - absf(k - 3) * 0.24), Vector3((k - 3) * 0.62, 1.3 + absf(k - 3) * 0.06, 0), Color(0.8, 0.24, 0.12))
+			B.call(0.1, 2.2, 0.1, Vector3(1.9, 1.0, 0.5), Color(0.86, 0.66, 0.4), Vector3(0, 0, 0.2))
+			B.call(0.36, 0.7, 0.08, Vector3(1.7, 2.1, 0.5), GOLD, Vector3(0, 0, 0.2))
+		"snowmaker":   # a big snowman, with nothing to make it with
+			var man := Hazards.make("snowman")
+			man.scale = Vector3.ONE * 1.6
+			p.add_child(man)
+		"parrots":
+			T.call(0.1, 0.1, 2.6, Vector3(0, 1.3, 0), WOOD, 6)
+			T.call(0.08, 0.08, 3.0, Vector3(0, 2.6, 0), WOOD, 6, Vector3(0, 0, PI / 2))
+			for k in 3:
+				var at := Vector3(-1.0 + k, 3.0, 0)
+				var c: Color = [RED, Color(0.15, 0.45, 0.9), Color(0.3, 0.75, 0.3)][k]
+				O.call(Vector3(0.45, 0.85, 0.45), at, c)
+				O.call(Vector3.ONE * 0.42, at + Vector3(0, 0.5, 0.05), c)
+				O.call(Vector3(0.17, 0.24, 0.24), at + Vector3(0, 0.46, 0.26), Color(0.95, 0.9, 0.7))
+				B.call(0.2, 1.0, 0.1, at + Vector3(0, -0.75, -0.1), GOLD if k != 2 else RED)
+		"samovarstall", "teastall", "tacostand", "lemonade", "peachstand", "crabshack", "syrupstand", "potatostand", "melonstand", "honeystand":
+			# A little stand with a striped roof, selling whatever this place is known for.
+			var sells: String = {"samovarstall": "samovar", "teastall": "teapot", "tacostand": "taco", "lemonade": "lemons", "peachstand": "peach", "crabshack": "bluecrab", "syrupstand": "syrup", "potatostand": "potato", "melonstand": "watermelon", "honeystand": "honeypot"}[kind]
+			var c: Color = {"lemonade": GOLD, "tacostand": Color(0.95, 0.4, 0.2), "peachstand": Color(1.0, 0.6, 0.4), "crabshack": Color(0.2, 0.5, 0.8), "teastall": Color(0.3, 0.6, 0.35), "honeystand": GOLD, "melonstand": Color(0.25, 0.6, 0.3)}.get(kind, RED)
+			B.call(3.4, 1.0, 1.0, Vector3(0, 0.5, 0.3), WOOD.lightened(0.2))
+			B.call(3.7, 0.14, 1.3, Vector3(0, 1.05, 0.3), WHITE)
+			for x: float in [-1.6, 1.6]:
+				T.call(0.07, 0.07, 3.0, Vector3(x, 1.5, 0.75), WHITE, 6)
+				T.call(0.07, 0.07, 3.0, Vector3(x, 1.5, -0.6), WHITE, 6)
+			for k in 7:
+				B.call(0.54, 0.12, 2.2, Vector3(-1.62 + k * 0.54, 3.1, 0.15), c if k % 2 == 0 else WHITE, Vector3(0.2, 0, 0))
+			for k in 3:
+				var model := Hazards.make(sells)
+				model.scale = Vector3.ONE * 0.5
+				model.position = Vector3(-1.1 + k * 1.1, 1.12, 0.3)
+				p.add_child(model)
 		"cow", "longhorn":
 			var fur := WHITE if kind == "cow" else Color(0.66, 0.36, 0.18)
 			_beast(p, Vector3.ZERO, fur, fur, Vector3(2.4, 1.3, 1.1), 1.0, 0.4, 0.65)
@@ -980,6 +1430,97 @@ static func tree(kind: int) -> Node3D:
 				var at := Vector3(-1.5 + (k % 5) * 0.75, 0.75, -1.1 + (k / 5) * 0.75)
 				T.call(0.05, 0.04, 0.7, at, Color(0.25, 0.5, 0.2))
 				T.call(0.12, 0.17, 0.32, at + Vector3(0, 0.45, 0), [RED, GOLD, Color(0.95, 0.4, 0.7), Color(0.55, 0.25, 0.75)][k / 5])
+		11:   # bamboo
+			for k in 9:
+				var at := Vector3(sin(k * 2.4) * 0.3 * sqrt(k), 0, cos(k * 2.4) * 0.3 * sqrt(k))
+				T.call(0.1, 0.07, 7.0 - (k % 3) * 0.8, at + Vector3(0, 3.3 - (k % 3) * 0.4, 0), Color(0.5, 0.68, 0.24), Vector3(at.z * 0.08, 0, -at.x * 0.08))
+				O.call(Vector3(1.4, 1.9, 1.4), at * 1.5 + Vector3(0, 5.4 + (k % 4) * 0.55, 0), Color(0.42, 0.68, 0.24).lightened(0.05 * (k % 3)))
+		12:   # olive
+			T.call(0.42, 0.22, 1.7, Vector3(0, 0.7, 0), Color(0.45, 0.4, 0.34), Vector3(0, 0, 0.14))
+			for k in 5:
+				O.call(Vector3(2.0, 1.5, 2.0), Vector3(sin(k * 1.3) * 0.85, 2.3 + 0.3 * (k % 3), cos(k * 1.3) * 0.85), Color(0.5, 0.58, 0.42).lightened(0.05 * (k % 3)))
+		13:   # eucalyptus
+			T.call(0.26, 0.14, 6.4, Vector3(0, 3.1, 0), Color(0.86, 0.78, 0.7), Vector3(0, 0, 0.06))
+			for k in 5:
+				var a := k * 1.4
+				T.call(0.09, 0.05, 2.2, Vector3(sin(a) * 0.7, 5.3 + k * 0.36, cos(a) * 0.7), Color(0.86, 0.78, 0.7), Vector3(cos(a) * 0.8, 0, -sin(a) * 0.8))
+				O.call(Vector3(2.1, 1.2, 2.1), Vector3(sin(a) * 1.4, 6.2 + k * 0.45, cos(a) * 1.4), Color(0.42, 0.55, 0.4).lightened(0.05 * (k % 3)))
+		14:   # live oak, hung with moss
+			T.call(0.55, 0.4, 2.2, Vector3(0, 1.0, 0), bark)
+			for k in 6:
+				var a := k * TAU / 6.0
+				T.call(0.24, 0.12, 3.0, Vector3(sin(a) * 1.2, 2.7, cos(a) * 1.2), bark, Vector3(cos(a) * 1.05, 0, -sin(a) * 1.05))
+				O.call(Vector3(3.0, 1.7, 3.0), Vector3(sin(a) * 2.1, 3.9, cos(a) * 2.1), Color(0.26, 0.42, 0.2).lightened(0.05 * (k % 3)))
+				for j in 2:
+					T.call(0.3, 0.05, 1.7, Vector3(sin(a + 0.4 * j) * (2.4 - j * 0.7), 2.6, cos(a + 0.4 * j) * (2.4 - j * 0.7)), Color(0.62, 0.67, 0.56), Vector3(PI, 0, 0))
+			O.call(Vector3(3.6, 1.9, 3.6), Vector3(0, 4.7, 0), Color(0.3, 0.47, 0.22))
+		15:   # banana
+			T.call(0.26, 0.17, 2.6, Vector3(0, 1.2, 0), Color(0.52, 0.62, 0.3))
+			for k in 8:
+				var a := TAU * k / 8.0
+				var node := SetPieces.box(p, Vector3(0.75, 0.07, 2.6), Vector3(sin(a) * 1.05, 3.1 + 0.3 * (k % 2), cos(a) * 1.05), _p(Color(0.36, 0.66, 0.22).lightened(0.07 * (k % 2)), 0.42))
+				node.rotation = Vector3(-0.35 + 0.5 * (k % 2), a, 0)
+			for k in 5:
+				O.call(Vector3(0.24, 0.5, 0.24), Vector3(0.42 + 0.1 * (k % 2), 1.7 + k * 0.17, 0.2 - k * 0.1), GOLD)
+		16:   # aspen in fall
+			T.call(0.15, 0.09, 5.2, Vector3(0, 2.6, 0), Color(0.92, 0.9, 0.86))
+			for k in 5:
+				O.call(Vector3(1.9, 1.5, 1.9) * (1.0 - k * 0.12), Vector3(sin(k * 2.2) * 0.4, 3.1 + k * 0.85, cos(k * 2.2) * 0.4), Color(1.0, 0.76, 0.14).lightened(0.06 * (k % 3)))
+		17:   # thin northern spruce
+			T.call(0.16, 0.12, 1.4, Vector3(0, 0.6, 0), bark)
+			for k in 6:
+				T.call(1.0 - k * 0.13, 0.3 - k * 0.05, 1.5, Vector3(0, 1.6 + k * 1.15, 0), Color(0.12, 0.29, 0.22).lightened(k * 0.03))
+		18:   # Joshua tree
+			T.call(0.34, 0.26, 2.2, Vector3(0, 1.0, 0), Color(0.5, 0.4, 0.28))
+			for k in 4:
+				var a := k * TAU / 4.0 + 0.3
+				T.call(0.2, 0.17, 1.7, Vector3(sin(a) * 0.65, 2.6 + 0.3 * (k % 2), cos(a) * 0.65), Color(0.5, 0.4, 0.28), Vector3(cos(a) * 0.8, 0, -sin(a) * 0.8))
+				for j in 6:
+					var b := j * TAU / 6.0
+					T.call(0.24, 0.0, 1.5, Vector3(sin(a) * 1.25 + sin(b) * 0.4, 3.4 + 0.3 * (k % 2), cos(a) * 1.25 + cos(b) * 0.4), Color(0.42, 0.56, 0.3), Vector3(cos(b) * 0.7, 0, -sin(b) * 0.7))
+		19:   # monkey puzzle
+			T.call(0.3, 0.17, 6.4, Vector3(0, 3.1, 0), Color(0.42, 0.34, 0.28))
+			for k in 4:
+				for j in 6:
+					var a := j * TAU / 6.0 + k * 0.5
+					var out := 1.5 - k * 0.24
+					T.call(0.3, 0.12, out * 1.5, Vector3(sin(a) * out * 0.6, 4.3 + k * 0.85, cos(a) * out * 0.6), Color(0.16, 0.38, 0.22).lightened(0.05 * (j % 2)), Vector3(cos(a) * 1.2, 0, -sin(a) * 1.2))
+			O.call(Vector3(1.1, 0.9, 1.1), Vector3(0, 7.4, 0), Color(0.18, 0.42, 0.24))
+		20:   # umbrella pine
+			T.call(0.3, 0.2, 5.4, Vector3(0, 2.6, 0), Color(0.5, 0.34, 0.24))
+			for k in 6:
+				var a := k * TAU / 6.0
+				T.call(0.11, 0.07, 2.0, Vector3(sin(a) * 0.7, 5.6, cos(a) * 0.7), Color(0.5, 0.34, 0.24), Vector3(cos(a) * 0.8, 0, -sin(a) * 0.8))
+				O.call(Vector3(2.7, 1.3, 2.7), Vector3(sin(a) * 1.5, 6.4, cos(a) * 1.5), Color(0.2, 0.42, 0.2).lightened(0.05 * (k % 2)))
+			O.call(Vector3(3.2, 1.5, 3.2), Vector3(0, 6.8, 0), Color(0.24, 0.46, 0.22))
+		21:   # dragon tree
+			T.call(0.45, 0.36, 3.0, Vector3(0, 1.4, 0), Color(0.6, 0.55, 0.5))
+			for k in 7:
+				var a := k * TAU / 7.0
+				T.call(0.2, 0.12, 2.0, Vector3(sin(a) * 0.7, 3.5, cos(a) * 0.7), Color(0.6, 0.55, 0.5), Vector3(cos(a) * 0.75, 0, -sin(a) * 0.75))
+				T.call(0.5, 1.1, 0.9, Vector3(sin(a) * 1.5, 4.5, cos(a) * 1.5), Color(0.3, 0.5, 0.36).lightened(0.06 * (k % 2)))
+			T.call(0.6, 1.3, 1.0, Vector3(0, 4.8, 0), Color(0.34, 0.55, 0.4))
+		22:   # poplar
+			T.call(0.2, 0.14, 1.6, Vector3(0, 0.7, 0), bark)
+			for k in 5:
+				O.call(Vector3(1.6 - absf(k - 1.5) * 0.18, 2.6, 1.6 - absf(k - 1.5) * 0.18), Vector3(0.1 * (k % 2), 2.2 + k * 1.45, 0), Color(0.36, 0.58, 0.22).lightened(0.05 * (k % 2)))
+		23, 25:   # flame tree, and jacaranda
+			var bloom := Color(0.96, 0.24, 0.1) if kind == 23 else Color(0.62, 0.42, 0.9)
+			T.call(0.3, 0.2, 2.8, Vector3(0, 1.3, 0), bark)
+			for k in 5:
+				var a := k * TAU / 5.0
+				T.call(0.13, 0.07, 2.4, Vector3(sin(a) * 0.9, 3.2, cos(a) * 0.9), bark, Vector3(cos(a) * 0.9, 0, -sin(a) * 0.9))
+				O.call(Vector3(2.6, 1.2, 2.6), Vector3(sin(a) * 1.6, 4.1, cos(a) * 1.6), bloom.lightened(0.08 * (k % 3)))
+			O.call(Vector3(2.8, 1.3, 2.8), Vector3(0, 4.7, 0), bloom)
+			O.call(Vector3(2.8, 0.7, 2.8), Vector3(0, 3.7, 0), Color(0.34, 0.56, 0.24))
+		24:   # agave with its tall flower
+			for k in 11:
+				var a := k * 2.4
+				var lean := 0.25 + 0.09 * k
+				T.call(0.24, 0.01, 2.0, Vector3(sin(a) * lean * 0.8, 0.85 - lean * 0.24, cos(a) * lean * 0.8), Color(0.4, 0.6, 0.56).lightened(0.05 * (k % 3)), Vector3(cos(a) * lean, 0, -sin(a) * lean))
+			T.call(0.1, 0.06, 4.6, Vector3(0, 2.5, 0), Color(0.55, 0.62, 0.3))
+			for k in 5:
+				O.call(Vector3(1.0 - k * 0.13, 0.3, 1.0 - k * 0.13), Vector3(0, 3.3 + k * 0.42, 0), GOLD)
 		_:
 			var leaf: Color = {5: Color(1.0, 0.66, 0.78), 8: Color(0.92, 0.4, 0.12)}.get(kind, Color(0.24, 0.46, 0.2))
 			T.call(0.26, 0.16, 3.4, Vector3(0, 1.7, 0), bark)

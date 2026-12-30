@@ -134,6 +134,25 @@ func _initialize() -> void:
 		for kind: int in kit["trees"]:
 			Roadside.tree(kind).free()
 	check(broken.is_empty(), "every style has all its models %s" % [broken])
+	check(Region.PLACES.size() >= 244, "there are %d places with a look of their own" % Region.PLACES.size())
+	var plain: Array[String] = []
+	var kinds := {}
+	for name: String in Region.PLACES:
+		var kind := Hazards.kind_for(name)
+		kinds[kind] = kinds.get(kind, 0) + 1
+		if not Hazards.known(kind):
+			plain.append("%s: %s" % [name, kind])
+	check(plain.is_empty(), "every hazard has a model %s" % [plain])
+	check(kinds.size() >= 100 and kinds.values().max() <= 6, "hazards are varied: %d kinds, the most common in %d places" % [kinds.size(), kinds.values().max()])
+	var twins: Array[String] = []
+	var seen := {}
+	for name: String in Region.PLACES:
+		var kit := Region.kit(name)
+		var look := str([kit["things"], kit.get("fields", []), kit["trees"]])
+		if seen.has(look):
+			twins.append("%s = %s" % [name, seen[look]])
+		seen[look] = name
+	check(twins.is_empty(), "no two places look the same %s" % [twins])
 	check(GeoTile.loud("Beşiktaş", 0.58, 0.375) == "BEŞİKTAŞ", "Turkish capitals keep their dots")
 	quit(1 if failures else 0)
 

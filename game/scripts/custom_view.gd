@@ -898,10 +898,11 @@ func _build_ground() -> void:
 
 func _build_details() -> void:
 	var details := _details
+	var nature := Region.nature(track.city.get("region", ""))
 	for kind: String in details.spots:
 		var small := kind in ["tuft", "wildflowers", "flock", "bin", "bollards", "rock", "bush", "streetsign"]
-		var large := kind in ["barn", "redbarn", "silo", "windpump", "farmhouse", "windmill", "pole", "butte", "arch", "sequoia", "chimney", "geyser", "hoodoo"] or kind.begins_with("tree")
-		var model := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012) if kind.begins_with("tree") else Roadside.bake(Roadside.make(kind, _dark()), 0.05 if kind in ["tuft", "wildflowers", "corn"] else 0.0)
+		var large := kind in ["barn", "redbarn", "silo", "windpump", "farmhouse", "windmill", "pole", "butte", "arch", "sequoia", "chimney", "geyser", "hoodoo"] or kind in Details.BIG or kind.begins_with("tree")
+		var model := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012) if kind.begins_with("tree") else Roadside.bake(Roadside.make(kind, _dark(), nature), 0.05 if kind in ["tuft", "wildflowers", "corn"] else 0.0)
 		_spread(model, details.spots[kind], 90.0 if small else (420.0 if large else 190.0), large)
 	var wire := BoxMesh.new()
 	wire.size = Vector3.ONE

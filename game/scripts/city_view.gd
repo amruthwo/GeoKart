@@ -65,6 +65,7 @@ func _build_ground() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var grass: Array = g.get("g", [])
+	var land: Color = Region.nature(track.city.get("region", ""))[9]
 	var tint := Marshalls.base64_to_raw(g.get("tint", ""))
 	var dark := 0.35 if track.city.get("look", "") == "night" else 1.0
 	var colors := PackedColorArray()
@@ -73,7 +74,7 @@ func _build_ground() -> void:
 		if not tint.is_empty():
 			colors.append(Color8(tint[i * 3], tint[i * 3 + 1], tint[i * 3 + 2]) * dark)
 		elif not grass.is_empty():
-			colors.append([Color(0.3, 0.27, 0.25), Color(0.17, 0.3, 0.1), Color(0.07, 0.24, 0.36), Color.BLACK][int(grass[i])])
+			colors.append([Color(0.3, 0.27, 0.25), land, Color(0.07, 0.24, 0.36), Color.BLACK][int(grass[i])])
 		if track.weather == Weather.SNOW and not colors.is_empty() and (grass.is_empty() or int(grass[i]) != 2):
 			colors[i] = colors[i].lerp(Color(0.44, 0.52, 0.66).linear_to_srgb() * dark if m_srgb else Color(0.44, 0.52, 0.66) * dark, 0.92)
 		if not colors.is_empty():
