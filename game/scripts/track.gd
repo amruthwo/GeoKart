@@ -27,6 +27,7 @@ var snowy := false             ## whether it ever snows here
 var weather := 0               ## a Weather kind, chosen for each race
 var real := {}  ## for races on real streets: what to draw, and the streets that can be driven on
 var areas: Array[Area] = []
+var cuts: Array[PackedVector2Array] = []   ## slanted walls across the outside of turns: both ends, and the way out
 var city := {}  ## buildings, ground and landmarks for tracks made from real places
 
 
@@ -84,6 +85,8 @@ static func from_data(data: Dictionary) -> Track:
 		area.half = a[4]
 		area.verge = a[5]
 		track.areas.append(area)
+	for c: Array in track.real.get("cuts", []):
+		track.cuts.append(PackedVector2Array([Vector2(c[0], c[1]), Vector2(c[2], c[3]), Vector2(c[4], c[5])]))
 	var points := PackedVector3Array()
 	for p in data["points"]:
 		points.append(Vector3(p[0], p[1], p[2]))
@@ -158,6 +161,12 @@ func off_street(at: Vector2) -> float:
 
 ## How to get back within the walls, for something this wide: the way out through the nearest wall, times how far past it.
 func past_wall(at: Vector2, room: float) -> Vector2:
+	for c in cuts:
+		var deep := (at - c[0]).dot(c[2]) + room
+		var run := c[1] - c[0]
+		var along := (at - c[0]).dot(run) / run.length_squared()
+		if deep > 0.0 and deep < 12.0 and along > 0.0 and along < 1.0:
+			return c[2] * deep
 	var best := INF
 	var out := Vector2.ZERO
 	for a in areas:

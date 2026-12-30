@@ -11,11 +11,50 @@ from pathlib import Path
 
 rng = random.Random(12)
 HIGH = 7.0                       # the freeway
-WALK = 2.6                       # sidewalks
-XS = {-600: 5, -450: 7, -300: 5, -150: 5, 0: 6, 150: 4.5, 300: 5, 450: 7, 600: 5}
-ZS = {115: 5, 190: 6, 290: 6, 380: 5}
+WALK = 3.0                       # sidewalks
+XS = {-600: 6, -450: 9.5, -300: 6, -150: 6, 0: 7, 150: 6.5, 300: 6, 450: 9.5, 600: 6}
+ZS = {115: 6, 190: 8.5, 290: 8.5, 380: 6}
 NAMES = {-450: "GRAND AVE", 450: "UNION AVE", 150: "ELM LN", 115: "1ST ST", 190: "MAIN ST", 290: "2ND ST", 0: "PINE ST", -150: "OAK ST", -300: "CEDAR ST", 300: "MAPLE ST"}
 EAST, WEST, FAR = 740, -740, 480
+
+# How high each crossing is. They're level, and the blocks between them are steep.
+HILL_X = [WEST] + list(XS) + [EAST]
+HILL_Z = [45] + list(ZS) + [FAR]
+HILLS = [[0] * 11,
+         [0, 3, 6, 9, 6, 9, 9, 5, 7, 3, 0],
+         [0, 6, 13, 8, 8, 14, 15, 3, 13, 6, 0],
+         [0, 4, 6, 15, 4, 16, 4, 9, 6, 5, 0],
+         [0, 3, 5, 8, 6, 9, 6, 6, 5, 3, 0],
+         [0] * 11]
+LEVEL, ROUND = 5.0, 8.0          # how far past the curb a crossing stays level, and how gently slopes begin
+
+
+def share(v, stops, halves):
+    """Which two crossings a spot is between, and how far up the slope from one to the other."""
+    if v <= stops[0]:
+        return 0, 0.0
+    for i in range(len(stops) - 1):
+        if v <= stops[i + 1]:
+            a, b = stops[i] + halves[i] + LEVEL, stops[i + 1] - halves[i + 1] - LEVEL
+            run, d = b - a, min(max(v - a, 0), b - a)
+            pace = 1 / (run - ROUND)
+            if d < ROUND:
+                return i, pace * d * d / (2 * ROUND)
+            if d > run - ROUND:
+                return i, 1 - pace * (run - d) ** 2 / (2 * ROUND)
+            return i, pace * (d - ROUND / 2)
+    return len(stops) - 2, 1.0
+
+
+HALF_X = [0] + list(XS.values()) + [0]
+HALF_Z = [6.5] + list(ZS.values()) + [0]
+
+
+def land(x, z):
+    i, u = share(x, HILL_X, HALF_X)
+    k, v = share(z, HILL_Z, HALF_Z)
+    return (HILLS[k][i] * (1 - u) + HILLS[k][i + 1] * u) * (1 - v) + (HILLS[k + 1][i] * (1 - u) + HILLS[k + 1][i + 1] * u) * v
+
 
 areas, lines, faces, strips, rails, slopes = [], [], [], [], [], []
 blocks, fences, buildings, trees, lamps = [], [], [], [], []
@@ -66,25 +105,25 @@ def straight(a, b, step=5.0):
     return [tuple(a[k] + (b[k] - a[k]) * i / n for k in (0, 1)) for i in range(1, n)]
 
 
-turns = [((450, 45), (400, 45), (450, 190), 15), ((450, 190), (450, 45), (150, 190), 16), ((150, 190), (450, 190), (150, 290), 13),
-         ((150, 290), (150, 190), (-450, 290), 13), ((-450, 290), (150, 290), (-450, 45), 16), ((-450, 45), (-450, 290), (-400, 45), 15)]
+turns = [((450, 45), (400, 45), (450, 190), 20), ((450, 190), (450, 45), (150, 190), 23), ((150, 190), (450, 190), (150, 290), 18),
+         ((150, 290), (150, 190), (-450, 290), 18), ((-450, 290), (150, 290), (-450, 45), 23), ((-450, 45), (-450, 290), (-400, 45), 20)]
 course = [(-60, 0)] + straight((-60, 0), (150, 1))
-course += [p for p in exit_ramp if p[0] < 431]
+course += [p for p in exit_ramp if p[0] < 427]
 for t in turns:
     bend = corner(*t)
     course += straight(course[-1], bend[0]) + bend
-course += [p for p in entry_ramp if p[0] > -431] + straight((-150, 1), (-60, 0))
+course += [p for p in entry_ramp if p[0] > -427] + straight((-150, 1), (-60, 0))
 
 
 def height(x, z):
-    return ramp_height(x) if z < 45.2 and abs(x) < 431 else 0.0
+    return ramp_height(x) if z < 45.2 and abs(x) < 431 else land(x, z)
 
 
 points = [[round(x, 2), round(height(x, z), 3), round(z, 2)] for x, z in course]
 
 # --- What can be driven on.
 FREEWAY, SHOULDER = 11.0, 1.2
-RAMP = 5.0
+RAMP = 6.5
 area(-235, 0, 235, 0, FREEWAY, SHOULDER)
 slant = math.atan2(25, 95)
 for m in (1, -1):
@@ -97,35 +136,64 @@ for path in (exit_ramp, entry_ramp):
         d = math.dist(a, b)
         u = [(b[k] - a[k]) / d * 2.5 for k in (0, 1)]
         area(a[0] - u[0], a[1] - u[1], b[0] + u[0], b[1] + u[1], RAMP, 1.0)
-legs = [(450, 26, 450, 211, 7), (472, 190, 131, 190, 6), (150, 171, 150, 307, 4.5), (170, 290, -472, 290, 6), (-450, 311, -450, 26, 7)]
-for x0, z0, x1, z1, half in legs:
+def past(at, line):
+    """Just past a crossing, where the buildings start."""
+    return line[at] + WALK
+
+
+TOP = 45 - RAMP - WALK
+E, W, ELM = 450 + past(450, XS), -450 - past(-450, XS), past(150, XS)
+MAIN, SECOND = past(190, ZS), past(290, ZS)
+for x0, z0, x1, z1, half in [(450, TOP, 450, 190 + MAIN, XS[450]), (E, 190, 150 - ELM, 190, ZS[190]), (150, 190 - MAIN, 150, 290 + SECOND, XS[150]),
+                             (150 + ELM, 290, W, 290, ZS[290]), (-450, 290 + SECOND, -450, TOP, XS[-450])]:
     area(x0, z0, x1, z1, half, WALK)
 crossed = [(450, 115), (300, 190), (0, 290), (-150, 290), (-300, 290), (-450, 190), (-450, 115)]
 for x, z in crossed:
     if abs(x) == 450:
-        area(x - 20, z, x + 20, z, ZS[z], WALK)
+        area(x - past(x, XS), z, x + past(x, XS), z, ZS[z], WALK)
     else:
-        area(x, z - 19, x, z + 19, XS[x], WALK)
+        area(x, z - past(z, ZS), x, z + past(z, ZS), XS[x], WALK)
+
 
 # --- Where streets are closed: x, height, z, the way a racer faces it, width, and which way the course turns there.
+def close(x, z, dx, dz, wide, way=0, y=None):
+    closures.append([round(x, 2), round(land(x, z) if y is None else y, 2), round(z, 2), round(dx, 4), round(dz, 4), round(wide, 2), way])
+
+
 for x, z, dx, dz, half, way in [
-    (450, 26, 0, -1, 7, 1), (450, 211, 0, 1, 7, 1), (472, 190, 1, 0, 6, 0), (131, 190, -1, 0, 6, -1), (150, 171, 0, -1, 4.5, 0),
-    (150, 307, 0, 1, 4.5, 1), (170, 290, 1, 0, 6, 0), (-472, 290, -1, 0, 6, 1), (-450, 311, 0, 1, 7, 0), (-450, 26, 0, -1, 7, 1)]:
-    closures.append([x, 0, z, dx, dz, half * 2 + WALK * 2, way])
+    (450, TOP, 0, -1, 9.5, 0), (E, 190, 1, 0, 8.5, 0), (150, 190 - MAIN, 0, -1, 6.5, 0),
+    (150 + ELM, 290, 1, 0, 8.5, 0), (-450, 290 + SECOND, 0, 1, 9.5, 0)]:
+    close(x, z, dx, dz, half * 2 + WALK * 2, way)
 for x, z in crossed:
-    for s in (-1, 1):
+    for m in (-1, 1):
         if abs(x) == 450:
-            closures.append([x + 20 * s, 0, z, s, 0, ZS[z] * 2 + WALK * 2, 0])
+            close(x + past(x, XS) * m, z, m, 0, (ZS[z] + WALK) * 2)
         else:
-            closures.append([x, 0, z + 19 * s, 0, s, XS[x] * 2 + WALK * 2, 0])
+            close(x, z + past(z, ZS) * m, 0, m, (XS[x] + WALK) * 2)
+# What's straight ahead at a turn leans toward the way out, and the outside is cut off at a slant. Anyone who
+# misses the turn slides around it. Each: the corner, which way is out, whether racers arrive along x, where the inside is, the turn.
+cuts = []
+CUT, LEAN = 11.0, 4.5
+for x, z, sx, sz, along_x, inner, way in [
+    (E, TOP, 1, -1, True, 45 + RAMP + WALK, 1), (E, 190 + MAIN, 1, 1, False, 450 - past(450, XS), 1), (150 - ELM, 190 - MAIN, -1, -1, True, 190 + MAIN, -1),
+    (150 + ELM, 290 + SECOND, 1, 1, False, 150 - ELM, 1), (W, 290 + SECOND, -1, 1, True, 290 - SECOND, 1), (W, TOP, -1, -1, False, -450 + past(-450, XS), 1)]:
+    if along_x:
+        line_up = [(x, inner), (x - sx * LEAN, z - sz * CUT), (x - sx * (CUT + LEAN), z)]
+    else:
+        line_up = [(inner, z), (x - sx * CUT, z - sz * LEAN), (x, z - sz * (CUT + LEAN))]
+    for a, b in zip(line_up, line_up[1:]):
+        d = math.dist(a, b)
+        n = ((b[1] - a[1]) / d, (a[0] - b[0]) / d)
+        if n[0] * sx + n[1] * sz < 0:
+            n = (-n[0], -n[1])
+        cuts.append([round(v, 3) for v in (*a, *b, *n)])
+        for t in (0.25, 0.75):
+            close(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, *n, d / 2, way)
 for m in (1, -1):
     n = 9
     for k in range(n):
         x, z = 235 + 95 * (k + 0.5) / n, -11 + 25 * (k + 0.5) / n
-        closures.append([m * x, HIGH, z, m * math.sin(slant), -math.cos(slant), 98.3 / n + 0.1, 1 if m > 0 and k % 2 == 0 else 0])
-
-for z in (41, 49):
-    closures.append([459.4, 0, z, 1, 0, 0, 1])     # just the arrows, across from the foot of the ramp
+        close(m * x, z, m * math.sin(slant), -math.cos(slant), 98.3 / n + 0.1, 1 if m > 0 and k % 2 == 0 else 0, HIGH)
 
 
 def inside(x, z, but=-1, by=0.3):
@@ -152,7 +220,7 @@ def edge(path, side, out):
 
 wide_road = [(x, 0) for x in range(-900, 901, 6)]
 other_way = [(x, -28) for x in range(-900, 901, 6)]
-ramps = [[p for p in path if 196 < abs(p[0]) < 446] for path in (exit_ramp, entry_ramp)]
+ramps = [[p for p in path if 196 < abs(p[0]) < 443] for path in (exit_ramp, entry_ramp)]
 for path, half, verge in [(wide_road, FREEWAY, SHOULDER), (other_way, FREEWAY, SHOULDER)] + [(r, RAMP, 1.0) for r in ramps]:
     flat = path in (wide_road, other_way)
     up = [HIGH if flat else ramp_height(x) for x, _ in path]
@@ -163,7 +231,7 @@ for path, half, verge in [(wide_road, FREEWAY, SHOULDER), (other_way, FREEWAY, S
         for (x, z), y in zip(rim, up):
             if flat and path is wide_road and side == 1 and (inside(x, z + 0.5) or 235 < abs(x) < 292):
                 show = False
-            elif not flat and (abs(z) < FREEWAY + SHOULDER + 0.2 or abs(x) > 441):
+            elif not flat and (abs(z) < FREEWAY + SHOULDER + 0.2 or abs(x) > 439):
                 show = False
             else:
                 show = True
@@ -178,7 +246,7 @@ for path, half, verge in [(wide_road, FREEWAY, SHOULDER), (other_way, FREEWAY, S
             continue
         for i in range(len(rim) - 1):
             (x0, z0), (x1, z1) = rim[i], rim[i + 1]
-            if (up[i] < 0.3 and up[i + 1] < 0.3) or (flat and abs(abs(x0 + x1) / 2 - 450) < 13):
+            if (up[i] < 0.3 and up[i + 1] < 0.3) or (flat and abs(abs(x0 + x1) / 2 - 450) < 15.5):
                 continue
             n = side * (1 if True else 0)
             d = math.dist(rim[i], rim[i + 1])
@@ -242,11 +310,11 @@ def middle(a, b, along_x, at, half):
     if half <= 4.6:
         for k in range(int((b - a) / 8)):
             line(1, 0.14, p(a + k * 8, 0), p(a + k * 8 + 3, 0))
-    if half == 7:
-        for off in (-3.5, 3.5):
+    if half > 9:
+        for off in (-4.7, 4.7):
             for k in range(int((b - a) / 8)):
                 line(0, 0.13, p(a + k * 8, off), p(a + k * 8 + 3, off))
-    elif half >= 6:
+    elif half > 8:
         for off in (-half + 2.2, half - 2.2):      # parking lanes
             for k in range(int((b - a) / 7)):
                 q = a + 3.5 + k * 7
@@ -259,13 +327,13 @@ for x, hx in XS.items():
         stops = [45] + stops
     last = -200 if abs(x) == 450 else 115
     for z in stops:
-        hz = ZS.get(z, 5)
+        hz = ZS.get(z, RAMP)
         north = z > 115 or abs(x) == 450
         if north:
             bars(x, z - hz, False, hx, -1)
         bars(x, z + hz, False, hx, 1)
         if north:
-            middle(last + (ZS.get(last, 5 if last == 45 else 0) + 5.5 if last > -200 else 0), z - hz - 5.5, False, x, hx)
+            middle(last + (ZS.get(last, RAMP if last == 45 else 0) + 5.5 if last > -200 else 0), z - hz - 5.5, False, x, hx)
         last = z
     middle(last + 10.5, FAR, False, x, hx)
 for z, hz in ZS.items():
@@ -276,7 +344,7 @@ for z, hz in ZS.items():
         middle(WEST if last is None else last + XS[last] + 5.5, x - hx - 5.5, True, z, hz)
         last = x
     middle(last + 10.5, EAST, True, z, hz)
-bars(450 - 7, 45, True, 5, -1)
+bars(450 - 9.5, 45, True, RAMP, -1)
 
 
 def arrow(x, z, dx, dz, turn):
@@ -288,14 +356,14 @@ def arrow(x, z, dx, dz, turn):
     faces.append([0] + [round(v, 2) for q in (at(1.5, 0.85), at(0.02, 0.85), at(0.76, 1.9)) for v in q])
 
 
-for x, z, dx, dz, turn, side in [(450, 155, 0, 1, 1, 5), (450, 166, 0, 1, 1, 5), (185, 190, -1, 0, -1, 1.8), (174, 190, -1, 0, -1, 1.8), (150, 262, 0, 1, 1, 2.2),
-                                 (150, 272, 0, 1, 1, 2.2), (-412, 290, -1, 0, 1, 2.0), (-424, 290, -1, 0, 1, 2.0), (-450, 78, 0, -1, 1, 5), (-450, 66, 0, -1, 1, 5)]:
+for x, z, dx, dz, turn, side in [(450, 153, 0, 1, 1, 7), (450, 164, 0, 1, 1, 7), (188, 190, -1, 0, -1, 2.6), (177, 190, -1, 0, -1, 2.6), (150, 259, 0, 1, 1, 3.2),
+                                 (150, 269, 0, 1, 1, 3.2), (-408, 290, -1, 0, 1, 3.4), (-420, 290, -1, 0, 1, 3.4), (-450, 82, 0, -1, 1, 7), (-450, 70, 0, -1, 1, 7)]:
     arrow(x - dz * side, z + dx * side, dx, dz, turn)
 
 # --- Signals over the crossings, facing the race: where the pole stands, the way racers go, reach, street name.
 for x, z, dx, dz, name in [(450, 45, 1, 0, 450), (450, 115, 0, 1, 115), (450, 190, 0, 1, 190), (300, 190, -1, 0, 300), (150, 190, -1, 0, 150), (150, 290, 0, 1, 290),
                            (0, 290, -1, 0, 0), (-150, 290, -1, 0, -150), (-300, 290, -1, 0, -300), (-450, 290, -1, 0, -450), (-450, 190, 0, -1, 190), (-450, 115, 0, -1, 115)]:
-    hx, hz = XS[x], ZS.get(z, 5)
+    hx, hz = XS[x], ZS.get(z, RAMP)
     ahead, half = (hx, hz) if dx else (hz, hx)
     signals.append([x + dx * (ahead + 1.6) - dz * (half + 1.7), z + dz * (ahead + 1.6) + dx * (half + 1.7), dx, dz, half + 2.5, NAMES[name]])
 
@@ -307,10 +375,14 @@ gantries += [[70, HIGH, 0, 1, 0, 13.2, {"text": "CROSSTOWN FWY", "next": "DOWNTO
 BRICKS = [(.68, .36, .27), (.78, .6, .44), (.9, .84, .72), (.6, .66, .68), (.55, .3, .25), (.86, .73, .5), (.72, .78, .7), (.82, .5, .38), (.93, .9, .85)]
 
 
-def house(x0, z0, x1, z1, tall):
+def house(x0, z0, x1, z1, tall, front):
     if min(x1 - x0, z1 - z0) < 5:
         return
-    buildings.append({"p": [round(v, 1) for v in (x0, z0, x1, z0, x1, z1, x0, z1)], "y": 0.05, "h": round(tall, 1), "b": 0.0, "s": round(rng.random(), 3),
+    # On a slope the wall starts at the lowest corner, and the shops at the middle of the front.
+    around = [land(x, z) for x in (x0, (x0 + x1) / 2, x1) for z in (z0, (z0 + z1) / 2, z1)]
+    low = min(around) - 0.3
+    at = 0.1 + land(*front) if front else max(around)
+    buildings.append({"p": [round(v, 1) for v in (x0, z0, x1, z0, x1, z1, x0, z1)], "y": round(low, 2), "h": round(tall + at - low, 1), "b": round(at - low, 2), "s": round(rng.random(), 3),
                       "t": list(rng.choice(BRICKS)), "n": 1})
 
 
@@ -331,11 +403,11 @@ def block(x0, z0, x1, z1, built=True, low=5, high=13):
     for side in (0, 1):
         t = a
         while t < c - 6:
-            wide = min(rng.uniform(11, 23), c - t)
+            wide = min(rng.uniform(10, 18), c - t)
             if c - t - wide < 8:
                 wide = c - t
             z = b if side == 0 else d - deep
-            house(t, z, t + wide, z + deep, rng.uniform(low, high))
+            house(t, z, t + wide, z + deep, rng.uniform(low, high), (t + wide / 2, b if side == 0 else d))
             t += wide
             if t < c - 14 and rng.random() < 0.3:
                 fences.append([t, b if side == 0 else d, t + 4, b if side == 0 else d])
@@ -343,11 +415,11 @@ def block(x0, z0, x1, z1, built=True, low=5, high=13):
     for side in (0, 1):
         t, end = b + deep, d - deep
         while t < end - 6:
-            wide = min(rng.uniform(11, 20), end - t)
+            wide = min(rng.uniform(10, 16), end - t)
             if end - t - wide < 8:
                 wide = end - t
             x = a if side == 0 else c - deep
-            house(x, t, x + deep, t + wide, rng.uniform(low, high))
+            house(x, t, x + deep, t + wide, rng.uniform(low, high), (a if side == 0 else c, t + wide / 2))
             t += wide
     for t in range(int(x0 + 14), int(x1 - 12), 24):
         for z, s in ((z0 + 2.3, 1), (z1 - 2.3, -1)):
@@ -364,39 +436,41 @@ for (xa, ha), (xb, hb) in zip(cols, cols[1:]):
     for (za, ga), (zb, gb) in zip(rows, rows[1:]):
         centre = abs((xa + xb) / 2) < 320 and za < 380
         block(xa + ha, za + ga, xb - hb, zb - gb, True, 8 if centre else 5, 24 if centre and (xa, za) in ((0, 190), (-150, 190), (-150, 290), (0, 290)) else 14 if centre else 9)
-block(-236, 60, 236, 110)
+block(-236, 62, 236, 109)
 for s in (1, -1):
-    a, b = sorted((s * 443, s * 240))
-    block(a, 53, b, 110, False)
-    a, b = sorted((s * 457, s * 595))
-    block(a, 20, b, 110)
-    a, b = sorted((s * 443, s * 437))
-    block(a, 18, b, 38.5, False)
+    a, b = sorted((s * 440.5, s * 240))
+    block(a, 56, b, 109, False)
+    a, b = sorted((s * 459.5, s * 594))
+    block(a, 20, b, 109)
+    a, b = sorted((s * 440.5, s * 434))
+    block(a, 18, b, 36.5, False)
     for za, zb in ((-120, -62), (-200, -128)):
-        a, b = sorted((s * 443, s * 250))
+        a, b = sorted((s * 440.5, s * 250))
         block(a, za, b, zb)
-        a, b = sorted((s * 457, s * 600))
+        a, b = sorted((s * 459.5, s * 600))
         block(a, za, b, zb)
 buildings_near = [(b["p"][0], b["p"][1], b["p"][4], b["p"][5]) for b in buildings]
 for _ in range(260):
     x, z = rng.uniform(-430, 430), rng.uniform(16, 104)
     y = 0.0
-    if abs(x) < 240 and z > 56 or min(math.dist((x, z), p) for r in ramps for p in r) < 17 or z < 30:
+    if abs(x) < 240 and z > 56 or min(math.dist((x, z), p) for r in ramps for p in r) < 19 or z < 30:
         continue
-    trees.append([round(x, 1), round(z, 1), y, rng.choice([0, 0, 1])])
+    trees.append([round(x, 1), round(z, 1), 0, rng.choice([0, 0, 1])])
 for _ in range(120):
     x, z = rng.uniform(-240, 240), rng.uniform(-190, -66)
     trees.append([round(x, 1), round(z, 1), 0, rng.choice([0, 0, 1])])
 
 # --- Cars parked past the closed ends, and people watching from behind them.
 for x, y, z, dx, dz, wide, way in closures:
-    if y > 0 or not wide:
+    if z < 30 and y == HIGH or not wide or abs(dx * dz) > 0.01 and rng.random() < 0.5:
         continue
     half = wide / 2 - WALK
     for k in range(9):
-        out = 12 + k * 6.5
+        out = 7 + k * 6.5
         for side in (-1, 1):
             px, pz = x + dx * out - dz * side * (half - 1.2), z + dz * out + dx * side * (half - 1.2)
+            if abs(dx * dz) > 0.01:
+                continue
             near = any(abs(px - sx) < sh + 9 for sx, sh in XS.items()) if dx else any(abs(pz - sz) < sh + 9 for sz, sh in list(ZS.items()) + [(0, 45)])
             if not near and abs(px) < 735 and rng.random() < 0.6 and not inside(px, pz, by=-3):
                 parked.append([round(px, 1), round(pz, 1), dx * side, dz * side])
@@ -408,8 +482,8 @@ city = {"theme": "real", "region": "america", "look": "day", "ground": {"x": -30
         "buildings": buildings, "trees": trees, "landmarks": [], "signs": [], "props": [], "streets": [], "flowers": []}
 real = {"areas": areas, "lines": lines, "faces": faces, "strips": strips, "rails": rails, "slopes": slopes, "blocks": blocks, "fences": fences, "closures": closures,
         "signals": signals, "gantries": gantries, "parked": parked, "crowds": crowds, "lamps": lamps, "props": props,
-        "town": [WEST, 40, EAST, FAR], "avenues": [[-457, -200, -443, 40], [443, -200, 457, 40]], "bridges": [-450, 450]}
-track = {"name": "Real Streets", "width": 12, "verge": 2.0, "points": points, "boost_pads": [0.045, 0.62], "real": real, "city": city}
+        "town": [WEST, 109, EAST, FAR], "cuts": cuts, "hills": {"x": HILL_X, "z": HILL_Z, "hx": HALF_X, "hz": HALF_Z, "h": HILLS, "level": LEVEL, "round": ROUND}, "avenues": [[-459.5, -200, -440.5, 109], [440.5, -200, 459.5, 109], [434, 38.5, 441, 51.5], [-441, 38.5, -434, 51.5]], "bridges": [-450, 450]}
+track = {"name": "Real Streets", "width": 15, "verge": 2.0, "points": points, "boost_pads": [0.045, 0.62], "real": real, "city": city}
 out = Path(__file__).resolve().parent.parent / "game/tracks/realtown.json"
 out.write_text(json.dumps(track, separators=(",", ":")))
 print(f"{length:.0f} m, {len(points)} points, {len(areas)} areas, {len(buildings)} buildings, {len(lines)} lines, {out.stat().st_size // 1024} KB")

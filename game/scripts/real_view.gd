@@ -39,6 +39,93 @@ func _face(points: Array, up: Vector3, tone: Color, paint := 0.0, rough := 1.0) 
 			_tool.add_vertex(p)
 
 
+## Height of the town's hills. tools/make_test_town.py has the same rule.
+func _land(x: float, z: float) -> float:
+	var h: Dictionary = track.real["hills"]
+	var a := _share(x, h["x"], h["hx"])
+	var b := _share(z, h["z"], h["hz"])
+	var i := int(a.x)
+	var k := int(b.x)
+	return lerpf(lerpf(h["h"][k][i], h["h"][k][i + 1], a.y), lerpf(h["h"][k + 1][i], h["h"][k + 1][i + 1], a.y), b.y)
+
+
+## Which two crossings a spot is between, and how far up the slope from one to the other.
+func _share(v: float, stops: Array, halves: Array) -> Vector2:
+	var level: float = track.real["hills"]["level"]
+	var soft: float = track.real["hills"]["round"]
+	if v <= stops[0]:
+		return Vector2.ZERO
+	for i in stops.size() - 1:
+		if v <= stops[i + 1]:
+			var a: float = stops[i] + halves[i] + level
+			var run: float = stops[i + 1] - halves[i + 1] - level - a
+			var d := clampf(v - a, 0.0, run)
+			var pace := 1.0 / (run - soft)
+			if d < soft:
+				return Vector2(i, pace * d * d / (2.0 * soft))
+			if d > run - soft:
+				return Vector2(i, 1.0 - pace * (run - d) * (run - d) / (2.0 * soft))
+			return Vector2(i, pace * (d - soft / 2.0))
+	return Vector2(stops.size() - 2, 1.0)
+
+
+## Where flat pieces have to be cut to lie on the hills: often where slopes begin and end, never in between.
+var _cuts := {}
+
+
+func _splits(axis: String, from: float, to: float) -> PackedFloat32Array:
+	if not _cuts.has(axis):
+		var h: Dictionary = track.real["hills"]
+		var all := PackedFloat32Array()
+		for i in h[axis].size() - 1:
+			var a: float = h[axis][i] + h["h" + axis][i] + h["level"]
+			var b: float = h[axis][i + 1] - h["h" + axis][i + 1] - h["level"]
+			for k in 5:
+				all.append(a + h["round"] * k / 4.0)
+			for k in 5:
+				all.append(b - h["round"] * (4 - k) / 4.0)
+		_cuts[axis] = all
+	var out := PackedFloat32Array([from])
+	for v: float in _cuts[axis]:
+		if v > from + 0.05 and v < to - 0.05:
+			out.append(v)
+	out.append(to)
+	return out
+
+
+## A line on the ground, cut where the ground bends.
+func _bends(a: Vector3, c: Vector3) -> Array[Vector3]:
+	var shares := PackedFloat32Array([0.0, 1.0])
+	if absf(c.x - a.x) > 1.0:
+		for v in _splits("x", minf(a.x, c.x), maxf(a.x, c.x)):
+			shares.append((v - a.x) / (c.x - a.x))
+	if absf(c.z - a.z) > 1.0:
+		for v in _splits("z", minf(a.z, c.z), maxf(a.z, c.z)):
+			shares.append((v - a.z) / (c.z - a.z))
+	shares.sort()
+	var out: Array[Vector3] = []
+	var last := -1.0
+	for t in shares:
+		if t - last > 0.0001:
+			var p := a.lerp(c, t)
+			out.append(p + UP * _land(p.x, p.z))
+			last = t
+	return out
+
+
+## A flat piece laid over the hills.
+func _drape(x0: float, z0: float, x1: float, z1: float, lift: float, tone: Color) -> void:
+	var xs := _splits("x", x0, x1)
+	var zs := _splits("z", z0, z1)
+	for i in xs.size() - 1:
+		for k in zs.size() - 1:
+			var p: Array[Vector3] = []
+			for v: Vector2 in [Vector2(xs[i], zs[k]), Vector2(xs[i + 1], zs[k]), Vector2(xs[i + 1], zs[k + 1]), Vector2(xs[i], zs[k + 1])]:
+				p.append(Vector3(v.x, _land(v.x, v.y) + lift, v.y))
+			var up := (p[2] - p[0]).cross(p[1] - p[3]).normalized()
+			_face(p, up * signf(up.y), tone)
+
+
 func _flat_box(r: Array, y: float, tone: Color, by := 60.0) -> void:
 	var x: float = r[0]
 	while x < r[2]:
@@ -50,6 +137,7 @@ func _flat_box(r: Array, y: float, tone: Color, by := 60.0) -> void:
 func _build_ground() -> void:
 	_dirty()
 	_flat_box([-1500, -1500, 1500, 1500], -0.35, GRASS, 300.0)
+	_drape(track.real["town"][0], 40.0, track.real["town"][2], track.real["town"][1], -0.1, GRASS)
 	for s: Array in track.real["slopes"]:
 		var p := _spots(s)
 		_face(p, (p[1] - p[0]).cross(p[3] - p[0]).normalized() * signf((p[1] - p[0]).cross(p[3] - p[0]).y), EARTH)
@@ -65,9 +153,10 @@ static func _spots(flat: Array) -> Array[Vector3]:
 
 func _build_road() -> void:
 	_dirty()
-	_flat_box(track.real["town"], 0.0, ASPHALT)
+	var t: Array = track.real["town"]
+	_drape(t[0], t[1], t[2], t[3], 0.0, ASPHALT)
 	for r: Array in track.real["avenues"]:
-		_flat_box(r, 0.0, ASPHALT)
+		_drape(r[0], r[1], r[2], r[3], 0.0, ASPHALT)
 	for strip: Array in track.real["strips"]:
 		var p := _spots(strip.slice(1))
 		var last := []
@@ -77,7 +166,7 @@ func _build_road() -> void:
 			var now := [p[i] - out, p[i] + out]
 			if i:
 				_face([last[0], last[1], now[1], now[0]], UP, ASPHALT)
-				if absf(absf(p[i].x) - 450.0) < 14.0 and p[i].y > 3.0:
+				if absf(absf(p[i].x) - 450.0) < 16.5 and p[i].y > 3.0:
 					# The underside, where an avenue passes below.
 					var low := UP * 1.1
 					_face([last[0] - low, last[1] - low, now[1] - low, now[0] - low], Vector3.DOWN, CONCRETE * 0.6)
@@ -88,27 +177,39 @@ func _build_road() -> void:
 	for x: float in track.real["bridges"]:
 		for s: float in [-1.0, 1.0]:
 			# The walls that hold up the ends of the bridge.
-			var w := x + s * 11.0
+			var w := x + s * 13.5
 			_face([Vector3(w, -0.4, -52.5), Vector3(w, 6.9, -40.8), Vector3(w, 6.9, 12.8), Vector3(w, -0.4, 24.5)], Vector3(-s, 0, 0), CONCRETE * 0.85)
 	for b: Array in track.real["blocks"]:
 		var ring: Array[Vector3] = []
 		for i in range(1, b.size(), 2):
 			ring.append(Vector3(b[i], 0.1, b[i + 1]))
-		_face(ring, UP, WALK)
-		if b[0] == 0:
-			var middle := (ring[0] + ring[10]) / 2.0
-			var size := (ring[0] - ring[10]).abs() / 2.0 - Vector3(2.7, 0, 2.7)
-			if size.x > 1.0 and size.z > 1.0:
-				_flat_box([middle.x - size.x, middle.z - size.z, middle.x + size.x, middle.z + size.z], 0.13, GRASS)
-		var center := (ring[0] + ring[10]) / 2.0
+		var low := Vector3(INF, 0, INF)
+		var high := -low
+		for p in ring:
+			low = low.min(p)
+			high = high.max(p)
+		var r := ring[0].distance_to(ring[4]) / sqrt(2.0)
+		_drape(low.x + r, low.z, high.x - r, high.z, 0.1, WALK)
+		_drape(low.x, low.z + r, low.x + r, high.z - r, 0.1, WALK)
+		_drape(high.x - r, low.z + r, high.x, high.z - r, 0.1, WALK)
+		var center := (low + high) / 2.0
+		for corner in 4:
+			# The rounded corners.
+			var fan: Array = ring.slice(corner * 5, corner * 5 + 5)
+			var middle := Vector3(high.x - r if corner in [0, 3] else low.x + r, 0.1, high.z - r if corner < 2 else low.z + r)
+			_face(([middle] + fan).map(func(p: Vector3) -> Vector3: return p + UP * _land(p.x, p.z)), UP, WALK)
+		if b[0] == 0 and high.x - low.x > 8.0 and high.z - low.z > 8.0:
+			_drape(low.x + 3.1, low.z + 3.1, high.x - 3.1, high.z - 3.1, 0.13, GRASS)
 		for i in ring.size():
-			var a := ring[i]
-			var c := ring[(i + 1) % ring.size()]
-			var out := Vector3(c.z - a.z, 0, a.x - c.x).normalized()
-			if out.dot(a - center) < 0.0:
-				out = -out
-			_face([a, c, c - UP * 0.1, a - UP * 0.1], out, CURB)
-			_face([a, c, c - out * 0.22, a - out * 0.22], UP, CURB, 1.0)
+			var line := _bends(ring[i], ring[(i + 1) % ring.size()])
+			for k in line.size() - 1:
+				var a := line[k]
+				var c := line[k + 1]
+				var out := Vector3(c.z - a.z, 0, a.x - c.x).normalized()
+				if out.dot(a - center) < 0.0:
+					out = -out
+				_face([a, c, c - UP * 0.12, a - UP * 0.12], out, CURB)
+				_face([a, c, c - out * 0.22, a - out * 0.22], UP, CURB, 1.0)
 	_finish()
 	_dirty()
 	var many := 0
@@ -116,22 +217,24 @@ func _build_road() -> void:
 		var a := Vector3(l[2], l[3] + 0.03, l[4])
 		var c := Vector3(l[5], l[6] + 0.03, l[7])
 		var side := Vector3(-(c.z - a.z), 0, c.x - a.x).normalized() * float(l[1]) / 2.0
-		_face([a - side, c - side, c + side, a + side], UP, PAINT_YELLOW if l[0] == 1 else PAINT_WHITE, 1.0, 0.0)
+		var line := _bends(a, c)
+		for k in line.size() - 1:
+			_face([line[k] - side, line[k + 1] - side, line[k + 1] + side, line[k] + side], UP, PAINT_YELLOW if l[0] == 1 else PAINT_WHITE, 1.0, 0.0)
 		many += 1
 		if many % 700 == 0:
 			_finish()
 			_dirty()
 	for f: Array in track.real["faces"]:
 		var p := _spots(f.slice(1))
-		_face(p.map(func(v: Vector3) -> Vector3: return v + UP * 0.03), UP, PAINT_WHITE, 1.0, 0.0)
+		_face(p.map(func(v: Vector3) -> Vector3: return v + UP * (0.03 + _land(v.x, v.z))), UP, PAINT_WHITE, 1.0, 0.0)
 	# The start line, right across the freeway.
-	var line := track.start + 1.2
+	var start := track.start + 1.2
 	for k in 28:
 		for row in 2:
-			var a := track.point_at(line) + track.right_at(line) * (k - 14) * 0.8 + UP * 0.04
+			var a := track.point_at(start) + track.right_at(start) * (k - 14) * 0.8 + UP * 0.04
 			var ahead := Vector3(0.8, 0, 0)
 			var p := a + ahead * (row - 1)
-			_face([p, p + ahead, p + ahead + track.right_at(line) * 0.8, p + track.right_at(line) * 0.8], UP, Color(0.9, 0.9, 0.9) if (k + row) % 2 else Color(0.03, 0.03, 0.03), 1.0, 0.0)
+			_face([p, p + ahead, p + ahead + track.right_at(start) * 0.8, p + track.right_at(start) * 0.8], UP, Color(0.9, 0.9, 0.9) if (k + row) % 2 else Color(0.03, 0.03, 0.03), 1.0, 0.0)
 	_finish()
 
 
@@ -147,12 +250,14 @@ func _build_walls() -> void:
 				_face([p[i] + out * s * 1.7, p[i + 1] + out * s * 1.7, p[i + 1] + out * s + top, p[i] + out * s + top], out.normalized() * s, CONCRETE)
 			_face([p[i] - out + top, p[i + 1] - out + top, p[i + 1] + out + top, p[i] + out + top], UP, CONCRETE * 1.15)
 	for f: Array in track.real["fences"]:
-		var a := Vector3(f[0], 0.1, f[1])
-		var c := Vector3(f[2], 0.1, f[3])
-		var out := Vector3(-(c.z - a.z), 0, c.x - a.x).normalized() * 0.12
-		for s: float in [-1.0, 1.0]:
-			_face([a + out * s, c + out * s, c + out * s + UP * 0.9, a + out * s + UP * 0.9], out.normalized() * s, Color(0.4, 0.2, 0.14))
-		_face([a - out + UP * 0.9, c - out + UP * 0.9, c + out + UP * 0.9, a + out + UP * 0.9], UP, CURB)
+		var line := _bends(Vector3(f[0], 0.1, f[1]), Vector3(f[2], 0.1, f[3]))
+		for k in line.size() - 1:
+			var a := line[k]
+			var c := line[k + 1]
+			var out := Vector3(-(c.z - a.z), 0, c.x - a.x).normalized() * 0.12
+			for s: float in [-1.0, 1.0]:
+				_face([a + out * s, c + out * s, c + out * s + UP * 0.9, a + out * s + UP * 0.9], out.normalized() * s, Color(0.4, 0.2, 0.14))
+			_face([a - out + UP * 0.9, c - out + UP * 0.9, c + out + UP * 0.9, a + out + UP * 0.9], UP, CURB)
 	_finish(true)
 
 
@@ -175,7 +280,7 @@ func _build_arrows() -> void:
 func _build_extras() -> void:
 	var trees := []
 	for t: Array in track.city["trees"]:
-		trees.append([t[0], t[1], 0.5 + float(t[2]), t[3]])
+		trees.append([t[0], t[1], 0.5 + float(t[2]) + _land(t[0], t[1]), t[3]])
 	track.city["trees"] = trees
 	_build_trees()
 	_close_streets()
@@ -192,7 +297,10 @@ func _build_extras() -> void:
 	rng.seed = 21
 	const PAINTS: Array[Color] = [Color(0.92, 0.92, 0.94), Color(0.2, 0.22, 0.28), Color(0.75, 0.16, 0.16), Color(0.2, 0.4, 0.75), Color(0.68, 0.7, 0.74), Color(0.95, 0.75, 0.15)]
 	for c: Array in track.real["parked"]:
-		cars.append(Transform3D(Basis(UP, atan2(c[2], c[3])), Vector3(c[0], 0, c[1])))
+		var ahead := Vector3(c[2], _land(c[0] + c[2], c[1] + c[3]) - _land(c[0] - c[2], c[1] - c[3]), c[3])
+		ahead = Vector3(c[2], ahead.y / 2.0, c[3]).normalized()
+		var beside := UP.cross(ahead).normalized()
+		cars.append(Transform3D(Basis(beside, ahead.cross(beside), ahead), Vector3(c[0], _land(c[0], c[1]), c[1])))
 		paints.append(PAINTS[rng.randi() % 6])
 	_build_parked(cars, paints)
 	_build_crowd(_turned(track.real["crowds"]))
@@ -201,7 +309,7 @@ func _build_extras() -> void:
 	for p: Array in track.real["props"]:
 		if not spots.has(p[0]):
 			spots[p[0]] = [] as Array[Transform3D]
-		spots[p[0]].append(Transform3D(Basis(UP, p[3]), Vector3(p[1], 0.1, p[2])))
+		spots[p[0]].append(Transform3D(Basis(UP, p[3]), Vector3(p[1], 0.1 + _land(p[1], p[2]), p[2])))
 	for kind: String in spots:
 		_stamp(Roadside.make(kind, _dark()), spots[kind], false, 160.0)
 	# Life goes on over on the other side of the freeway.
@@ -231,7 +339,7 @@ func _process(dt: float) -> void:
 func _turned(list: Array) -> Array[Transform3D]:
 	var out: Array[Transform3D] = []
 	for p: Array in list:
-		out.append(Transform3D(_facing(Vector3(-p[2], 0, -p[3])), Vector3(p[0], 0.0, p[1])))
+		out.append(Transform3D(_facing(Vector3(-p[2], 0, -p[3])), Vector3(p[0], _land(p[0], p[1]), p[1])))
 	return out
 
 
@@ -273,7 +381,7 @@ func _build_signals() -> void:
 	var case := SetPieces.paint(Color(0.85, 0.6, 0.08), 0.2)
 	for s: Array in track.real["signals"]:
 		var node := Node3D.new()
-		node.transform = Transform3D(_facing(Vector3(-s[2], 0, -s[3])), Vector3(s[0], 0.1, s[1]))
+		node.transform = Transform3D(_facing(Vector3(-s[2], 0, -s[3])), Vector3(s[0], 0.1 + _land(s[0], s[1]), s[1]))
 		add_child(node)
 		var reach: float = s[4]
 		SetPieces.box(node, Vector3(0.26, 6.6, 0.26), Vector3(0, 3.3, 0), steel)
