@@ -29,6 +29,9 @@ rng = random.Random(5)
 LAT, LON = PLACE["center"]
 MX, MZ = 111320 * math.cos(math.radians(LAT)), 110950
 LEVEL, ROUND, CREST, STEEP = 1.5, 8.0, 3.5, PLACE.get("steepest", 0.24)
+SLOPING = PLACE.get("sloping", False)       # streets keep sloping through their crossings, unlike San Francisco's
+if SLOPING:
+    LEVEL = 7.0
 SEEN, FAR = 150, 480                 # how far from the race streets are built, and buildings stand
 LEAST_ROW, LEAST_WALK = PLACE.get("least_row", 10.5), 2.6
 
@@ -82,6 +85,7 @@ class Chain:
         self.long = self.line.length
         self.row, self.half = 0, 0
         self.level = [0.0, 0.0]
+        self.hill = None
 
 
 ways, spot, uses = [], {}, defaultdict(int)
@@ -380,6 +384,18 @@ for i, (c, f) in enumerate(route):
         turn_at[n] += (radius, reach)
         c.level[1 if f else 0] = max(c.level[1 if f else 0], reach + 2)
         o.level[0 if g else 1] = max(o.level[0 if g else 1], reach + 2)
+# A side street only starts its own slope once it's clear of the whole race, or it would float over it.
+race_row = unary_union([c.line.buffer(c.row, cap_style="flat") for c, _ in route] + [Point(spot[n]).buffer(o.row) for c, _ in route for n, o in ((c.a, c), (c.b, c))])
+for c in chains:
+    if not SLOPING or id(c) in on_route:
+        continue
+    for e, n in enumerate((c.a, c.b)):
+        u, s = arm(c, n), c.level[e]
+        if u.interpolate(0).distance(race_row) > 0.5:
+            continue
+        while s < c.long and across(u, s, c.row).intersects(race_row):
+            s += 1.0
+        c.level[e] = max(c.level[e], min(s + 0.5, c.long))
 for c in chains:
     if sum(c.level) > c.long - 12:
         c.level = [c.long / 2, c.long / 2]
@@ -392,22 +408,62 @@ for g in groups.values():
     h = float(np.mean([dem(*spot[n])[0] for n in g]))
     for n in g:
         tall_at[n] = h
+# Where streets slope through their crossings, the race follows one smooth line over the real land, level only where it
+# turns, and the side streets start from it.
+LEAN, held = {}, set()
+if SLOPING:
+    from scipy.sparse import diags, identity, coo_matrix
+    from scipy.sparse.linalg import spsolve
+    lap = sum(c.long for c, _ in route)
+    count = int(lap)
+    gap = lap / count
+    begins = np.cumsum([0.0] + [c.long for c, _ in route])
+    land, still = np.zeros(count), np.zeros(count)
+    for k in range(count):
+        i = min(int(np.searchsorted(begins, k * gap, side="right")) - 1, len(route) - 1)
+        (c, f), s = route[i], k * gap - begins[i]
+        q = c.line.interpolate(s if f else c.long - s)
+        land[k] = dem(q.x, q.y)[0]
+        start, end = (c.a, c.b) if f else (c.b, c.a)
+        if start in turn_at and s < turn_at[start][5] + 2 or end in turn_at and c.long - s < turn_at[end][5] + 2:
+            still[k] = 1
+    here, after = np.arange(count), (np.arange(count) + 1) % count
+    ones = np.ones(count)
+    slope = coo_matrix((np.r_[-ones, ones], (np.r_[here, here], np.r_[here, after])), shape=(count, count)).tocsr()
+    bend = slope @ slope
+    calm = spsolve((identity(count) + 15.0 ** 4 * bend.T @ bend + slope.T @ diags(still * 1e7) @ slope).tocsc(), land)
+    print("race slope at most %.0f%%, off the land by at most %.1f m" % (np.abs(np.diff(calm)).max() / gap * 100, np.abs(calm - land).max()))
+    for i, (c, f) in enumerate(route):
+        u = np.linspace(0, c.long, max(int(c.long / 3), 2) + 1)
+        LEAN[id(c)] = (u, np.interp((begins[i] + (u if f else c.long - u)) / gap, np.arange(count + 1), np.r_[calm, calm[0]]))
+        held |= {c.a, c.b}
+    for c, _ in route:
+        tall_at[c.a], tall_at[c.b] = float(LEAN[id(c)][1][0]), float(LEAN[id(c)][1][-1])
+    for g in groups.values():
+        near_race = [tall_at[n] for n in g if n in held]
+        for n in g:
+            if near_race and n not in held:
+                tall_at[n] = float(np.mean(near_race))
 # Level crossings leave less room for the slopes between them. Where that makes one too steep, its ends move closer.
 for _ in range(400):
     calm = True
     for c in chains:
         run = c.long - sum(c.level)
-        if run <= 0.5:
+        if run <= 0.5 or id(c) in LEAN:
             continue
         most = (run - min(ROUND, run / 3)) * (STEEP if id(c) in on_route else 0.32)
         gap = tall_at[c.b] - tall_at[c.a]
         if abs(gap) > most + 0.05:
             calm = False
             move = math.copysign((abs(gap) - most) * 0.4, gap)
-            for n in groups[find(c.a)]:
-                tall_at[n] += move
-            for n in groups[find(c.b)]:
-                tall_at[n] -= move
+            ends = [groups[find(c.a)], groups[find(c.b)]]
+            fast = [any(n in held for n in g) for g in ends]
+            if all(fast):
+                continue
+            for g, stuck, way in zip(ends, fast, (1, -1)):
+                for n in g:
+                    if not stuck:
+                        tall_at[n] += way * move * (2 if any(fast) else 1)
     if calm:
         break
 
@@ -423,6 +479,8 @@ def plain_rise(c, s):
     a, b = c.level[0], c.long - c.level[1]
     ha, hb = tall_at[c.a], tall_at[c.b]
     run = b - a
+    if SLOPING and run <= 0.5:
+        return ha + (hb - ha) * min(max(s / c.long, 0), 1)
     if run <= 0.5 or s <= a:
         return ha if s <= a else hb
     if s >= b:
@@ -461,19 +519,24 @@ def find_hill(c):
 
 def rise(c, s):
     """The height of a street, this far along."""
+    if id(c) in LEAN:
+        return float(np.interp(s, *LEAN[id(c)]))
     if c.hill and c.hill[0][0] < s < c.hill[0][-1]:
         return float(np.interp(s, *c.hill))
     return plain_rise(c, s)
 
 
 for c in chains:
-    find_hill(c)
+    if id(c) not in LEAN:
+        find_hill(c)
 
 
 def stops(c):
     """Where a street's surface has to bend."""
     a, b = c.level[0], c.long - c.level[1]
     out = {0.0, c.long}
+    if id(c) in LEAN:
+        out |= set(map(float, LEAN[id(c)][0]))
     s = 0.0
     for p, q in zip(c.line.coords, list(c.line.coords)[1:]):
         s += math.dist(p, q)
@@ -545,6 +608,16 @@ def ground(x, z):
         d = c.line.distance(p) - c.row
         if d < best:
             best, y = d, rise(c, c.line.project(p))
+    if SLOPING:
+        # Next to the race, everything starts from the race's own edge.
+        close_by = [(chains[i].line.distance(p) - chains[i].row, chains[i]) for i in index.query(p.buffer(24)) if id(chains[i]) in LEAN]
+        if close_by:
+            d, c = min(close_by, key=lambda v: v[0])
+            if d < LEVEL - 1:
+                t = max(d, 0) / (LEVEL - 1)
+                edge = rise(c, c.line.project(p))
+                if d <= 0 or best <= 1:
+                    return edge * (1 - t) + y * t
     if best <= 1:
         return y
     land = float(dem(x, z)[0])
@@ -568,11 +641,13 @@ node_list = list(at_node)
 flat_h = lambda p: ground(*p.representative_point().coords[0])
 for p in polys(shapely.set_precision(road_all.difference(sr.buffer(-0.03)), 0.01)):
     if p.area > 1.0:
-        lay(0, p, ground)
+        lay(0, p, ground, 2.5 if SLOPING else 0.0)
 walks = polys(shapely.set_precision(row_all.difference(road_all).difference(sw.buffer(-0.03)), 0.01))
 for p in walks:
     if p.area < 0.6:
         continue
+    if SLOPING:
+        p = shapely.segmentize(p, 2.5)
     lay(1, p, lambda x, z: ground(x, z) + 0.1)
     for ring in [p.exterior, *p.interiors]:
         pts = list(ring.coords)
@@ -937,7 +1012,32 @@ city = {"theme": "real", "region": PLACE["region"], "look": "day", "ground": {"x
         "landmarks": [{"kind": k, "x": round(x, 1), "z": round(z, 1), "y": round(ground(x, z), 1), "r": room, "yaw": yaw} for k, x, z, room, yaw in marks]}
 real = {"turns": turn_dists, "areas": areas, "cuts": cuts, "mesh": [[k] + [round(v, 2) for x, z, y in t for v in (x, y, z)] for k, t in tris.items()], "lines": paint, "faces": faces, "walls": fences,
         "closures": closures, "signals": signals, "parked": parked, "crowds": crowds, "lamps": lamps, "props": props, **({"monuments": monuments} if monuments else {}), "arch": round(route[0][0].row + 0.4, 1)}
-OUT.write_text(json.dumps({"name": PLACE["name"], "width": 15, "verge": 2.6, "points": course, "boost_pads": PLACE["pads"], "real": real, "city": city}, separators=(",", ":")))
+
+
+def find_pads(want=2):
+    """Boost pads where the road ahead stays straight the longest: past a corner, never on a crossing or just before a turn."""
+    n = len(path)
+    lap = float(run_to[-1]) + math.dist(path[-1], path[0])
+    way = [math.atan2(path[(i + 1) % n][1] - path[i][1], path[(i + 1) % n][0] - path[i][0]) for i in range(n)]
+    sharp = [float(run_to[i]) for i in range(n) if abs(math.remainder(way[(i + 2) % n] - way[i - 2], math.tau)) > 0.42]
+    crossings = [Point(spot[m]) for m in at_node if len(at_node[m]) > 2 and Point(spot[m]).distance(route_line) < 3]
+    good = []
+    for i in range(n):
+        s = float(run_to[i])
+        ahead, behind = min((v - s) % lap for v in sharp), min((s - v) % lap for v in sharp)
+        drop = course[i][1] - course[(i + 8) % n][1]
+        if ahead > 110 and behind > 25 and 30 < s < lap - 30 and drop < 4 and all(q.distance(Point(path[i])) > 15 for q in crossings):
+            good.append((min(ahead, 260), s / lap))
+    out = []
+    for _, f in sorted(good, reverse=True):
+        if len(out) < want and all(min(abs(f - o), 1 - abs(f - o)) > 0.25 for o in out):
+            out.append(round(f, 4))
+    return sorted(out)
+
+
+pads = PLACE["pads"] if "pads" in PLACE else find_pads()
+print("pads", pads, [round(f * long) for f in pads])
+OUT.write_text(json.dumps({"name": PLACE["name"], "width": 15, "verge": 2.6, "points": course, "boost_pads": pads, "real": real, "city": city}, separators=(",", ":")))
 print(f"{long:.0f} m, climbs {climb:.0f} m, steepest {steep * 100:.0f}%; {len(chains)} streets, {len(areas)} areas, {len(turn_at)} turns {[round(math.degrees(t[3])) for t in turn_at.values()]}, "
       f"{len(closures)} barricades, {len(buildings)} buildings ({len(kept)} on the race), {sum(len(t) for t in tris.values()) // 3} triangles, {len(paint)} lines, {OUT.stat().st_size // 1024} KB")
 print("turns at", turn_dists)

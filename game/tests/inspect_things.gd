@@ -18,6 +18,7 @@ func _run() -> void:
 		match track.city.get("theme", ""):
 			"custom": view = CustomView.new()
 			"country": view = CountryView.new()
+			"real": view = RealView.new()
 			_: continue
 		root.add_child(view)
 		view.build(track)

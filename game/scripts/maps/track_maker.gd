@@ -1310,6 +1310,8 @@ func _pads() -> Array:
 	var out := []
 	var want := clampi(int(n * STEP / 480.0), 2, 9)
 	for s: Array in scores:
+		if s[0] < 40.0:
+			break   # a sharp corner comes too soon after all that are left
 		var f := float(s[1]) / n
 		if out.all(func(p: float) -> bool: return absf(p - f) > 0.55 / want):
 			out.append(snappedf(f, 0.0001))
