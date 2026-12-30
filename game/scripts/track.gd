@@ -116,6 +116,7 @@ static func from_data(data: Dictionary) -> Track:
 	for f in data.get("boost_pads", []):
 		track.pads.append(float(f) * track.length)
 	Ground.settle(track)
+	Lands.settle(track)
 	if track.areas.is_empty():
 		track._find_jumps()
 	track.snowy = Weather.snows_on(data)

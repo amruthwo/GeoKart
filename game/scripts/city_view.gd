@@ -95,6 +95,7 @@ func _build_ground() -> void:
 	var m := _flat_material(bare if grass.is_empty() else Color.WHITE)
 	m.vertex_color_use_as_albedo = not grass.is_empty()
 	m.vertex_color_is_srgb = not tint.is_empty()
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED   # hills at the edge of the land are seen from behind
 	st.set_material(m)
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()

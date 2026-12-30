@@ -49,6 +49,10 @@ func _finish(shadows := false) -> void:
 
 
 func _face(points: Array, up: Vector3, tone: Color, paint := 0.0, rough := 1.0) -> void:
+	# Always seen from the side its light comes from.
+	if (points[1] - points[0]).cross(points[2] - points[0]).dot(up) > 0.0:
+		points = points.duplicate()
+		points.reverse()
 	_tool.set_color(tone)
 	_tool.set_normal(up)
 	_tool.set_uv(Vector2(paint, rough))
@@ -846,7 +850,7 @@ func _stamp(model: Node3D, spots: Array[Transform3D], shadows := true, reach := 
 	_spread(Roadside.bake(model), spots, reach, shadows)
 
 
-func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool, colors := PackedColorArray(), custom := PackedColorArray(), material: Material = null) -> void:
+func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool, colors := PackedColorArray(), custom := PackedColorArray(), material: Material = null, from := 0.0) -> void:
 	if _prop_paint == null:
 		_prop_paint = ShaderMaterial.new()
 		_prop_paint.shader = load("res://scripts/prop.gdshader")
@@ -876,6 +880,7 @@ func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool,
 		node.material_override = material if material else _prop_paint
 		if reach > 0.0:
 			node.visibility_range_end = reach + 110.0
+			node.visibility_range_begin = from
 		if not shadows:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)

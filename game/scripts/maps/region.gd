@@ -461,14 +461,18 @@ static func root(name: String) -> String:
 
 ## The colors of what covers the ground in a place.
 static func nature(name: String) -> Array:
+	return NATURE[climate(name)]
+
+
+static func climate(name: String) -> String:
 	while true:
-		for climate: String in CLIMATE:
-			if name in CLIMATE[climate]:
-				return NATURE[climate]
+		for which: String in CLIMATE:
+			if name in CLIMATE[which]:
+				return which
 		if not PLACES.has(name):
-			return NATURE["temperate"]
+			return "temperate"
 		name = PLACES[name]["base"]
-	return []
+	return "temperate"
 
 
 ## A complete style, by the name of a kit or a place.
