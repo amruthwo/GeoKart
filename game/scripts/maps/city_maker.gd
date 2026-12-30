@@ -129,7 +129,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 	_plan = [
 		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["land frame", 1, _frame_land], ["land", -1, _keep_land],
 		["houses", _houses.size(), _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
-		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["heights", 1, _set_heights],
+		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
 		["hills", 0, _find_hill], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
 		["mosques", 1, _make_monuments], ["buildings", _houses.size(), _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
@@ -546,12 +546,54 @@ static func simplify(line: PackedVector2Array, by: float) -> PackedVector2Array:
 
 
 ## Mapped lines jog from side to side where lanes come and go. Between its turns the race runs smoothly.
+## How far from the crossing a corner of this angle begins.
+static func _reach(angle: float, half: float) -> Vector2:
+	var k := 1.0 / cos(angle / 2.0)
+	var radius := clampf((half * k - 3.0) / (k - 1.0), 11.0, 45.0)
+	return Vector2(radius, radius * tan(absf(angle) / 2.0))
+
+
+## Two corners need room between them. A sidestep along a cross street becomes one bend to and fro,
+## and of two close turns the same way, the smaller one becomes part of the street's own curve.
+func _calm_turns(first: PackedInt32Array) -> PackedInt32Array:
+	var left := first.duplicate()
+	while left.size() > 1:
+		var worst := 1.0
+		var at := -1
+		for t in left.size():
+			var i := left[t]
+			var j := left[(t + 1) % left.size()]
+			var long := 0.0
+			var k := i
+			while true:
+				long += (_route[k][0] as Chain).long
+				k = (k + 1) % _route.size()
+				if k == j:
+					break
+			var room := long / (_reach(_bend(i)[2], 8.5).y + _reach(_bend(j)[2], 8.5).y + 3.0)
+			if room < worst:
+				worst = room
+				at = t
+		if at < 0:
+			break
+		var next := (at + 1) % left.size()
+		var a: float = _bend(left[at])[2]
+		var b: float = _bend(left[next])[2]
+		var gone := [at if absf(a) < absf(b) else next]
+		if a * b < 0.0 and absf(a + b) < deg_to_rad(45.0):
+			gone = [maxi(at, next), mini(at, next)]
+		for t: int in gone:
+			left.remove_at(t)
+	return left
+
+
 func _smooth_route(_n: int) -> void:
 	var first := PackedInt32Array()
 	for i in _route.size():
 		var bend := absf(_bend(i)[2])
 		if bend > deg_to_rad(28.0) and (_route[i - 1][0].name != _route[i][0].name or bend > deg_to_rad(50.0)):
 			first.append(i)
+	first = _calm_turns(first)
 	if first.is_empty():
 		first.append(0)
 	for t in first.size():
@@ -702,6 +744,12 @@ func _set_widths(_n: int) -> void:
 		var key: Variant = c.name if c.name != "" else c
 		c.row = by_name.get_or_add(key, c.row)
 		c.half = c.row - LEAST_WALK
+	# A short piece between two wide ones would be a pinch.
+	for i in _route.size():
+		var c: Chain = _route[i][0]
+		if c.long < 30.0:
+			c.row = maxf(c.row, minf((_route[i - 1][0] as Chain).row, (_route[(i + 1) % _route.size()][0] as Chain).row))
+			c.half = c.row - LEAST_WALK
 	for c in _chains:
 		c.ribbon = _band(c.line, c.row)
 
@@ -762,9 +810,9 @@ func _find_turns(_n: int) -> void:
 		if absf(angle) <= deg_to_rad(28.0):
 			continue
 		var n := c.b if _route[i][1] else c.a
-		var k := 1.0 / cos(angle / 2.0)
-		var radius := clampf(((c.half + o.half) / 2.0 * k - 3.0) / (k - 1.0), 11.0, 45.0)
-		var reach := radius * tan(absf(angle) / 2.0)
+		var size := _reach(angle, (c.half + o.half) / 2.0)
+		var radius := size.x
+		var reach := size.y
 		_turns[n] = [i, bend[0], bend[1], angle, radius, reach]
 		var e := 1 if _route[i][1] else 0
 		c.level[e] = maxf(c.level[e], reach + 2.0)
@@ -799,6 +847,35 @@ func _clear_race(i: int) -> void:
 
 
 # --- Heights
+## Streets that run alongside the race, often on another level, get no wider than the room there is. Without any, they go.
+func _fit_beside(_n: int) -> void:
+	var races := Squares.new(24.0)
+	for r: Array in _route:
+		var o: Chain = r[0]
+		for i in o.line.size() - 1:
+			races.put(Rect2(o.line[i], Vector2.ZERO).expand(o.line[i + 1]).grow(o.row + 14.0), [o.line[i], o.line[i + 1], o.row])
+	var kept: Array[Chain] = []
+	for c in _chains:
+		var room := c.row
+		if not c.race:
+			var s := c.level.x + 1.0
+			while s < c.long - c.level.y - 1.0:
+				var p := c.at(s)
+				for o: Array in races.at(p):
+					room = minf(room, Geometry2D.get_closest_point_to_segment(p, o[0], o[1]).distance_to(p) - o[2] - 0.3)
+				s += 3.0
+		if room < 3.0:
+			continue
+		if room < c.row:
+			c.row = _r(room, 0.1)
+			c.half = c.row - (LEAST_WALK if c.row > 8.0 else c.row * 0.25)
+			c.ribbon = _band(c.line, c.row)
+		kept.append(c)
+	if kept.size() < _chains.size():
+		_chains = kept
+		_gather()
+
+
 func _set_heights(_n: int) -> void:
 	var parent := {}
 	for n: int in _at:
@@ -826,6 +903,21 @@ func _set_heights(_n: int) -> void:
 	var held := {}
 	if _sloping:
 		held = _lean_race()
+		# Crossings the race goes over without being linked to them are at its height, too.
+		for n: int in _at:
+			var p: Vector2 = _spot[n]
+			if held.has(n) or to_lap(p) > 20.0:
+				continue
+			var best := INF
+			for r: Array in _route:
+				var c: Chain = r[0]
+				var s := c.project(p)
+				var far := c.at(s).distance_to(p) - c.row
+				if far < minf(best, 1.0):
+					best = far
+					_tall[n] = c.lean[clampi(roundi(s / c.long * (c.lean.size() - 1)), 0, c.lean.size() - 1)]
+			if best < INF:
+				held[n] = true
 		for g: Array in groups.values():
 			var near: Array = g.filter(func(n: int) -> bool: return held.has(n))
 			if near.is_empty():
@@ -882,10 +974,14 @@ func _lean_race() -> Dictionary:
 			i += 1
 		var c: Chain = _route[i][0]
 		var s := d - begins[i]
-		var start := c.a if _route[i][1] else c.b
-		var end := c.other(start)
 		land.append(ground.land_at(c.at(s if _route[i][1] else c.long - s)))
-		still.append(int(_turns.has(start) and s < _turns[start][5] + 2.0 or _turns.has(end) and c.long - s < _turns[end][5] + 2.0))
+		still.append(0)
+	# Corners are level all the way, however short the blocks beside them are.
+	for k in _route.size():
+		if _turns.has(_start_of(k)):
+			var reach: float = _turns[_start_of(k)][5] + 2.0
+			for m in range(ceili((begins[k] - reach) / gap), floori((begins[k] + reach) / gap) + 1):
+				still[posmod(m, count)] = 1
 	var calm := _settle(land, still)
 	var held := {}
 	for k in _route.size():
@@ -1090,27 +1186,50 @@ func _to_streets(p: Vector2) -> Vector2:
 
 
 # --- The course, and what can be driven on
+## The crossing where a part of the route begins.
+func _start_of(i: int) -> int:
+	return (_route[i][0] as Chain).a if _route[i][1] else (_route[i][0] as Chain).b
+
+
 func _make_course(_n: int) -> void:
-	for r: Array in _route:
-		var c: Chain = r[0]
-		var n0 := c.a if r[1] else c.b
-		var n1 := c.other(n0)
-		var line := _ordered(r)
-		var s0: float = _turns[n0][5] if _turns.has(n0) else 0.0
-		var s1: float = c.long - (_turns[n1][5] if _turns.has(n1) else 0.0)
+	# From one turn to the next, starting after the first one.
+	var after := 0
+	for i in _route.size():
+		if _turns.has(_start_of(i)):
+			after = i
+			break
+	var line := PackedVector2Array()
+	var begun := 0
+	for step in _route.size():
+		var i := (after + step) % _route.size()
+		if line.is_empty():
+			line.append(_ordered(_route[i])[0])
+			begun = _start_of(i)
+		line.append_array(_ordered(_route[i]).slice(1))
+		var end := _start_of((i + 1) % _route.size())
+		if not _turns.has(end) and step < _route.size() - 1:
+			continue
+		var leg := CityGround.Street.new()
+		leg.set_line(line)
+		var s0: float = _turns[begun][5] if _turns.has(begun) else 0.0
+		var s1: float = leg.long - (_turns[end][5] if _turns.has(end) else 0.0)
+		if s1 < s0 + 2.0:
+			s0 = (s0 + s1) / 2.0 - 1.0
+			s1 = s0 + 2.0
 		var n := maxi(int((s1 - s0) / 5.0), 1)
-		for k in n + int(_turns.has(n1)):
-			_path.append(_along(line, s0 + (s1 - s0) * k / n))
-		if _turns.has(n1):
-			var t: Array = _turns[n1]
+		for k in n + int(_turns.has(end)):
+			_path.append(leg.at(s0 + (s1 - s0) * k / n))
+		if _turns.has(end):
+			var t: Array = _turns[end]
 			var u: Vector2 = t[1]
 			var m := signf(t[3])
 			var side := Vector2(-u.y, u.x) * m
-			var mid: Vector2 = _spot[n1] - u * t[5] + side * t[4]
+			var mid: Vector2 = _spot[end] - u * t[5] + side * t[4]
 			var steps := maxi(int(t[4] * absf(t[3]) / 4.0), 3)
 			for k in range(1, steps):
 				var a := absf(t[3]) * k / steps
 				_path.append(mid - side * t[4] * cos(a) + u * t[4] * sin(a))
+		line = PackedVector2Array()
 	# Ease the small kinks where real streets bend.
 	for k in 3:
 		var soft := _path.duplicate()
