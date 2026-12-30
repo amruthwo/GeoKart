@@ -42,10 +42,15 @@ func _shader(path: String) -> ShaderMaterial:
 
 
 ## Sweeps a cross-section of (lateral, up) points around the track.
+var _only := PackedByteArray()   ## when it's set, just these samples get walls
+var _town := PackedByteArray()   ## 1 for samples in town, on roads that go in and out of it
+
+
 func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := true) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rough := not track.dirt.is_empty()
+	var mixed := not _town.is_empty()
 	var count := track.size()
 	var wide := section.size()
 	var rings := count if track.open else count + 1
@@ -53,11 +58,13 @@ func _sweep(section: PackedVector2Array, material: Material, u_from_lateral := t
 		var k := i % count
 		var along := track.length if i == count else track.dists[i]
 		for s in wide:
-			if rough:
-				st.set_uv2(Vector2(track.dirt[k], 0))
+			if rough or mixed:
+				st.set_uv2(Vector2(track.dirt[k] if rough else 0, _town[k] if mixed else 0))
 			st.set_uv(Vector2(section[s].x if u_from_lateral else section[s].y, along))
 			st.add_vertex(track.centers[k] + track.rights[k] * section[s].x + Vector3.UP * (section[s].y + track.banks[k] * section[s].x))
 	for i in rings - 1:
+		if not _only.is_empty() and _only[i % count] == 0:
+			continue
 		for s in wide - 1:
 			var a := i * wide + s
 			var b := a + wide

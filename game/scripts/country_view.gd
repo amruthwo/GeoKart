@@ -3,7 +3,7 @@ extends CustomView
 ## A real road out of town. It drives just like a racetrack, banked bends and all, but its edges are what the land asks for:
 ## guard rails above a drop, cut rock below a slope, and wooden fences where it's level.
 
-enum Edge { FENCE, RAIL, ROCK, WALL }
+enum Edge { FENCE, RAIL, ROCK, WALL, TOWN }
 
 const STEEL := Color(0.5, 0.53, 0.56)
 const WOOD := Color(0.3, 0.17, 0.09)
@@ -25,6 +25,7 @@ var _full := {}           ## for each side, how much of its full height the rock
 func build(source: Track) -> void:
 	_land = Lands.of(source.city)
 	track = source
+	_town = source.city.get("town", PackedByteArray())
 	for side: float in [-1.0, 1.0]:
 		_sides[side] = _edges(side)
 		_full[side] = _heights(_sides[side])
@@ -65,7 +66,27 @@ func _set_streets_aside() -> void:
 
 
 func _race_within(p: Vector3, reach: float) -> bool:
-	return track.passes(Vector2(p.x, p.z), reach)
+	var at := Vector2(p.x, p.z)
+	for i in track._in_square(at):
+		var c := track.centers[i]
+		if (_town.is_empty() or _town[i] == 0) and Vector2(c.x, c.z).distance_squared_to(at) < reach * reach:
+			return true
+	return false
+
+
+## Whether the road nearest to here is in town.
+func _in_town(p: Vector3) -> bool:
+	if _town.is_empty():
+		return false
+	var at := Vector2(p.x, p.z)
+	var best := INF
+	var out := false
+	for i in track._in_square(at):
+		var d := Vector2(track.centers[i].x, track.centers[i].z).distance_squared_to(at)
+		if d < best:
+			best = d
+			out = _town[i] == 1
+	return out
 
 
 ## Side roads come in short pieces that overlap a little. Puts those that carry on from each other back together.
@@ -208,8 +229,8 @@ func _road_material() -> ShaderMaterial:
 	m.set_shader_parameter("country", 1.0)
 	m.set_shader_parameter("yellow", float(Region.root(track.city.get("region", "")) in ["america", "mountainwest", "southwest", "pacificcoast", "latin"]))
 	var verge: Array = _land.get("verge", [Vector3(0.23, 0.2, 0.16), Vector3(0.38, 0.34, 0.28)])
-	m.set_shader_parameter("verge_dark", verge[0])
-	m.set_shader_parameter("verge_light", verge[1])
+	m.set_shader_parameter("gravel_dark", verge[0])
+	m.set_shader_parameter("gravel_light", verge[1])
 	return m
 
 
@@ -253,6 +274,9 @@ func _edges(side: float) -> PackedInt32Array:
 		for i in n:
 			if out[i] == Edge.RAIL:
 				out[i] = Edge.WALL
+	for i in _town.size():
+		if _town[i]:
+			out[i] = Edge.TOWN
 	return out
 
 
@@ -271,6 +295,11 @@ func _close_gaps(kinds: PackedInt32Array, side: float) -> void:
 
 
 func _build_walls() -> void:
+	if not _town.is_empty():
+		_only = _town
+		super()
+		_only = PackedByteArray()
+		_cap_walls()
 	var x := track.half_width + track.verge
 	var n := track.size()
 	var wood: Color = _land.get("wood", WOOD)
@@ -320,7 +349,7 @@ func _build_walls() -> void:
 					# The back edge goes on down into the ground, which isn't as even as the rock.
 					var back := [a[-1], c[-1], c[-1] + ways[1] * 1.5 - UP * 2.5, a[-1] + ways[0] * 1.5 - UP * 2.5]
 					_face(back, (ways[0] + UP).normalized(), _turf(a[-1]), 0.0, 0.0)
-			if kind != Edge.WALL and i % 9 == 0:
+			if kind < Edge.WALL and i % 9 == 0:
 				markers.append(Transform3D(turn, feet[0] - ways[0] * 0.5 + UP * 0.45))
 			if i % 40 == 39:
 				_finish(true)
@@ -377,17 +406,34 @@ func _cut(i: int, side: float, x: float) -> Array[Vector3]:
 
 
 func _build_props() -> void:
-	_details.props = _details.props.filter(func(p: Array) -> bool: return not p[0] in ["lamp", "bunting"] and not _in_rock(Vector3(p[1], p[2], p[3])))
+	_details.props = _details.props.filter(func(p: Array) -> bool: return (not p[0] in ["lamp", "bunting"] or _in_town(Vector3(p[1], p[2], p[3]))) and not _in_rock(Vector3(p[1], p[2], p[3])))
 	# The ground under the rock was placed before there was rock on it.
 	for kind: String in _details.spots:
 		var clear: Array[Transform3D] = []
 		for t: Transform3D in _details.spots[kind]:
-			if not _in_rock(t.origin) and not (kind == "pole" and track.city.has("forest")):
+			if not _in_rock(t.origin) and not (kind == "pole" and track.city.has("forest") and not _in_town(t.origin)):
 				clear.append(t)
 		_details.spots[kind] = clear
 	if track.city.has("forest"):
-		_details.wires.clear()   # no power lines through the woods
+		_details.wires = _details.wires.filter(func(t: Transform3D) -> bool: return _in_town(t.origin))   # no power lines through the woods
 	super()
+
+
+## Closes the town's walls where they end.
+func _cap_walls() -> void:
+	var x := track.half_width + track.verge
+	var n := track.size()
+	_dirty()
+	for i in n:
+		var before := track.step_index(i, -1, n)
+		if _town[i] == _town[before] or i == before:
+			continue
+		var ahead := (track.centers[i] - track.centers[before]).normalized() * (1.0 if _town[i] == 0 else -1.0)
+		for side: float in [-1.0, 1.0]:
+			var inner := _foot(i, side, x)
+			var outer := _foot(i, side, x + 0.3)
+			_face([inner - UP * 1.8, outer - UP * 1.8, outer + UP * WALL_HEIGHT, inner + UP * WALL_HEIGHT], ahead, Color(0.72, 0.74, 0.78))
+	_finish()
 
 
 func _in_rock(p: Vector3) -> bool:

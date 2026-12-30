@@ -12,11 +12,14 @@ uniform float brick_to = -1.0;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform float yellow = 0.0;         // on country roads, 1 for the double yellow line of the Americas
 uniform float country = 0.0;        // 1 for a real road out of town: plain paint, a gravel shoulder and no kerbs
+uniform vec3 gravel_dark = vec3(0.23, 0.2, 0.16);
+uniform vec3 gravel_light = vec3(0.38, 0.34, 0.28);
 uniform float dark = 1.0;           // how bright snow is, less at night
 global uniform float wet;
 global uniform float snow;
 
 void fragment() {
+	float rural = country * step(UV2.y, 0.5);   // UV2.y is 1 where such a road goes through a town
 	float x = UV.x;
 	float ax = abs(x);
 	float aa = fwidth(x) + 0.001;
@@ -53,20 +56,20 @@ void fragment() {
 	float dash = step(fract(UV.y / 9.0), 0.4);
 	float center = (1.0 - smoothstep(0.09, 0.09 + aa, ax)) * dash;
 	float edge = 1.0 - smoothstep(0.08, 0.08 + aa, abs(ax - (half_width - 1.1)));
-	col = mix(col, vec3(0.9, 0.62, 0.08), center * wear * (1.0 - country));
-	col = mix(col, vec3(0.8), edge * wear * (1.0 - country));
+	col = mix(col, vec3(0.9, 0.62, 0.08), center * wear * (1.0 - rural));
+	col = mix(col, vec3(0.8), edge * wear * (1.0 - rural));
 
 	if (abs(UV.y - start_line) < 1.21 || abs(UV.y - finish_line) < 1.21) {
 		col = mix(vec3(0.03), vec3(0.9), mod(floor(x / 0.8) + floor(UV.y / 0.8), 2.0));
 	}
-	if (country > 0.5) {
+	if (rural > 0.5) {
 		float middle = (1.0 - smoothstep(0.09, 0.09 + aa, ax)) * step(fract(UV.y / 12.0), 0.5);
 		float side = 1.0 - smoothstep(0.1, 0.1 + aa, abs(ax - (half_width - 0.45)));
 		float pair = 1.0 - smoothstep(0.06, 0.06 + aa, abs(ax - 0.16));
 		col = mix(col, vec3(0.86, 0.56, 0.05), pair * yellow * smoothstep(0.2, 0.55, grain + 0.2) * (1.0 - dirt));
 		col = mix(col, vec3(0.82), max(middle * (1.0 - yellow), side) * smoothstep(0.2, 0.55, grain + 0.2) * (1.0 - dirt));
 	}
-	float kerb = (1.0 - country) * smoothstep(half_width - 0.7, half_width - 0.7 + aa, ax) * (1.0 - dirt);
+	float kerb = (1.0 - rural) * smoothstep(half_width - 0.7, half_width - 0.7 + aa, ax) * (1.0 - dirt);
 	col = mix(col, mix(vec3(0.8, 0.05, 0.06), vec3(0.88), step(0.5, fract(UV.y / 3.0))) * (0.8 + 0.25 * grain), kerb);
 
 	if (wet > 0.0) {
@@ -85,7 +88,7 @@ void fragment() {
 	}
 
 	float grass = smoothstep(half_width, half_width + 0.25, ax + (grain - 0.5) * 0.5);
-	vec3 turf = mix(verge_dark, verge_light, grain * 0.6 + blotch * 0.4) * (0.65 + 0.7 * fine);
+	vec3 turf = mix(mix(verge_dark, gravel_dark, rural), mix(verge_light, gravel_light, rural), grain * 0.6 + blotch * 0.4) * (0.65 + 0.7 * fine);
 	turf = mix(turf, vec3(0.43, 0.51, 0.65) * (0.92 + 0.1 * fine) * dark, snow * 0.95);
 	ALBEDO = mix(col, turf, grass);
 	ROUGHNESS = mix(rough, 1.0, grass);

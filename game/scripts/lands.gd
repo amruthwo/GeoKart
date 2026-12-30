@@ -45,6 +45,10 @@ const CLIMATES := {
 		"greens": [Color(0.6, 0.84, 0.46), Color(0.74, 0.88, 0.45), Color(0.52, 0.74, 0.48)]},
 }
 const QUIET := 15.0       ## with fewer buildings than this along a kilometer, a road is out of town
+const AROUND := 200.0     ## how far each way that is counted
+const LEAST_OPEN := 350.0 ## a shorter gap between houses is still in town
+const LEAST_TOWN := 250.0 ## and a shorter row of houses doesn't make one
+const SOME := 0.2         ## with less open country than this, it's all town
 const BESIDE := 45.0      ## what counts as along the road
 
 
@@ -57,18 +61,86 @@ static func of(city: Dictionary) -> Dictionary:
 	return out
 
 
+## Which samples of the road are in town, judging by the buildings along it.
+static func _towns(track: Track) -> PackedByteArray:
+	var n := track.size()
+	var homes := PackedFloat32Array()
+	homes.resize(n)
+	for b: Dictionary in track.city.get("buildings", []):
+		var p: Array = b["p"]
+		var at := Vector2(p[0], p[1])
+		# Big ones stand further back and count for more.
+		var size := 0.0
+		for k in range(0, p.size(), 2):
+			var j := (k + 2) % p.size()
+			size += p[k] * p[j + 1] - p[j] * p[k + 1]
+		size = absf(size) / 2.0
+		var best := pow(minf(BESIDE + sqrt(size) * 0.5, 64.0), 2.0)
+		var close := -1
+		for i in track._in_square(at):
+			var d := Vector2(track.centers[i].x, track.centers[i].z).distance_squared_to(at)
+			if d < best:
+				best = d
+				close = i
+		if close >= 0:
+			homes[close] += clampf(size / 250.0, 1.0, 8.0)
+	var reach := maxi(roundi(AROUND / (track.length / n)), 1)
+	var out := PackedByteArray()
+	out.resize(n)
+	var sum := 0.0
+	for k in range(-reach, reach):
+		sum += homes[posmod(k, n)] if not track.open or (k >= 0 and k < n) else 0.0
+	for i in n:
+		if not track.open or i + reach < n:
+			sum += homes[posmod(i + reach, n)]
+		var seen := AROUND * 2.0 if not track.open else minf(i, reach) * track.length / n + minf(n - 1 - i, reach) * track.length / n
+		out[i] = int(sum >= QUIET * maxf(seen, AROUND) / 1000.0)
+		if not track.open or i - reach >= 0:
+			sum -= homes[posmod(i - reach, n)]
+	_drop_short(track, out, 0, LEAST_OPEN)
+	_drop_short(track, out, 1, LEAST_TOWN)
+	# Bridges and tunnels stay the same from one end to the other.
+	for s: Array in track.city.get("spans", []):
+		var on := PackedInt32Array()
+		var town := 0
+		for i in n:
+			if track.dists[i] >= s[0] * track.length - 20.0 and track.dists[i] <= s[1] * track.length + 20.0:
+				on.append(i)
+				town += out[i]
+		for i in on:
+			out[i] = int(town * 2 > on.size())
+	return out
+
+
+## Turns stretches of one kind that are too short into the other kind.
+static func _drop_short(track: Track, marks: PackedByteArray, kind: int, least: float) -> void:
+	var n := marks.size()
+	if marks.count(kind) == n or marks.count(kind) == 0:
+		return
+	var first := 0 if track.open else marks.find(1 - kind)
+	var run := PackedInt32Array()
+	for k in n + 1:
+		var i := (first + k) % n
+		if k < n and marks[i] == kind:
+			run.append(i)
+			continue
+		if not run.is_empty() and run.size() * track.length / n < least:
+			for j in run:
+				marks[j] = 1 - kind
+		run.clear()
+
+
 ## Roads out of town are drawn as country roads, with real woods where the map has them.
 static func settle(track: Track) -> void:
 	var city := track.city
 	if city.get("theme", "") != "custom" or not city.has("ground") or not city["ground"].has("g"):
 		return
-	var homes := 0
-	for b: Dictionary in city.get("buildings", []):
-		if track.passes(Vector2(b["p"][0], b["p"][1]), BESIDE):
-			homes += 1
-	if homes / maxf(track.length / 1000.0, 0.1) >= QUIET:
+	var town := _towns(track)
+	if town.count(0) < town.size() * SOME:
 		return
 	city = city.duplicate()
+	if town.has(1):
+		city["town"] = town
 	city["theme"] = "country"
 	if city["ground"].has("u") and not city.has("forest"):
 		_grow_woods(city)
