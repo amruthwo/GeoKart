@@ -130,5 +130,11 @@ func _run() -> void:
 	check(page._kind == "shelf" and not page._under.is_inside_tree(), "closing the map maker brings the trophies back")
 	var first: Dictionary = LowerPage.facts("monaco")
 	check(first["line"].size() > 20 and first["length"] > 1000, "every track's outline is known")
+	var blank := []
+	for cup in Cups.LIST + [Cups.EXTRAS]:
+		for t: Array in cup["tracks"]:
+			if LowerPage.facts(t[0]).is_empty():
+				blank.append(t[0])
+	check(blank.is_empty(), "no track is missing its outline (run build_shapes.gd) %s" % [blank])
 	print("%d failed" % failed)
 	quit(failed)

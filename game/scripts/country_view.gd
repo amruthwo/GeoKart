@@ -10,17 +10,169 @@ const WOOD := Color(0.3, 0.17, 0.09)
 const ROCK := Color(0.3, 0.28, 0.265)
 const STONE := Color(0.42, 0.4, 0.38)
 const OUT := 12.0         ## how far beyond the edge the land is itself again
+const TAPER := 16.0       ## how long the ends of a rock face take to go down into the ground
+const GAP := 45.0         ## a shorter gap than this between two rock faces is rock as well
+const ASIDE := 30.0       ## side roads this close to the race are left out, since they can't join it
 const STEPS := 5          ## samples looked at each way, so edges don't change every few meters
 
 
 var _tint := PackedByteArray()
 var _land := {}           ## the land theme, on tracks that have one
 var _sides := {}          ## what each side of the road is edged with
+var _full := {}           ## for each side, how much of its full height the rock has: 0 where it ends
 
 
 func build(source: Track) -> void:
 	_land = Lands.of(source.city)
+	track = source
+	for side: float in [-1.0, 1.0]:
+		_sides[side] = _edges(side)
+		_full[side] = _heights(_sides[side])
+	_set_streets_aside()
 	super(source)
+
+
+## Joins the pieces of side roads and rounds their bends. The parts beside the race go, and the forest takes their place.
+func _set_streets_aside() -> void:
+	var out := []
+	var gone := PackedVector3Array()
+	for line: Array in _whole_streets():
+		var wide: Array = [line[0], line[1]]
+		var spots: PackedVector3Array = line[2]
+		var run := PackedVector3Array()
+		for k in spots.size() + 1:
+			var close := k == spots.size() or _race_within(spots[k], ASIDE)
+			if not close:
+				run.append(spots[k])
+				continue
+			if k < spots.size():
+				gone.append(spots[k])
+			var long := 0.0
+			for j in range(1, run.size()):
+				long += run[j].distance_to(run[j - 1])
+			if long > 40.0:
+				var piece := wide.duplicate()
+				for q in _rounded(run):
+					piece.append_array([q.x, q.y, q.z])
+				out.append(piece)
+			else:
+				gone.append_array(run)
+			run = PackedVector3Array()
+	track.city = track.city.duplicate()
+	track.city["streets"] = out
+	if track.city.has("forest"):
+		_regrow(gone)
+
+
+func _race_within(p: Vector3, reach: float) -> bool:
+	for c in track.centers:
+		if Vector2(c.x - p.x, c.z - p.z).length_squared() < reach * reach:
+			return true
+	return false
+
+
+## Side roads come in short pieces that overlap a little. Puts those that carry on from each other back together.
+func _whole_streets() -> Array:
+	var lines := []
+	for s: Array in track.city.get("streets", []):
+		var spots := PackedVector3Array()
+		for k in range(2, s.size() - 2, 3):
+			spots.append(Vector3(s[k], s[k + 1], s[k + 2]))
+		var before: Array = lines[-1] if not lines.is_empty() else []
+		if not before.is_empty() and before[0] == s[0] and before[1] == s[1] and spots.size() > 1:
+			var tail: PackedVector3Array = before[2]
+			var way := (spots[1] - spots[0]).normalized()
+			if tail[-1].distance_to(spots[0]) < 9.0 and (tail[-1] - tail[-2]).normalized().dot(way) > 0.3:
+				# Skip what both have.
+				while spots.size() > 1 and (spots[0] - tail[-1]).dot(way) < 2.0:
+					spots.remove_at(0)
+				tail.append_array(spots)
+				before[2] = tail
+				continue
+		lines.append([s[0], s[1], spots])
+	return lines
+
+
+## The same line without kinks, in height as well.
+func _rounded(line: PackedVector3Array) -> PackedVector3Array:
+	for turn in 3:
+		var next := line.duplicate()
+		for k in range(1, line.size() - 1):
+			next[k] = line[k] * 0.5 + (line[k - 1] + line[k + 1]) * 0.25
+		line = next
+	for turn in 2:
+		var cut := PackedVector3Array([line[0]])
+		for k in line.size() - 1:
+			cut.append(line[k].lerp(line[k + 1], 0.25))
+			cut.append(line[k].lerp(line[k + 1], 0.75))
+		cut.append(line[-1])
+		line = cut
+	return line
+
+
+## Forest where a side road was, as thick as what's around it.
+func _regrow(spots: PackedVector3Array) -> void:
+	var g: Dictionary = track.city["ground"]
+	var cols := int(g["cols"])
+	var cell := float(g["cell"])
+	var old := Marshalls.base64_to_raw(track.city["forest"])
+	var cover := old.duplicate()
+	var kinds: Array = g["g"]
+	var near := ceili(9.0 / cell)
+	for p in spots:
+		var c := roundi((p.x - float(g["x"])) / cell)
+		var r := roundi((p.z - float(g["z"])) / cell)
+		var most := 0
+		for x in range(-near - 2, near + 3):
+			for z in range(-near - 2, near + 3):
+				var id := (r + z) * cols + c + x
+				if c + x >= 0 and c + x < cols and id >= 0 and id < old.size():
+					most = maxi(most, old[id])
+		for x in range(-near, near + 1):
+			for z in range(-near, near + 1):
+				var id := (r + z) * cols + c + x
+				if c + x >= 0 and c + x < cols and id >= 0 and id < old.size() and int(kinds[id]) != 2:
+					cover[id] = maxi(cover[id], most)
+	for b: Dictionary in track.city.get("buildings", []):
+		var q: Array = b["p"]
+		for k in range(0, q.size(), 2):
+			var c := roundi((q[k] - float(g["x"])) / cell)
+			var r := roundi((q[k + 1] - float(g["z"])) / cell)
+			for x in range(-2, 3):
+				for z in range(-2, 3):
+					var id := (r + z) * cols + c + x
+					if c + x >= 0 and c + x < cols and id >= 0 and id < old.size():
+						cover[id] = old[id]
+	track.city["forest"] = Marshalls.raw_to_base64(cover)
+
+
+## Rock goes down into the ground at both ends of a face, so there's never an open end to look into.
+func _heights(kinds: PackedInt32Array) -> PackedFloat32Array:
+	var n := kinds.size()
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var last := -INF
+	var far := PackedFloat32Array()
+	far.resize(n)
+	far.fill(INF)
+	for turn in 2:   # twice around, for faces that go on past the start of a loop
+		for i in n:
+			var d := track.dists[i] + turn * track.length
+			if kinds[i] != Edge.ROCK or (track.open and (i == 0 or i == n - 1)):
+				last = d
+			far[i] = minf(far[i], d - last)
+	var next := INF
+	for turn in 2:
+		for k in n:
+			var i := n - 1 - k
+			var d := track.dists[i] - turn * track.length
+			if kinds[i] != Edge.ROCK or (track.open and (i == 0 or i == n - 1)):
+				next = d
+			# The face is drawn up to the next sample, so it has to be down one sample early.
+			far[i] = minf(far[i], next - d)
+	for i in n:
+		out[i] = smoothstep(0.0, TAPER, far[i])
+	return out
 
 
 ## The forest floor is dark, so that gaps between the trees look deep.
@@ -95,6 +247,7 @@ func _edges(side: float) -> PackedInt32Array:
 		for k in range(-STEPS, STEPS + 1):
 			votes[first[track.step_index(i, k, n)]] += 1
 		out.append(votes.find(votes.max()))
+	_close_gaps(out, side)
 	for s: Array in track.city.get("spans", []):
 		for i in n:
 			if track.dists[i] >= s[0] * track.length - 4.0 and track.dists[i] <= s[1] * track.length + 4.0:
@@ -106,6 +259,20 @@ func _edges(side: float) -> PackedInt32Array:
 	return out
 
 
+## Rock carries on over short gaps, unless another stretch of the race is there.
+func _close_gaps(kinds: PackedInt32Array, side: float) -> void:
+	var n := kinds.size()
+	var last := -1
+	for i in n:
+		if kinds[i] != Edge.ROCK:
+			continue
+		if last >= 0 and i - last > 1 and track.dists[i] - track.dists[last] < GAP:
+			if range(last + 1, i).all(func(k: int) -> bool: return kinds[k] == Edge.FENCE and not _road_there(k, side)):
+				for k in range(last + 1, i):
+					kinds[k] = Edge.ROCK
+		last = i
+
+
 func _build_walls() -> void:
 	var x := track.half_width + track.verge
 	var n := track.size()
@@ -115,8 +282,7 @@ func _build_walls() -> void:
 	var stakes: Array[Transform3D] = []
 	var markers: Array[Transform3D] = []
 	for side: float in [-1.0, 1.0]:
-		var kinds := _edges(side)
-		_sides[side] = kinds
+		var kinds: PackedInt32Array = _sides[side]
 		_dirty()
 		for i in n - (1 if track.open else 0):
 			var j := (i + 1) % n
@@ -151,6 +317,9 @@ func _build_walls() -> void:
 							if up.dot(toward + UP) < 0.0:
 								up = -up
 							_face(three, up, rock * (0.8 + 0.4 * _luck(i * 7 + k, int(side) + 2)) if k < a.size() - 2 else _turf(a[-1]), 0.0, 1.0 if k < a.size() - 2 else 0.0)
+					# The back edge goes on down into the ground, which isn't as even as the rock.
+					var back := [a[-1], c[-1], c[-1] + ways[1] * 1.5 - UP * 2.5, a[-1] + ways[0] * 1.5 - UP * 2.5]
+					_face(back, (ways[0] + UP).normalized(), _turf(a[-1]), 0.0, 0.0)
 			if kind != Edge.WALL and i % 9 == 0:
 				markers.append(Transform3D(turn, feet[0] - ways[0] * 0.5 + UP * 0.45))
 			if i % 150 == 149:
@@ -197,11 +366,38 @@ func _cut(i: int, side: float, x: float) -> Array[Vector3]:
 	var way := track.rights[i] * side
 	var tall := clampf(_land_above(i, side, OUT) * 0.55, 1.3, 6.0)
 	var rough := func(k: int) -> float: return _luck(i * 13 + k, 5 + int(side))
-	return [foot - UP * 0.3 + way * 0.05, foot + UP * tall * (0.3 + 0.15 * rough.call(1)) + way * (0.2 + 0.5 * rough.call(2)),
+	var line: Array[Vector3] = [foot - UP * 0.3 + way * 0.05, foot + UP * tall * (0.3 + 0.15 * rough.call(1)) + way * (0.2 + 0.5 * rough.call(2)),
 		foot + UP * tall * (0.65 + 0.15 * rough.call(3)) + way * (0.7 + 0.8 * rough.call(4)), foot + UP * tall * (0.95 + 0.2 * rough.call(5)) + way * (1.7 + 0.7 * rough.call(6)),
 		foot + way * OUT + UP * (_land_above(i, side, OUT) - 0.1)]
+	var full: float = _full[side][i]
+	if full < 1.0:
+		for k in line.size():
+			line[k].y = lerpf(minf(Ground.height(track.city["ground"], line[k].x, line[k].z), foot.y) - 0.3 if k < line.size() - 1 else line[k].y - 0.4, line[k].y, full)
+	return line
 
 
 func _build_props() -> void:
-	_details.props = _details.props.filter(func(p: Array) -> bool: return not p[0] in ["lamp", "bunting"])
+	_details.props = _details.props.filter(func(p: Array) -> bool: return not p[0] in ["lamp", "bunting"] and not _in_rock(Vector3(p[1], p[2], p[3])))
+	# The ground under the rock was placed before there was rock on it.
+	for kind: String in _details.spots:
+		var clear: Array[Transform3D] = []
+		for t: Transform3D in _details.spots[kind]:
+			if not _in_rock(t.origin) and not (kind == "pole" and track.city.has("forest")):
+				clear.append(t)
+		_details.spots[kind] = clear
+	if track.city.has("forest"):
+		_details.wires.clear()   # no power lines through the woods
 	super()
+
+
+func _in_rock(p: Vector3) -> bool:
+	var x := track.half_width + track.verge
+	for i in track._in_square(Vector2(p.x, p.z)):
+		var way := p - track.centers[i]
+		var next := track.centers[track.step_index(i, 1, track.size())] - track.centers[i]
+		if absf(way.dot(next.normalized())) > maxf(next.length(), 3.0):
+			continue
+		var out := way.dot(track.rights[i])
+		if absf(out) > x - 0.5 and absf(out) < x + OUT + 1.5 and _sides[signf(out)][i] == Edge.ROCK:
+			return true
+	return false
