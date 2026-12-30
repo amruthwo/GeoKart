@@ -261,6 +261,38 @@ func work(ms: float) -> bool:
 	return _next >= _queue.size()
 
 
+## All the work at once, spread over the processor's cores where there are threads. Comes out in the same order either way.
+func work_all() -> void:
+	# More than four mostly wait for each other.
+	var cores := clampi(OS.get_processor_count() - 1, 1, 4) if OS.has_feature("threads") else 1
+	var left := _queue.size() - _next
+	if cores == 1 or left < 200:
+		work(INF)
+		return
+	var parts: Array[CityGround] = []
+	var many := cores * 4
+	for k in many:
+		parts.append(_helper(_queue.slice(_next + left * k / many, _next + left * (k + 1) / many)))
+	var task := WorkerThreadPool.add_group_task(func(k: int) -> void: parts[k].work(INF), many, cores, true)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	for part in parts:
+		for kind in spots.size():
+			spots[kind].append_array(part.spots[kind])
+		splits += part.splits
+		cut_tiles += part.cut_tiles
+	_next = _queue.size()
+
+
+## The same streets with some of the tiles. What's shared here is only read; what the work changes, each has its own.
+func _helper(tiles: Array[Rect2]) -> CityGround:
+	var g := CityGround.new()
+	for what: String in ["streets", "parks", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
+			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_near", "_wide", "_discs", "_wet", "_strips"]:
+		g.set(what, get(what))
+	g._queue = tiles
+	return g
+
+
 func share() -> float:
 	return float(_next) / maxi(_queue.size(), 1)
 
@@ -282,7 +314,7 @@ func ground(p: Vector2) -> float:
 	var key := Vector2i(roundi(p.x * 50.0), roundi(p.y * 50.0))
 	if _known.has(key):
 		return _known[key]
-	var out := _ground(p)
+	var out := _ground(Vector2(key) / 50.0)     # always the same, whichever tile asks first
 	_known[key] = out
 	return out
 

@@ -209,6 +209,8 @@ func _ready() -> void:
 		"san_francisco": world = SanFranciscoView.new()
 		_: world = TrackView.new()
 	_world = world
+	# Scenery stands still or moves with each frame, so there's nothing to smooth between physics steps.
+	world.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(world)
 	world.build(track)
 	Weather.dim(track.weather, _night, _sun, _env)

@@ -164,7 +164,7 @@ var _streets: CityGround
 func _grow_streets() -> void:
 	_streets = CityGround.unpack(track.real["ground"])
 	_streets.begin()
-	_streets.work(INF)
+	_streets.work_all()
 	# In squares, so what's behind or too far away isn't drawn, and near ground hides what's behind it.
 	var squares := {}
 	for kind in _streets.spots.size():
