@@ -35,6 +35,7 @@ static func grow(view: CountryView) -> void:
 	f._cell = float(f._g["cell"])
 	f._rng.seed = 11
 	f._paint.shader = load("res://scripts/forest.gdshader")
+	f._clear_streets()
 	f._measure()
 	f._line_road()
 	f._clump()
@@ -50,6 +51,25 @@ func _id(x: float, z: float) -> int:
 func _thick(x: float, z: float) -> int:
 	var id := _id(x, z)
 	return _cover[id] if id >= 0 else 0
+
+
+## Side roads run through the woods in a clearing, instead of under the treetops.
+func _clear_streets() -> void:
+	if _view._side == null:
+		return
+	for road in _view._side.roads:
+		for i in range(1, road.spots.size()):
+			var a := road.spots[i - 1]
+			var b := road.spots[i]
+			var room := road.half[i] + _cell * 0.5 + 2.0
+			var steps := maxi(ceili(a.distance_to(b) / (_cell * 0.7)), 1)
+			for k in steps + 1:
+				var p := a.lerp(b, float(k) / steps)
+				for dx: float in [-room, 0.0, room]:
+					for dz: float in [-room, 0.0, room]:
+						var id := _id(p.x + dx, p.z + dz)
+						if id >= 0:
+							_cover[id] = 0
 
 
 ## How far every ground cell is from the middle of the road, up to about 80 m.

@@ -453,6 +453,11 @@ static func _ball(lat: float, lon: float) -> Vector3:
 
 
 ## The complete style a place grew from.
+## Whether the line in the middle of the road is yellow, as in the Americas.
+static func yellow_lines(name: String) -> bool:
+	return root(name) in ["america", "mountainwest", "southwest", "pacificcoast", "latin"]
+
+
 static func root(name: String) -> String:
 	while PLACES.has(name):
 		name = PLACES[name]["base"]

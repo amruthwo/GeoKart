@@ -402,6 +402,22 @@ static func make(kind: String, night: bool, wild: Array = Region.NATURE["tempera
 			T.call(7.6, 7.6, 0.7, Vector3(0, 33.2, 0), stone, 18)
 			T.call(7.4, 0.2, 12.0, Vector3(0, 39.5, 0), Color(0.36, 0.43, 0.5), 18)
 			T.call(0.12, 0.02, 3.0, Vector3(0, 46.6, 0), GOLD, 6, Vector3.ZERO, 0.6)
+		"mosque":   # one of the many small ones: a dome and one minaret
+			var stone := Color(0.86, 0.81, 0.72)
+			var lead := Color(0.45, 0.53, 0.6)
+			B.call(13.0, 8.4, 13.0, Vector3(0, 3.2, 0), stone)
+			T.call(5.9, 5.6, 2.0, Vector3(0, 8.2, 0), stone, 14)
+			O.call(Vector3(11.4, 9.0, 11.4), Vector3(0, 9.0, 0), lead)
+			T.call(0.12, 0.02, 1.8, Vector3(0, 14.2, 0), GOLD, 6, Vector3.ZERO, 0.6)
+			for x in 3:
+				O.call(Vector3(3.8, 3.4, 3.8), Vector3((x - 1) * 4.2, 5.2, 8.0), lead)
+				B.call(0.5, 5.4, 0.5, Vector3((x - 1.5) * 4.2, 2.6, 9.6), stone.lightened(0.1))
+				for side: float in [-1.0, 1.0]:
+					B.call(0.3, 3.4, 1.7, Vector3(side * 6.5, 3.6, (x - 1) * 3.8), Color(0.25, 0.35, 0.45))
+			B.call(0.5, 5.4, 0.5, Vector3(6.3, 2.6, 9.6), stone.lightened(0.1))
+			T.call(0.95, 0.8, 22.0, Vector3(-7.2, 9.0, 5.6), stone, 10)
+			T.call(1.0, 1.5, 0.8, Vector3(-7.2, 16.4, 5.6), Color(0.96, 0.93, 0.87), 10)
+			T.call(0.9, 0.04, 5.0, Vector3(-7.2, 22.4, 5.6), lead, 10)
 		"grandmosque":
 			var stone := Color(0.88, 0.85, 0.79)
 			var lead := Color(0.45, 0.53, 0.6)

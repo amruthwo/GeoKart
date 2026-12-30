@@ -272,7 +272,7 @@ for c in chains:
 route_line = LineString([p for c, f in route for p in ordered(c, f)[:-1]] + [ordered(*route[0])[0]])
 
 # --- Buildings
-houses = []
+houses, mosques = [], []
 for e in json.loads((DATA / "build.json").read_text())["elements"]:
     t = e["tags"]
     rings = [e["geometry"]] if e["type"] == "way" else [m["geometry"] for m in e.get("members", []) if m.get("role") == "outer" and "geometry" in m]
@@ -288,6 +288,8 @@ for e in json.loads((DATA / "build.json").read_text())["elements"]:
             tall = float(t["building:levels"]) * 3.3 if t.get("building:levels", "").isdigit() else 0
         for q in polys(p):
             houses.append([q, tall, t.get("name", "")])
+            if t.get("building") == "mosque" or t.get("religion") == "muslim" or any(w in t.get("name", "") for w in PLACE.get("mosques", [])):
+                mosques.append(q)
 shapes = [h[0] for h in houses]
 tree = STRtree(shapes)
 
@@ -720,12 +722,27 @@ buildings, kept = [], []
 PAINT = [(.96, .78, .55), (.66, .85, .87), (.97, .7, .68), (.76, .86, .66), (.82, .73, .92), (.98, .9, .66), (.55, .72, .86), (.93, .92, .88), (.95, .6, .45), (.62, .8, .72)]
 marks = [(kind, *local(lat, lon), room, yaw) for kind, lat, lon, room, yaw in PLACE.get("landmarks", [])]
 row_edge = row_all.buffer(0.12)
+# Mosques get domes and minarets instead of plain walls, as big as the real ones but clear of every street.
+monuments, holy = [], set()
+for q in sorted(mosques, key=lambda q: -q.area):
+    if q.area < 90 or q.distance(route_line) > (900 if q.area > 900 else 260) or any(q.distance(o) < 1 for o in mosques if o.area > q.area):
+        continue
+    kind, wide = ("grandmosque", 34.0) if q.area > 900 else ("mosque", 15.0)
+    size = math.sqrt(q.area)
+    room = q.centroid.distance(row_all)
+    scale = min(size / wide, 2.2, room / (wide * 0.62))
+    if scale < 0.55:
+        continue
+    box4 = list(q.minimum_rotated_rectangle.exterior.coords)
+    yaw = math.atan2(box4[1][0] - box4[0][0], box4[1][1] - box4[0][1])
+    monuments.append([kind, *r2(q.centroid.x, q.centroid.y, min(ground(x, z) for x, z in list(q.exterior.coords)[::max(len(q.exterior.coords) // 8, 1)])), round(yaw, 3), round(scale, 2)])
+    holy.add(id(q))
 for shape, tall, name in houses:
     d = shape.distance(route_line)
-    if d > FAR or any(shape.distance(Point(x, z)) < room * 0.7 for _, x, z, room, _ in marks):
+    if id(shape) in holy or d > FAR or any(shape.distance(Point(x, z)) < room * 0.7 for _, x, z, room, _ in marks):
         continue
     if tall <= 0:
-        tall = rng.uniform(8.5, 13)
+        tall = rng.randint(*PLACE["floors"]) * 3.1 if "floors" in PLACE else rng.uniform(8.5, 13)
     if d > 60 and not (tall > 14 and shape.area > 150) and rng.random() < (0.35 if d < 140 else 0.8):
         continue
     p = shape.difference(row_edge) if shape.intersects(row_edge) else shape
@@ -799,6 +816,18 @@ for c in chains:
         for off in (-c.half + 2.2, c.half - 2.2):
             for q in np.arange(a + 3.5, b - 3, 7):
                 stroke(0, 0.12, c, q, off, q, math.copysign(c.half - 0.2, off))
+# Tram rails, wherever a tram runs along a street.
+if PLACE.get("tram"):
+    for e in extra:
+        if e["type"] == "way" and e["tags"].get("railway") == "tram":
+            track = LineString([local(g["lat"], g["lon"]) for g in e["geometry"]])
+            for off in (-0.72, 0.72):
+                rail = track.offset_curve(off)
+                for part in lines_of(rail.intersection(road_all.intersection(route_line.buffer(120)))):
+                    n = max(int(part.length / 4), 1)
+                    at = [part.interpolate(k / n, normalized=True) for k in range(n + 1)]
+                    for a, b in zip(at, at[1:]):
+                        paint.append([2, 0.14] + r2(a.x, ground(a.x, a.y), a.y, b.x, ground(b.x, b.y), b.y))
 faces = []
 for n, (i, u, v, angle, radius, reach) in turn_at.items():      # arrows before turns
     c, f = route[i]
@@ -872,6 +901,16 @@ for p in polys(parks.intersection(region)):
         x, z = rng.uniform(x0, x1), rng.uniform(z0, z1)
         if p.buffer(-3).contains(Point(x, z)) and row_all.distance(Point(x, z)) > 2 and not any(q.contains(Point(x, z)) for q in kept):
             trees.append(r2(x, z, ground(x, z)) + [rng.choice([0, 0, 1])])
+# Trees in the open ground inside the blocks, or it looks like an endless parking lot.
+if PLACE.get("yards"):
+    open_ground = region.intersection(route_line.buffer(110)).difference(row_all.buffer(2.5))
+    solid = STRtree([Polygon(list(zip(b["p"][::2], b["p"][1::2]))) for b in buildings])
+    x0, z0, x1, z1 = open_ground.bounds
+    for x in np.arange(x0, x1, 9.5):
+        for z in np.arange(z0, z1, 9.5):
+            p = Point(x + rng.uniform(-3.5, 3.5), z + rng.uniform(-3.5, 3.5))
+            if rng.random() < PLACE["yards"] and open_ground.contains(p) and not len(solid.query(p.buffer(3.2), predicate="intersects")) and all(math.hypot(m[1] - p.x, m[2] - p.y) > 24 * m[5] * (1 if m[0] == "grandmosque" else 0.5) for m in monuments):
+                trees.append(r2(p.x, p.y, ground(p.x, p.y)) + [rng.choice(PLACE.get("trees", [0]))])
 for c in closures:
     if c[6] or rng.random() < 0.3:
         x, z = c[0] + c[3] * 2.6, c[2] + c[4] * 2.6
@@ -897,7 +936,7 @@ city = {"theme": "real", "region": PLACE["region"], "look": "day", "ground": {"x
         "buildings": buildings, "trees": trees, "signs": [], "props": [], "streets": [], "flowers": [],
         "landmarks": [{"kind": k, "x": round(x, 1), "z": round(z, 1), "y": round(ground(x, z), 1), "r": room, "yaw": yaw} for k, x, z, room, yaw in marks]}
 real = {"turns": turn_dists, "areas": areas, "cuts": cuts, "mesh": [[k] + [round(v, 2) for x, z, y in t for v in (x, y, z)] for k, t in tris.items()], "lines": paint, "faces": faces, "walls": fences,
-        "closures": closures, "signals": signals, "parked": parked, "crowds": crowds, "lamps": lamps, "props": props, "arch": round(route[0][0].row + 0.4, 1)}
+        "closures": closures, "signals": signals, "parked": parked, "crowds": crowds, "lamps": lamps, "props": props, **({"monuments": monuments} if monuments else {}), "arch": round(route[0][0].row + 0.4, 1)}
 OUT.write_text(json.dumps({"name": PLACE["name"], "width": 15, "verge": 2.6, "points": course, "boost_pads": PLACE["pads"], "real": real, "city": city}, separators=(",", ":")))
 print(f"{long:.0f} m, climbs {climb:.0f} m, steepest {steep * 100:.0f}%; {len(chains)} streets, {len(areas)} areas, {len(turn_at)} turns {[round(math.degrees(t[3])) for t in turn_at.values()]}, "
       f"{len(closures)} barricades, {len(buildings)} buildings ({len(kept)} on the race), {sum(len(t) for t in tris.values()) // 3} triangles, {len(paint)} lines, {OUT.stat().st_size // 1024} KB")

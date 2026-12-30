@@ -102,6 +102,7 @@ static func make(track: Track) -> SideRoads:
 	s._find_buildings()
 	s._join(track.city.get("streets", []))
 	s._lay_down()
+	s._drop_twins()
 	for road in s.roads.duplicate():
 		s._keep_clear(road, true)
 	for turn in 3:   # a road can have two of them, and taking one away can leave another
@@ -583,6 +584,13 @@ func _finish_ends() -> void:
 			if not near.has(key):
 				near[key] = []
 			near[key].append([p, road])
+	for road: Road in low:
+		if road == null or not road in roads:
+			continue
+		if _arms[road.nodes[1]].size() != 1:
+			_turn(road)
+		if _arms[road.nodes[1]].size() == 1 and road.cut[1].is_empty() and not road.joined[1] and not _meet_race(road, 45.0):
+			_join_side(road, near, false)
 	while not high.is_empty():
 		var road: Road = high.pop_back()
 		if road == null or not road in roads:
@@ -612,6 +620,55 @@ func _finish_ends() -> void:
 			if next.nodes[0] == n:
 				_turn(next)
 			next.done[1] = false
+
+
+## Big roads are mapped as two or more lines, one for each way. Drawn as wide as streets are here they would lie
+## on top of each other, so only the longest of them stays.
+func _drop_twins() -> void:
+	var near := {}
+	var order := roads.duplicate()
+	for road: Road in order:
+		for i in range(1, road.spots.size()):
+			var a := road.spots[i - 1]
+			var b := road.spots[i]
+			var way := Vector2(b.x - a.x, b.z - a.z).normalized()
+			for k in maxi(ceili(a.distance_to(b) / 6.0), 1):
+				var p := a.lerp(b, k * 6.0 / maxf(a.distance_to(b), 6.0))
+				var key := Vector2i(floori(p.x / 12.0), floori(p.z / 12.0))
+				if not near.has(key):
+					near[key] = []
+				near[key].append([p, way, road])
+	var long := {}
+	for road: Road in order:
+		long[road] = road.length()
+	order.sort_custom(func(a: Road, b: Road) -> bool: return long[a] < long[b])
+	var gone := {}
+	for road: Road in order:
+		if long[road] < 24.0:
+			continue
+		var beside := 0
+		var all := 0
+		for i in range(1, road.spots.size()):
+			var p := (road.spots[i - 1] + road.spots[i]) / 2.0
+			var way := Vector2(road.spots[i].x - road.spots[i - 1].x, road.spots[i].z - road.spots[i - 1].z).normalized()
+			all += 1
+			beside += int(_has_twin(road, p, way, near, gone, long))
+		if beside >= all * 0.6:
+			gone[road] = true
+			_leave_out(road)
+
+
+func _has_twin(road: Road, p: Vector3, way: Vector2, near: Dictionary, gone: Dictionary, long: Dictionary) -> bool:
+	var key := Vector2i(floori(p.x / 12.0), floori(p.z / 12.0))
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			for other: Array in near.get(key + Vector2i(x, y), []):
+				if other[2] == road or gone.has(other[2]) or long[other[2]] < long[road] or absf(way.dot(other[1])) < 0.94 or absf(other[0].y - p.y) > 2.0:
+					continue
+				var gap := Vector2(other[0].x - p.x, other[0].z - p.z)
+				if absf(gap.cross(way)) < (road.half[0] + other[2].half[0]) * 2.2 and absf(gap.dot(way)) < 7.0:
+					return true
+	return false
 
 
 ## Takes a road away. Returns the junction it came from.
@@ -692,7 +749,7 @@ func _pair_up(ends: Array, reach: float) -> void:
 
 
 ## Leads an end into the side of a road next to it.
-func _join_side(road: Road, near: Dictionary) -> bool:
+func _join_side(road: Road, near: Dictionary, bridge := true) -> bool:
 	var p := road.spots[-1]
 	var way := _heading(road)
 	var close := 28.0
@@ -710,7 +767,7 @@ func _join_side(road: Road, near: Dictionary) -> bool:
 	var half := road.half[-1]
 	var out := Vector3(way.x, 0, way.y) * close * 0.5
 	for t: float in [0.33, 0.66, 1.0]:
-		road.add(p.bezier_interpolate(p + out, found - out * 0.4, found, t) - Vector3.UP * 0.05 * t, half, true)
+		road.add(p.bezier_interpolate(p + out, found - out * 0.4, found, t) - Vector3.UP * 0.05 * t, half, bridge)
 	road.joined[1] = true
 	return true
 
@@ -726,11 +783,11 @@ func _heading(road: Road) -> Vector2:
 
 
 ## Carries a street on to the race's wall, if it was about to get there.
-func _meet_race(road: Road) -> bool:
+func _meet_race(road: Road, room := 14.0) -> bool:
 	var from := road.spots[-1]
 	var here := Vector2(from.x, from.z)
 	var half := road.half[-1]
-	if not _race_near(here, _reach + half + 14.0, from.y - 3.5, from.y + 3.5):
+	if not _race_near(here, _reach + half + room, from.y - 3.5, from.y + 3.5):
 		return false
 	var toward := (_track.closest(here) - here).normalized()
 	for share: float in [0.0, 0.35, 0.7]:
@@ -744,14 +801,17 @@ func _meet_race(road: Road) -> bool:
 			var run := -4.0
 			while run > -12.0 and _race_near(edge + way * run, _reach + 0.3, from.y - 7.0, from.y + 7.0):
 				run -= 0.5
-			while run < 15.0 and not _race_near(edge + way * run, _reach + 0.3, from.y - 7.0, from.y + 7.0):
+			while run < room + 1.0 and not _race_near(edge + way * run, _reach + 0.3, from.y - 7.0, from.y + 7.0):
 				run += 0.5
-			if run < 15.0 and run > -12.0:
+			if run < room + 1.0 and run > -12.0:
 				ends.append(edge + way * run)
 		if ends.size() < 2:
 			continue
 		var middle: Vector2 = (ends[0] + ends[1]) / 2.0
-		if _built.has(Vector2i(((here + middle) / 8.0).floor())):
+		var blocked := false
+		for t: float in ([0.5] if room < 20.0 else [0.2, 0.35, 0.5, 0.65, 0.8]):
+			blocked = blocked or _built.has(Vector2i((here.lerp(middle, t) / 4.0).floor()))
+		if blocked:
 			continue
 		var wall := from.y
 		var close := INF

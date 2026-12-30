@@ -12,7 +12,19 @@ const PAINT_WHITE := Color(0.82, 0.82, 0.8)
 const PAINT_YELLOW := Color(0.9, 0.58, 0.05)
 const RAIL := 0.95
 
+const RAILS := Color(0.3, 0.31, 0.33)
+
 var _traffic: Array[Node3D] = []
+
+
+func build(source: Track) -> void:
+	# Cities whose buildings came without colors get those of their region.
+	var paint: Array = Region.kit(source.city.get("region", "europe"))["paint"]
+	for b: Dictionary in source.city["buildings"]:
+		if not b.has("t"):
+			var tone: Color = paint[int(float(b["s"]) * 997.0) % paint.size()]
+			b["t"] = [tone.r, tone.g, tone.b]
+	super(source)
 
 
 ## Height of the town's hills. tools/make_test_town.py has the same rule.
@@ -227,6 +239,7 @@ func _lay_town() -> void:
 
 func _paint_lines() -> void:
 	_dirty()
+	var yellow := Region.yellow_lines(track.city.get("region", "america"))
 	var many := 0
 	for l: Array in track.real["lines"]:
 		var a := Vector3(l[2], l[3] + 0.03, l[4])
@@ -234,7 +247,7 @@ func _paint_lines() -> void:
 		var side := Vector3(-(c.z - a.z), 0, c.x - a.x).normalized() * float(l[1]) / 2.0
 		var line := _bends(a, c)
 		for k in line.size() - 1:
-			_face([line[k] - side, line[k + 1] - side, line[k + 1] + side, line[k] + side], UP, PAINT_YELLOW if l[0] == 1 else PAINT_WHITE, 1.0, 0.0)
+			_face([line[k] - side, line[k + 1] - side, line[k + 1] + side, line[k] + side], UP, RAILS if l[0] == 2 else PAINT_YELLOW if l[0] == 1 and yellow else PAINT_WHITE, 1.0, 0.0)
 		many += 1
 		if many % 700 == 0:
 			_finish()
@@ -340,6 +353,9 @@ func _build_extras() -> void:
 		spots[p[0]].append(Transform3D(Basis(UP, p[3]), Vector3(p[1], 0.1 + (p[4] if p.size() > 4 else _land(p[1], p[2])), p[2])))
 	for kind: String in spots:
 		_stamp(Roadside.make(kind, _dark()), spots[kind], false, 160.0)
+	for m: Array in track.real.get("monuments", []):
+		var one: Array[Transform3D] = [Transform3D(Basis(UP, m[4]).scaled(Vector3.ONE * float(m[5])), Vector3(m[1], m[3], m[2]))]
+		_stamp(Roadside.make(m[0], _dark()), one)
 	# Life goes on over on the other side of the freeway.
 	for k in 14 if track.real.has("strips") else 0:
 		var car := Node3D.new()
@@ -425,7 +441,7 @@ func _build_signals() -> void:
 			SetPieces.box(node, Vector3(0.6, 1.7, 0.4), Vector3(-x, 5.9, 0.15), case)
 			for k in 3:
 				SetPieces.box(node, Vector3(0.38, 0.38, 0.1), Vector3(-x, 6.42 - k * 0.52, 0.38), SetPieces.paint(Color(0.1, 1.0, 0.35), 1.6) if k == 2 else SetPieces.paint([Color(0.3, 0.05, 0.04), Color(0.32, 0.22, 0.03)][k], 0.0))
-		SetPieces.box(node, Vector3(3.2, 0.72, 0.08), Vector3(-2.1, 5.75, 0.2), SetPieces.paint(Color(0.02, 0.36, 0.2), 0.4))
+		SetPieces.box(node, Vector3(3.2, 0.72, 0.08), Vector3(-2.1, 5.75, 0.2), SetPieces.paint(RoadSign.color(track.city.get("region", "america"), false), 0.4))
 		var name := Label3D.new()
 		name.text = s[5]
 		name.font_size = 96

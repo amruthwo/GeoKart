@@ -285,7 +285,7 @@ func land_beside(i: int, side: float, out: float) -> float:
 func _road_material() -> ShaderMaterial:
 	var m := super()
 	m.set_shader_parameter("country", 1.0)
-	m.set_shader_parameter("yellow", float(Region.root(track.city.get("region", "")) in ["america", "mountainwest", "southwest", "pacificcoast", "latin"]))
+	m.set_shader_parameter("yellow", float(Region.yellow_lines(track.city.get("region", ""))))
 	var verge: Array = _land.get("verge", [Vector3(0.23, 0.2, 0.16), Vector3(0.38, 0.34, 0.28)])
 	m.set_shader_parameter("gravel_dark", verge[0])
 	m.set_shader_parameter("gravel_light", verge[1])
