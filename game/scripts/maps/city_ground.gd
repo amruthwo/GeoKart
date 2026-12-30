@@ -69,6 +69,7 @@ var blend := 0.0           ## how far from the race's edge side streets keep to 
 var route := PackedVector2Array()   ## the lap; the surface reaches this far from it:
 var seen := 135.0
 var parks: Array[PackedVector2Array] = []
+var _park_bits := {}
 var land := PackedFloat32Array()
 var land_from := Vector2.ZERO
 var land_cols := 1
@@ -504,13 +505,45 @@ func _do_tile(r: Rect2) -> void:
 	if (_holed(road) or _holed(walk) or _holed(yard)) and r.size.x > 0.7:
 		_halve(r)
 		return
-	for s in road:
+	for s in _along_race(road, lines):
 		_fill(ROAD, s, 0.0)
-	for s in walk:
+	for s in _along_race(walk, lines):
 		_fill(WALK, s, KEEP)
+	for s in walk:
 		_edge(s, curbs, r)
 	for s in yard:
 		_fill_yard(s)
+
+
+## Cuts shapes along the edge of the race, so a side street on another level starts to climb or drop there,
+## not in the middle of the race.
+func _along_race(shapes: Array[PackedVector2Array], lines: Dictionary) -> Array[PackedVector2Array]:
+	if blend <= 0.0 or lines.keys().all(func(k: int) -> bool: return streets[k].race):
+		return shapes
+	var out: Array[PackedVector2Array] = []
+	for k: int in lines:
+		var s := streets[k]
+		if not s.race:
+			continue
+		var part := PackedVector2Array()
+		var some: Array = lines[k]
+		for n in some.size():
+			if part.is_empty() or some[n - 1] != some[n] - 1:
+				part.append(_seg_a[some[n]])
+			part.append(_seg_b[some[n]])
+		for band in Geometry2D.offset_polyline(part, s.row, Geometry2D.JOIN_MITER, Geometry2D.END_BUTT):
+			var left: Array[PackedVector2Array] = []
+			for shape in shapes:
+				var inside := Geometry2D.intersect_polygons(shape, band)
+				var rest := Geometry2D.clip_polygons(shape, band)
+				if _holed(inside) or _holed(rest):
+					left.append(shape)
+					continue
+				out.append_array(inside)
+				left.append_array(rest)
+			shapes = left
+	out.append_array(shapes)
+	return out
 
 
 func _ribbon(part: PackedVector2Array, s: Street, roads: Array[PackedVector2Array], rows: Array[PackedVector2Array]) -> void:
@@ -545,13 +578,28 @@ func _fill_yard(shape: PackedVector2Array) -> void:
 		for s in left:
 			_fill(YARD, s, 0.08)
 		return
-	for p in parks:
+	for p in _parks_near(shape[0]):
 		for s in left:
 			for g in Geometry2D.intersect_polygons(s, p):
 				_fill(GRASS, g, 0.08)
 		left = _without(left, p)
 	for s in left:
 		_fill(YARD, s, 0.08)
+
+
+## The pieces of parks around a spot, cut to squares of a few tiles. Whole parks can have a thousand corners.
+func _parks_near(p: Vector2) -> Array[PackedVector2Array]:
+	const SIDE := TILE * 4.0
+	var key := Vector2i((p / SIDE).floor())
+	if not _park_bits.has(key):
+		var bits: Array[PackedVector2Array] = []
+		var box := Rect2(Vector2(key) * SIDE, Vector2(SIDE, SIDE)).grow(TILE)
+		for park in parks:
+			for bit in Geometry2D.intersect_polygons(park, _square(box)):
+				if not Geometry2D.is_polygon_clockwise(bit):
+					bits.append(bit)
+		_park_bits[key] = bits
+	return _park_bits[key]
 
 
 ## Flat water, with a quay wherever it meets land or a street.
@@ -572,6 +620,15 @@ func _pour(shape: PackedVector2Array, y: float) -> void:
 			var p := a.lerp(b, float(k) / many)
 			var q := a.lerp(b, float(k + 1) / many)
 			_quad(CURB, _up(p, ground(p) + KEEP), _up(q, ground(q) + KEEP), _up(q, y - 0.1), _up(p, y - 0.1))
+
+
+## Whether a spot is on the race's street, or this close to it.
+func on_race(p: Vector2, room := 0.0) -> bool:
+	for i: int in _near.get(Vector2i((p / HASH).floor()), []):
+		var s := streets[_seg_street[i]]
+		if s.race and Geometry2D.get_closest_point_to_segment(p, _seg_a[i], _seg_b[i]).distance_to(p) < s.row + room:
+			return true
+	return false
 
 
 func _on_street(p: Vector2) -> bool:

@@ -10,7 +10,8 @@ void vertex() {
 	at = VERTEX;
 	// Paint sits a hair closer to the eye than what it's painted on, so the two never flicker.
 	VERTEX = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * (1.0 - 0.0025 * UV.x);
-	NORMAL = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
+	NORMAL = MODELVIEW_NORMAL_MATRIX * NORMAL;
+	NORMAL = dot(NORMAL, NORMAL) > 0.0001 ? normalize(NORMAL) : vec3(0.0, 0.0, 1.0);
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
 }
 

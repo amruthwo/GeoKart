@@ -131,7 +131,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["land frame", 1, _frame_land], ["land", -1, _keep_land],
 		["houses", _houses.size(), _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
-		["hills", 0, _find_hill], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
+		["hills", 0, _find_hill], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
 		["mosques", 1, _make_monuments], ["buildings", _houses.size(), _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
 		["things", 0, _line_street], ["trees", 1, _plant], ["finish", 1, _finish],
@@ -1150,6 +1150,135 @@ func _rise(c: Chain, s: float) -> float:
 	return _plain_rise(c, s)
 
 
+## Streets that leave the race at a sharp angle run beside it for a while. Until they part they climb and drop together,
+## or one would hang over the other.
+func _follow_race(_n: int) -> void:
+	if not _sloping:
+		return
+	const PARTED := 16.0     # this far apart, a street is on its own
+	var races := Squares.new(24.0)
+	for r: Array in _route:
+		var o: Chain = r[0]
+		for i in o.line.size() - 1:
+			races.put(Rect2(o.line[i], Vector2.ZERO).expand(o.line[i + 1]).grow(o.row + 15.0 + PARTED), [o, i])
+	# How much a spot belongs to the race, from 1 to 0, and the race's height there.
+	var pull := func(p: Vector2, row: float) -> Vector2:
+		var best := INF
+		var y := 0.0
+		for s: Array in races.at(p):
+			var o: Chain = s[0]
+			var i: int = s[1]
+			var q := Geometry2D.get_closest_point_to_segment(p, o.line[i], o.line[i + 1])
+			var d := q.distance_to(p) - o.row
+			if d < best:
+				best = d
+				y = o.rise(o.runs[i] + q.distance_to(o.line[i]))
+		return Vector2(1.0 - smoothstep(0.0, PARTED, best - row), y) if best < INF else Vector2.ZERO
+	var on := {}         # how much each crossing belongs to the race
+	var moved := {}      # how far it moves up or down
+	var queue := []
+	for r: Array in _route:
+		for n: int in [r[0].a, r[0].b]:
+			if not on.has(n):
+				on[n] = 1.0
+				moved[n] = 0.0
+				queue.append(n)
+	var walks := {}
+	while not queue.is_empty():
+		var n: int = queue.pop_front()
+		for c: Chain in _at[n]:
+			if c.race:
+				continue
+			var many := c.tall.size() - 1
+			var left: float = on[n]
+			var walk := PackedFloat32Array()
+			walk.resize(many + 1)
+			for k in many + 1:
+				var i := k if c.a == n else many - k
+				var here: Vector2 = pull.call(c.at(c.long * i / many), c.row)
+				# At the crossing itself they still lie on top of each other.
+				left = minf(left, here.x)
+				walk[i] = left
+				if left <= 0.0:
+					break
+			if not walks.has(c):
+				walks[c] = walk
+			else:
+				for i in many + 1:
+					walks[c][i] = maxf(walks[c][i], walk[i])
+			var far := c.other(n)
+			if left > on.get(far, 0.0) + 0.001:
+				var to: Vector2 = pull.call(_spot[far], c.row)
+				on[far] = left
+				moved[far] = left * (to.y - (c.tall[-1] if c.a == n else c.tall[0]))
+				queue.append(far)
+	for c: Chain in _chains:
+		if c.race or not (moved.has(c.a) or moved.has(c.b)):
+			continue
+		var many := c.tall.size() - 1
+		var off := PackedFloat32Array()
+		for i in many + 1:
+			var w: float = walks[c][i] if walks.has(c) else 0.0
+			off.append(w * (pull.call(c.at(c.long * i / many), c.row).y - c.tall[i]) if w > 0.0 else 0.0)
+		# Both ends meet the other streets there.
+		var gap := Vector2(moved.get(c.a, 0.0) - off[0], moved.get(c.b, 0.0) - off[-1])
+		var ease := minf(c.long, 40.0)
+		var bends := PackedFloat32Array()
+		for i in many + 1:
+			var s := c.long * i / many
+			var add := off[i] + gap.x * maxf(1.0 - s / ease, 0.0) + gap.y * maxf(1.0 - (c.long - s) / ease, 0.0)
+			c.tall[i] = _r(c.tall[i] + add)
+			if absf(add) > 0.03 and i % 3 == 0:
+				bends.append(s)
+		if not bends.is_empty():
+			bends.append_array(c.stops)
+			bends.sort()
+			c.stops = PackedFloat32Array()
+			for s in bends:
+				if c.stops.is_empty() or s - c.stops[-1] > 0.05:
+					c.stops.append(_r(s))
+			c.stops[-1] = c.long
+
+
+## Two side streets close together at different heights would lie over each other. The one that leads to the race stays,
+## the other gets as narrow as the room beside it, or goes.
+func _part_stacked(_n: int) -> void:
+	var sides: Array[Chain] = _chains.filter(func(c: Chain) -> bool: return not c.race)
+	var joined := {}
+	for r: Array in _route:
+		joined[r[0].a] = true
+		joined[r[0].b] = true
+	var rank := func(c: Chain) -> float: return c.long + (10000.0 if joined.has(c.a) or joined.has(c.b) else 0.0)
+	sides.sort_custom(func(c: Chain, d: Chain) -> bool: return rank.call(c) > rank.call(d))
+	var there := Squares.new(24.0)
+	var gone := {}
+	for c in sides:
+		var room := c.row
+		var s := c.level.x + 1.0
+		while s < c.long - c.level.y - 1.0:
+			var p := c.at(s)
+			for other: Array in there.at(p):
+				var o: Chain = other[0]
+				var i: int = other[1]
+				var q := Geometry2D.get_closest_point_to_segment(p, o.line[i], o.line[i + 1])
+				var d := q.distance_to(p) - o.row - 0.3
+				if d < room and absf(o.rise(o.runs[i] + q.distance_to(o.line[i])) - c.rise(s)) > 0.6:
+					room = d
+			s += 3.0
+		if room < 3.0:
+			gone[c] = true
+			continue
+		if room < c.row:
+			c.row = _r(room, 0.1)
+			c.half = c.row - (LEAST_WALK if c.row > 8.0 else c.row * 0.25)
+			c.ribbon = _band(c.line, c.row)
+		for i in c.line.size() - 1:
+			there.put(Rect2(c.line[i], Vector2.ZERO).expand(c.line[i + 1]).grow(c.row + 14.0), [c, i])
+	if not gone.is_empty():
+		_chains = _chains.filter(func(c: Chain) -> bool: return not gone.has(c))
+		_gather()
+
+
 ## Where a street's surface has to bend.
 func _stops(c: Chain) -> PackedFloat32Array:
 	var a := c.level.x
@@ -1537,6 +1666,19 @@ func _stand_house(n: int) -> void:
 	best.remove_at(best.size() - 1)
 	if best.size() < 3 or Geometry2D.offset_polygon(best, -1.2).is_empty():
 		return
+	for k in best.size():
+		best[k] = best[k].snappedf(0.1)
+	if Geometry2D.triangulate_polygon(best).is_empty():
+		# Fewer points made the outline cross itself. Its largest clean part will do.
+		var clean := PackedVector2Array()
+		for p in Geometry2D.offset_polygon(best, -0.15, Geometry2D.JOIN_MITER):
+			if not Geometry2D.is_polygon_clockwise(p) and (clean.is_empty() or _area(p) > _area(clean)):
+				clean = p
+		for k in clean.size():
+			clean[k] = clean[k].snappedf(0.1)
+		if clean.size() < 3 or Geometry2D.triangulate_polygon(clean).is_empty():
+			return
+		best = clean
 	var low := INF
 	var high := -INF
 	for p in best:
@@ -1678,6 +1820,14 @@ func _stroke(tint: int, wide: float, c: Chain, s: float, off: float, t: float, o
 		if v > minf(s, t) + 0.05 and v < maxf(s, t) - 0.05:
 			at.append(v)
 	at.append(t)
+	if not c.race:
+		# Near its ends a side street may run over the race, so there its paint is laid in short pieces.
+		var fine := PackedFloat32Array([at[0]])
+		for i in at.size() - 1:
+			var many := ceili(absf(at[i + 1] - at[i]) / 3.0) if minf(at[i], at[i + 1]) < c.level.x + 9.0 or maxf(at[i], at[i + 1]) > c.long - c.level.y - 9.0 else 1
+			for k in many:
+				fine.append(lerpf(at[i], at[i + 1], (k + 1.0) / many))
+		at = fine
 	for i in at.size() - 1:
 		var fa := 0.0
 		var fb := 1.0
@@ -1686,7 +1836,15 @@ func _stroke(tint: int, wide: float, c: Chain, s: float, off: float, t: float, o
 			fb = (at[i + 1] - s) / (t - s)
 		var p := c.at(at[i]) + c.side(at[i]) * lerpf(off, off2, fa)
 		var q := c.at(at[i + 1]) + c.side(at[i + 1]) * lerpf(off, off2, fb)
-		_paint.append([tint, wide, _r(p.x), _r(c.rise(at[i])), _r(p.y), _r(q.x), _r(c.rise(at[i + 1])), _r(q.y)])
+		if c.race:
+			_paint.append([tint, wide, _r(p.x), _r(c.rise(at[i])), _r(p.y), _r(q.x), _r(c.rise(at[i + 1])), _r(q.y)])
+		elif not ground.on_race(p, 0.3) and not ground.on_race(q, 0.3) and not ground.on_race((p + q) / 2.0, 0.3):
+			_paint.append([tint, wide, _r(p.x), _r(_paint_height(c, at[i], p)), _r(p.y), _r(q.x), _r(_paint_height(c, at[i + 1], q)), _r(q.y)])
+
+
+## Within a crossing the surface is shared with other streets. Past it, a street's paint is on the street itself.
+func _paint_height(c: Chain, s: float, p: Vector2) -> float:
+	return ground.ground(p) if s < c.level.x or s > c.long - c.level.y else c.rise(s)
 
 
 func _paint_street(i: int) -> void:
@@ -1699,7 +1857,10 @@ func _paint_street(i: int) -> void:
 		var many := (_at[c.a if e == 0 else c.b] as Array).size()
 		var way := 1.0 if e == 0 else -1.0
 		var from := 0.0 if e == 0 else c.long
-		if many > 2 and s + 7.0 < c.long / 2.0:
+		# A crosswalk partly on the race, where a street joins at a sharp angle, is left out.
+		var clear := c.race or not [0.0, 2.0, 4.4].any(func(on: float) -> bool: return [-c.half, 0.0, c.half].any(
+				func(off: float) -> bool: return ground.on_race(c.at(from + way * (s + on)) + c.side(from + way * (s + on)) * off, 0.3)))
+		if many > 2 and s + 7.0 < c.long / 2.0 and clear:
 			var bars := int(c.half * 2.0 / 1.3)
 			for k in bars:
 				var off := -c.half + 0.65 + k * (c.half * 2.0 - 1.3) / maxi(bars - 1, 1)

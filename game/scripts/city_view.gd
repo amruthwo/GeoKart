@@ -176,7 +176,10 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 		along += run
 	st.set_uv2(Vector2(tall, 1))
 	st.set_normal(Vector3.UP)
-	for i in Geometry2D.triangulate_polygon(points):
+	var roof := Geometry2D.triangulate_polygon(points)
+	if roof.is_empty():
+		roof = CityGround._loosely(points)     # an outline that crosses itself
+	for i in roof:
 		st.set_uv(Vector2.ZERO)
 		st.add_vertex(Vector3(points[i].x, b["y"] + tall, points[i].y))
 

@@ -30,6 +30,9 @@ var dirt := PackedByteArray()  ## 1 where the road isn't paved. Empty when it al
 var snowy := false             ## whether it ever snows here
 var weather := 0               ## a Weather kind, chosen for each race
 var real := {}  ## for races on real streets: what to draw, and the streets that can be driven on
+const CLOSE := 10.0
+
+var _beside := {}
 var areas: Array[Area] = []
 var cuts: Array[PackedVector2Array] = []   ## slanted walls across the outside of turns: both ends, and the way out
 var city := {}  ## buildings, ground and landmarks for tracks made from real places
@@ -163,10 +166,40 @@ func _build(points: PackedVector3Array) -> void:
 		banks.resize(size())     # Real streets are flat.
 
 
+## The stretches of street and slanted walls that can matter within one square of the map. A city has hundreds, and every
+## kart asks several times a step. Leaves out only what can't be the nearest anywhere in the square, so answers are the same.
+func _nearby(at: Vector2) -> Array:
+	var key := Vector2i((at / CLOSE).floor())
+	if _beside.has(key):
+		return _beside[key]
+	var mid := (Vector2(key) + Vector2(0.5, 0.5)) * CLOSE
+	var slack := CLOSE * sqrt(2.0) + 0.01     # each distance changes by half of this at most within the square
+	var paved := PackedFloat32Array()
+	var walled := PackedFloat32Array()
+	var least := Vector2(INF, INF)
+	for a in areas:
+		var u := (mid - a.from).dot(a.way)
+		var ends := maxf(-u, u - a.long)
+		var side := absf((mid - a.from).cross(a.way)) - a.half
+		paved.append(maxf(ends, side))
+		walled.append(maxf(ends, side - a.verge))
+		least = least.min(Vector2(paved[-1], walled[-1]))
+	var streets: Array[Area] = []
+	for i in areas.size():
+		if paved[i] <= least.x + slack or walled[i] <= least.y + slack:
+			streets.append(areas[i])
+	var walls: Array[PackedVector2Array] = []
+	for c in cuts:
+		if Geometry2D.get_closest_point_to_segment(mid, c[0], c[1]).distance_to(mid) < 16.0 + slack:
+			walls.append(c)
+	_beside[key] = [streets, walls]
+	return _beside[key]
+
+
 ## How far off the pavement a spot is, or below zero on it. Only for races on real streets.
 func off_street(at: Vector2) -> float:
 	var best := INF
-	for a in areas:
+	for a: Area in _nearby(at)[0]:
 		var u := (at - a.from).dot(a.way)
 		best = minf(best, maxf(maxf(-u, u - a.long), absf((at - a.from).cross(a.way)) - a.half))
 	return best
@@ -174,7 +207,8 @@ func off_street(at: Vector2) -> float:
 
 ## How to get back within the walls, for something this wide: the way out through the nearest wall, times how far past it.
 func past_wall(at: Vector2, room: float) -> Vector2:
-	for c in cuts:
+	var near := _nearby(at)
+	for c: PackedVector2Array in near[1]:
 		var deep := (at - c[0]).dot(c[2]) + room
 		var run := c[1] - c[0]
 		var along := (at - c[0]).dot(run) / run.length_squared()
@@ -182,7 +216,7 @@ func past_wall(at: Vector2, room: float) -> Vector2:
 			return c[2] * deep
 	var best := INF
 	var out := Vector2.ZERO
-	for a in areas:
+	for a: Area in near[0]:
 		var u := (at - a.from).dot(a.way)
 		var across := Vector2(-a.way.y, a.way.x)
 		var v := (at - a.from).dot(across)

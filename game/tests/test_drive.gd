@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_test_wrong_way(track)
 	_test_wall_turn()
 	_test_notch()
+	_test_nearby()
 	quit(1 if failures else 0)
 
 
@@ -82,6 +83,26 @@ func _test_notch() -> void:
 		kart._glance(side if step % 2 == 0 else heading)
 		sideways += Vector3(-sin(kart.travel), 0, -cos(kart.travel)).dot(-side) * kart.speed / 60.0
 	check(sideways > 1.0, "a kart gets out of a notch between two walls (%.1f m)" % sideways)
+
+
+## Karts only look at the streets around them. That has to give the same walls as looking at all of them.
+func _test_nearby() -> void:
+	var track := Track.load_file("res://tracks/realrio.json")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var wrong := 0
+	var most := 0
+	for n in 3000:
+		var c := track.centers[rng.randi() % track.centers.size()]
+		var p := Vector2(c.x + rng.randf_range(-20, 20), c.z + rng.randf_range(-20, 20))
+		var some := [track.past_wall(p, KartSim.BODY), track.off_street(p)]
+		var key := Vector2i((p / Track.CLOSE).floor())
+		var kept: Array = track._beside[key]
+		most = maxi(most, kept[0].size())
+		track._beside[key] = [track.areas, track.cuts]
+		wrong += int(some != [track.past_wall(p, KartSim.BODY), track.off_street(p)])
+		track._beside[key] = kept
+	check(wrong == 0 and most < track.areas.size() / 5, "walls are found among the streets nearby (%d of %d at most, %d wrong)" % [most, track.areas.size(), wrong])
 
 
 func _test_wrong_way(track: Track) -> void:

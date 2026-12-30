@@ -1166,6 +1166,19 @@ func _build_parked(spots: Array[Transform3D], colors: PackedColorArray) -> void:
 	for t in spots:
 		low.append(t.translated_local(Vector3(0, 0.62, 0)))
 		high.append(t.translated_local(Vector3(0, 1.18, -0.15)))
+	if spots.size() > 20:
+		# A city has thousands. Only those nearby are drawn, and their wheels only from close up.
+		var windows := BoxMesh.new()
+		windows.size = Vector3(1.32, 0.52, 1.9)
+		_spread(body, low, 260.0, true, colors, PackedColorArray(), paint)
+		_spread(windows, high, 200.0, false, PackedColorArray(), PackedColorArray(), _flat_material(Color(0.12, 0.17, 0.24)))
+		var round: Array[Transform3D] = []
+		for t in spots:
+			for x: float in [-0.7, 0.7]:
+				for z: float in [-1.15, 1.15]:
+					round.append(t.translated_local(Vector3(x, 0.32, z)).rotated_local(Vector3.FORWARD, PI / 2.0))
+		_spread(_cone(0.32, 0.32, 0.22, Color(0.08, 0.08, 0.1)), round, 60.0, false, PackedColorArray(), PackedColorArray(), _flat_material(Color(0.08, 0.08, 0.1)))
+		return
 	_colored(body, low, colors, paint)
 	var glass := BoxMesh.new()
 	glass.size = Vector3(1.32, 0.52, 1.9)

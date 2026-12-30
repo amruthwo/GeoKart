@@ -11,6 +11,7 @@ const EARTH := Color(0.16, 0.24, 0.08)
 const PAINT_WHITE := Color(0.82, 0.82, 0.8)
 const PAINT_YELLOW := Color(0.9, 0.58, 0.05)
 const RAIL := 0.95
+const SQUARE := 100.0    ## streets are drawn in squares this large
 
 const RAILS := Color(0.3, 0.31, 0.33)
 
@@ -164,8 +165,34 @@ func _grow_streets() -> void:
 	_streets = CityGround.unpack(track.real["ground"])
 	_streets.begin()
 	_streets.work(INF)
+	# In squares, so what's behind or too far away isn't drawn, and near ground hides what's behind it.
+	var squares := {}
 	for kind in _streets.spots.size():
-		_lay_surface(kind, _streets.spots[kind])
+		var spots: PackedVector3Array = _streets.spots[kind]
+		if kind == CityGround.WATER:
+			_lay_surface(kind, spots)
+			continue
+		var run_key := Vector2i.MAX
+		var from := 0
+		for i in range(0, spots.size() + 1, 3):
+			var key := Vector2i.MAX
+			if i < spots.size():
+				key = Vector2i(floori(spots[i].x / SQUARE), floori(spots[i].z / SQUARE))
+			if key == run_key:
+				continue
+			if i > from:
+				if not squares.has(run_key):
+					squares[run_key] = {}
+				if not squares[run_key].has(kind):
+					squares[run_key][kind] = PackedVector3Array()
+				squares[run_key][kind].append_array(spots.slice(from, i))
+			run_key = key
+			from = i
+	for parts: Dictionary in squares.values():
+		_dirty()
+		for kind: int in parts:
+			_add_surface(kind, parts[kind])
+		_finish()
 
 
 func _headroom(a: Vector3, b: Vector3) -> bool:
@@ -191,17 +218,23 @@ func _lay_surface(kind: int, spots: PackedVector3Array) -> void:
 			water.surface_set_material(0, wet)
 			SetPieces.add(self, water, Vector3.ZERO)
 		return
-	const TONES := [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
 	for from in range(0, spots.size(), 24000):
 		_dirty()
-		_tool.set_color(TONES[kind])
-		_tool.set_uv(Vector2(0, 1))
-		for i in range(from, mini(from + 24000, spots.size()), 3):
-			var up := (spots[i + 1] - spots[i]).cross(spots[i + 2] - spots[i]).normalized()
-			_tool.set_normal(up if up.y >= 0.0 else -up)
-			for k in 3:
-				_tool.add_vertex(spots[i + k])
+		_add_surface(kind, spots.slice(from, from + 24000))
 		_finish()
+
+
+func _add_surface(kind: int, spots: PackedVector3Array) -> void:
+	const TONES := [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
+	_tool.set_color(TONES[kind])
+	_tool.set_uv(Vector2(0, 1))
+	for i in range(0, spots.size(), 3):
+		var up := (spots[i + 1] - spots[i]).cross(spots[i + 2] - spots[i]).normalized()
+		if up == Vector3.ZERO:
+			continue     # no area: it faces nowhere, which some graphics chips show as black boxes
+		_tool.set_normal(up if up.y >= 0.0 else -up)
+		for k in 3:
+			_tool.add_vertex(spots[i + k])
 
 
 func _lay_town() -> void:
