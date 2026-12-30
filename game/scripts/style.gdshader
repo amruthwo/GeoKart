@@ -12,21 +12,23 @@ void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
 }
 
-float dist_at(vec2 uv, mat4 inv) {
-	vec4 v = inv * vec4(vec3(uv, texture(depth, uv).r) * 2.0 - 1.0, 1.0);
-	return min(-v.z / v.w, 900.0);
+// One over the distance, which needs just two numbers of the matrix in a perspective view.
+float near_at(vec2 uv, vec2 lens) {
+	return max((texture(depth, uv).r * 2.0 - 1.0) * lens.x + lens.y, 1.0 / 900.0);
 }
 
 void fragment() {
 	vec2 px = line_width * VIEWPORT_SIZE.y / 1080.0 / VIEWPORT_SIZE;
-	float c = dist_at(SCREEN_UV, INV_PROJECTION_MATRIX);
-	float l = dist_at(SCREEN_UV - vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
-	float r = dist_at(SCREEN_UV + vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
-	float u = dist_at(SCREEN_UV - vec2(0.0, px.y), INV_PROJECTION_MATRIX);
-	float d = dist_at(SCREEN_UV + vec2(0.0, px.y), INV_PROJECTION_MATRIX);
+	vec2 lens = vec2(INV_PROJECTION_MATRIX[2].w, INV_PROJECTION_MATRIX[3].w);
+	float c = near_at(SCREEN_UV, lens);
+	float l = near_at(SCREEN_UV - vec2(px.x, 0.0), lens);
+	float r = near_at(SCREEN_UV + vec2(px.x, 0.0), lens);
+	float u = near_at(SCREEN_UV - vec2(0.0, px.y), lens);
+	float d = near_at(SCREEN_UV + vec2(0.0, px.y), lens);
 	// 1/distance is linear across flat surfaces, so only real edges and creases show up.
-	float bend = abs(1.0 / l + 1.0 / r - 2.0 / c) + abs(1.0 / u + 1.0 / d - 2.0 / c);
-	float ink = smoothstep(0.05, 0.16, bend * c) * (1.0 - smoothstep(90.0, 260.0, min(c, min(min(l, r), min(u, d)))));
+	float bend = abs(l + r - 2.0 * c) + abs(u + d - 2.0 * c);
+	float closest = 1.0 / max(c, max(max(l, r), max(u, d)));
+	float ink = smoothstep(0.05, 0.16, bend / c) * (1.0 - smoothstep(90.0, 260.0, closest));
 
 	vec3 col = sqrt(max(texture(screen, SCREEN_UV).rgb, 0.0));
 	float light = max(col.r, max(col.g, col.b));

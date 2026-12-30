@@ -1538,7 +1538,7 @@ static func tree(kind: int) -> Node3D:
 
 ## Melts a model down to one mesh, so any number of parts costs one draw. Colors go in the vertices, glow in
 ## UV2.x, and how far it sways in the wind in UV2.y.
-static func bake(model: Node3D, sway := 0.0, fine := false) -> ArrayMesh:
+static func bake(model: Node3D, sway := 0.0, fine := false, far := false) -> ArrayMesh:
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -1556,6 +1556,12 @@ static func bake(model: Node3D, sway := 0.0, fine := false) -> ArrayMesh:
 		if shape is SphereMesh and (not fine or big < 0.22):
 			shape.radial_segments = 14 if big > 3.5 else (9 if big > 0.5 else 6)
 			shape.rings = 6 if big > 3.5 else (4 if big > 0.5 else 2)
+		if far and shape is SphereMesh:
+			shape.radial_segments = 5
+			shape.rings = 2
+		elif far and shape is CylinderMesh:
+			shape.radial_segments = mini(shape.radial_segments, 6 if shape.top_radius < 0.05 else 3)
+			shape.rings = 0
 		var paint: StandardMaterial3D = part.material_override if part.material_override else shape.surface_get_material(0)
 		var arrays := shape.surface_get_arrays(0)
 		var first := points.size()
@@ -1567,8 +1573,15 @@ static func bake(model: Node3D, sway := 0.0, fine := false) -> ArrayMesh:
 			extra.append(Vector2(paint.emission_energy_multiplier if paint.emission_enabled else 0.0, maxf(at.y, 0.0) * sway))
 		for v: Vector3 in arrays[Mesh.ARRAY_NORMAL]:
 			normals.append((turn * v).normalized())
-		for i: int in arrays[Mesh.ARRAY_INDEX]:
-			index.append(first + i)
+		# Without the pieces at the poles of balls that have no width.
+		var corners: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for t in range(0, order.size(), 3):
+			var a := corners[order[t]]
+			var b := corners[order[t + 1]]
+			var c := corners[order[t + 2]]
+			if not (a.is_equal_approx(b) or b.is_equal_approx(c) or c.is_equal_approx(a)):
+				index.append_array([first + order[t], first + order[t + 1], first + order[t + 2]])
 	var out := []
 	out.resize(Mesh.ARRAY_MAX)
 	out[Mesh.ARRAY_VERTEX] = points

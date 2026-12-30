@@ -5,6 +5,8 @@ extends SanFranciscoView
 const UP := Vector3.UP
 const LAMP_GAP := 9.0      ## meters from one lamp in a tunnel to the next
 
+const SIMPLER := 130.0    ## from here to the middle of their square, trees have fewer sides but the same outline
+const SHADED := 170.0     ## no shadows reach further than this
 var _hidden := PackedByteArray()   ## which samples of the race are in a tunnel
 var _kit := {}
 var _tool: SurfaceTool
@@ -830,7 +832,8 @@ func _build_trees() -> void:
 			kinds[kind] = [] as Array[Transform3D]
 		kinds[kind].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.75, 1.3)), Vector3(p[0], p[2] - 0.5, p[1])))
 	for kind: int in kinds:
-		_spread(Roadside.bake(Roadside.tree(kind), 0.0 if kind in [4, 9] else 0.012), kinds[kind], 420.0, true)
+		var sway := 0.0 if kind in [4, 9] else 0.012
+		_spread(Roadside.bake(Roadside.tree(kind), sway), kinds[kind], 420.0, true, PackedColorArray(), PackedColorArray(), null, Roadside.bake(Roadside.tree(kind), sway, false, true))
 
 
 func _cone(low: float, high: float, tall: float, color: Color) -> CylinderMesh:
@@ -850,40 +853,59 @@ func _stamp(model: Node3D, spots: Array[Transform3D], shadows := true, reach := 
 	_spread(Roadside.bake(model), spots, reach, shadows)
 
 
-func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool, colors := PackedColorArray(), custom := PackedColorArray(), material: Material = null, from := 0.0) -> void:
+## Copies of one thing, in squares that can be left out when they aren't in view. With a simpler mesh, that one is
+## what's drawn far away and what casts the shadows.
+func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool, colors := PackedColorArray(), custom := PackedColorArray(), material: Material = null, simple: Mesh = null) -> void:
 	if _prop_paint == null:
 		_prop_paint = ShaderMaterial.new()
 		_prop_paint.shader = load("res://scripts/prop.gdshader")
+	var side := 160.0 if simple == null else 110.0
 	var cells := {}
 	for i in spots.size():
 		if _in_tunnel(spots[i].origin):
 			continue
-		var key := Vector2i((Vector2(spots[i].origin.x, spots[i].origin.z) / 160.0).floor()) if reach > 0.0 else Vector2i.ZERO
+		var key := Vector2i((Vector2(spots[i].origin.x, spots[i].origin.z) / side).floor()) if reach > 0.0 else Vector2i.ZERO
 		if not cells.has(key):
 			cells[key] = PackedInt32Array()
 		cells[key].append(i)
 	for ids: PackedInt32Array in cells.values():
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = not colors.is_empty()
-		mm.use_custom_data = not custom.is_empty()
-		mm.mesh = mesh
-		mm.instance_count = ids.size()
-		for k in ids.size():
-			mm.set_instance_transform(k, spots[ids[k]])
-			if mm.use_colors:
-				mm.set_instance_color(k, colors[ids[k]])
-			if mm.use_custom_data:
-				mm.set_instance_custom_data(k, custom[ids[k]])
-		var node := MultiMeshInstance3D.new()
-		node.multimesh = mm
-		node.material_override = material if material else _prop_paint
-		if reach > 0.0:
-			node.visibility_range_end = reach + 110.0
-			node.visibility_range_begin = from
-		if not shadows:
-			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(node)
+		var near := _copies(mesh, ids, spots, colors, custom)
+		var last := reach + 110.0 if reach > 0.0 else 0.0
+		if simple == null:
+			_place(near, material, 0.0, last, GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+			continue
+		var far: MultiMesh = near.duplicate()   # much quicker than placing them all again
+		far.mesh = simple
+		_place(near, material, 0.0, SIMPLER, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		_place(far, material, SIMPLER, last, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		if shadows:
+			_place(far, material, 0.0, SHADED, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+
+
+func _copies(mesh: Mesh, ids: PackedInt32Array, spots: Array[Transform3D], colors: PackedColorArray, custom: PackedColorArray) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = not colors.is_empty()
+	mm.use_custom_data = not custom.is_empty()
+	mm.mesh = mesh
+	mm.instance_count = ids.size()
+	for k in ids.size():
+		mm.set_instance_transform(k, spots[ids[k]])
+		if mm.use_colors:
+			mm.set_instance_color(k, colors[ids[k]])
+		if mm.use_custom_data:
+			mm.set_instance_custom_data(k, custom[ids[k]])
+	return mm
+
+
+func _place(what: MultiMesh, material: Material, from: float, to: float, shadows: GeometryInstance3D.ShadowCastingSetting) -> void:
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = what
+	node.material_override = material if material else _prop_paint
+	node.visibility_range_begin = from
+	node.visibility_range_end = to
+	node.cast_shadow = shadows
+	add_child(node)
 
 
 ## Rock in bands of color where the kit has them, flat ground as it is.
@@ -908,7 +930,8 @@ func _build_details() -> void:
 		var small := kind in ["tuft", "wildflowers", "flock", "bin", "bollards", "rock", "bush", "streetsign"]
 		var large := kind in ["barn", "redbarn", "silo", "windpump", "farmhouse", "windmill", "pole", "butte", "arch", "sequoia", "chimney", "geyser", "hoodoo"] or kind in Details.BIG or kind.begins_with("tree")
 		var model := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012) if kind.begins_with("tree") else Roadside.bake(Roadside.make(kind, _dark(), nature), 0.05 if kind in ["tuft", "wildflowers", "corn"] else 0.0)
-		_spread(model, details.spots[kind], 90.0 if small else (420.0 if large else 190.0), large)
+		var simple := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012, false, true) if kind.begins_with("tree") else null
+		_spread(model, details.spots[kind], 90.0 if small else (420.0 if large else 190.0), large, PackedColorArray(), PackedColorArray(), null, simple)
 	var wire := BoxMesh.new()
 	wire.size = Vector3.ONE
 	if not details.wires.is_empty():

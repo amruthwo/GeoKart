@@ -9,7 +9,6 @@ const FAR := 62.0            ## and here only the surface is left
 const APART := 6.4           ## between clumps
 const TALL := 12.0           ## height of the treetops
 const BLOCK := 20            ## ground cells along a side of each piece of the surface
-const SIMPLER := 190.0       ## from here trees have fewer sides, but the same outline
 const CHANCE: Array[float] = [0.0, 0.2, 0.55, 0.85, 1.0]
 
 var _view: CountryView
@@ -121,14 +120,14 @@ func _line_road() -> void:
 			if kind == 2:
 				_view._spread(_shrub(), list, 90.0, false, tones[kind], PackedColorArray(), _paint)
 				continue
-			_view._spread([_oak, _fir][kind].call(), list, SIMPLER - 110.0, true, tones[kind], PackedColorArray(), _paint)
-			_view._spread([_far_oak, _far_fir][kind].call(), list, 260.0, false, tones[kind], PackedColorArray(), _paint, SIMPLER)
+			_view._spread([_oak, _fir][kind].call(), list, 260.0, true, tones[kind], PackedColorArray(), _paint, [_far_oak, _far_fir][kind].call())
 
 
 func _clump() -> void:
 	var spots := [[], []]
 	var tones := [PackedColorArray(), PackedColorArray()]
 	var seen := {}
+	var luck := RandomNumberGenerator.new()
 	for i in range(0, _track.size(), 2):
 		for side: float in [-1.0, 1.0]:
 			for out in range(int(NEAR), int(FAR) + 1, 5):
@@ -137,7 +136,6 @@ func _clump() -> void:
 				if seen.has(key):
 					continue
 				seen[key] = true
-				var luck := RandomNumberGenerator.new()
 				luck.seed = hash(key)
 				var at := Vector3((key.x + luck.randf()) * APART, 0.0, (key.y + luck.randf()) * APART)
 				var id := _id(at.x, at.z)
@@ -154,8 +152,7 @@ func _clump() -> void:
 		var list: Array[Transform3D] = []
 		list.assign(spots[kind])
 		if not list.is_empty():
-			_view._spread([_dome, _spire][kind].call(), list, SIMPLER - 110.0, false, tones[kind], PackedColorArray(), _paint)
-			_view._spread([_far_dome, _far_spire][kind].call(), list, 420.0, false, tones[kind], PackedColorArray(), _paint, SIMPLER)
+			_view._spread([_dome, _spire][kind].call(), list, 420.0, false, tones[kind], PackedColorArray(), _paint, [_far_dome, _far_spire][kind].call())
 
 
 ## One surface over everything further off.

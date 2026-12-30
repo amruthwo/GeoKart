@@ -65,10 +65,7 @@ func _set_streets_aside() -> void:
 
 
 func _race_within(p: Vector3, reach: float) -> bool:
-	for c in track.centers:
-		if Vector2(c.x - p.x, c.z - p.z).length_squared() < reach * reach:
-			return true
-	return false
+	return track.passes(Vector2(p.x, p.z), reach)
 
 
 ## Side roads come in short pieces that overlap a little. Puts those that carry on from each other back together.
@@ -325,7 +322,7 @@ func _build_walls() -> void:
 					_face(back, (ways[0] + UP).normalized(), _turf(a[-1]), 0.0, 0.0)
 			if kind != Edge.WALL and i % 9 == 0:
 				markers.append(Transform3D(turn, feet[0] - ways[0] * 0.5 + UP * 0.45))
-			if i % 150 == 149:
+			if i % 40 == 39:
 				_finish(true)
 				_dirty()
 		_finish(true)
@@ -396,6 +393,8 @@ func _build_props() -> void:
 func _in_rock(p: Vector3) -> bool:
 	var x := track.half_width + track.verge
 	for i in track._in_square(Vector2(p.x, p.z)):
+		if _sides[1.0][i] != Edge.ROCK and _sides[-1.0][i] != Edge.ROCK:
+			continue
 		var way := p - track.centers[i]
 		var next := track.centers[track.step_index(i, 1, track.size())] - track.centers[i]
 		if absf(way.dot(next.normalized())) > maxf(next.length(), 3.0):
