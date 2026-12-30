@@ -38,7 +38,50 @@ func _initialize() -> void:
 	_test_assist()
 	_test_dirt()
 	_test_wrong_way(track)
+	_test_wall_turn()
+	_test_notch()
 	quit(1 if failures else 0)
+
+
+## Whatever the angle, a wall slows a kart down but doesn't turn it around.
+func _test_wall_turn() -> void:
+	for id: String in ["las_vegas", "realsf"]:
+		var track := Track.load_file("res://tracks/%s.json" % id)
+		var worst := 0.0
+		var jump := 0.0
+		var fast := 0.0
+		for degrees: float in [15.0, 40.0, 65.0, 90.0, 100.0]:
+			var kart := KartSim.new()
+			kart.place(track, 300.0, 0.0)
+			kart.yaw += deg_to_rad(degrees)
+			kart.travel = kart.yaw
+			kart.speed = 28.0
+			var from := kart.yaw
+			for step in 90:
+				var input := KartInput.new()
+				input.throttle = 1.0
+				var before := kart.yaw
+				kart.step(input, track, 1.0 / 60)
+				jump = maxf(jump, absf(angle_difference(before, kart.yaw)))
+				worst = maxf(worst, absf(angle_difference(from, kart.yaw)))
+			if degrees == 90.0:
+				fast = kart.speed
+		check(jump < deg_to_rad(8.0) and worst < deg_to_rad(125.0), "%s: walls ease karts around (%.0f degrees at most, %.1f in one step, %.0f m/s after a head-on hit)" % [id, rad_to_deg(worst), rad_to_deg(jump), fast])
+
+
+## A small lip at the edge of the road slows a kart, but it slips past.
+func _test_notch() -> void:
+	var kart := KartSim.new()
+	kart.place(Track.load_file("res://tracks/realsf.json"), 300.0, 0.0)
+	var heading := Vector3(-sin(kart.travel), 0, -cos(kart.travel))
+	var side := Vector3(-heading.z, 0, heading.x)
+	kart.speed = 20.0
+	var sideways := 0.0
+	for step in 60:
+		kart.speed = maxf(kart.speed, 3.0)
+		kart._glance(side if step % 2 == 0 else heading)
+		sideways += Vector3(-sin(kart.travel), 0, -cos(kart.travel)).dot(-side) * kart.speed / 60.0
+	check(sideways > 1.0, "a kart gets out of a notch between two walls (%.1f m)" % sideways)
 
 
 func _test_wrong_way(track: Track) -> void:

@@ -6,7 +6,7 @@ extends RefCounted
 ## cut is between a few small shapes, holes never have to be filled, and the work can stop and carry on at any moment,
 ## which browsers need. Tiles that would hold a hole are split in two.
 
-enum { ROAD, WALK, CURB, GRASS, YARD }
+enum { ROAD, WALK, CURB, GRASS, YARD, WATER }
 
 const TILE := 12.0
 const MARGIN := 8.0        ## how far around a tile streets are looked at, for its rounded corners
@@ -74,7 +74,10 @@ var land_from := Vector2.ZERO
 var land_cols := 1
 var land_cell := 6.0
 
-var spots: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+var waters: Array = []      ## [shape without holes, height]
+var _wet := {}              ## the same by tile
+
+var spots: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
 var splits := 0            ## tiles that had to be split because of a hole
 var cut_tiles := 0
 
@@ -102,6 +105,22 @@ func add(line: PackedVector2Array, row: float, half: float) -> Street:
 
 func add_crossing(at: Vector2, half: float, row: float) -> void:
 	_into(_discs, Rect2(at, Vector2.ZERO).grow(row + MARGIN + 1.0), TILE, [at, half, row])
+
+
+## Water, in pieces without holes.
+func add_water(shape: PackedVector2Array, y: float) -> void:
+	waters.append([shape, y])
+	var box := Rect2(shape[0], Vector2.ZERO)
+	for p in shape:
+		box = box.expand(p)
+	_into(_wet, box, TILE, waters[-1])
+
+
+func wet(p: Vector2) -> bool:
+	for w: Array in _wet.get(Vector2i((p / TILE).floor()), []):
+		if Geometry2D.is_point_in_polygon(p, w[0]):
+			return true
+	return false
 
 
 static func _into(squares: Dictionary, box: Rect2, size: float, what: Variant) -> void:
@@ -154,6 +173,7 @@ func pack() -> Dictionary:
 		for x in range(from.x, to.x + 1):
 			heights.append(snappedf(land[y * land_cols + x], 0.1))
 	return {"streets": some, "crossings": discs, "parks": parks.map(_flat), "route": _flat(route), "seen": seen, "blend": blend,
+		"water": waters.map(func(w: Array) -> Array: return [_flat(w[0]), snappedf(w[1], 0.01)]),
 		"land": {"x": land_from.x + from.x * land_cell, "z": land_from.y + from.y * land_cell, "cell": land_cell, "cols": to.x - from.x + 1, "h": heights}}
 
 
@@ -169,6 +189,8 @@ static func unpack(d: Dictionary) -> CityGround:
 		g.add_crossing(Vector2(c[0], c[1]), c[2], c[3])
 	for p: Array in d["parks"]:
 		g.parks.append(_line(p))
+	for w: Array in d.get("water", []):
+		g.add_water(_line(w[0]), w[1])
 	g.route = _line(d["route"])
 	g.seen = d["seen"]
 	g.blend = d["blend"]
@@ -506,10 +528,23 @@ static func _circle(at: Vector2, r: float) -> PackedVector2Array:
 
 
 func _fill_yard(shape: PackedVector2Array) -> void:
-	if parks.is_empty():
-		_fill(YARD, shape, 0.08)
-		return
 	var left: Array[PackedVector2Array] = [shape]
+	if not waters.is_empty():
+		var mid := Vector2.ZERO
+		for p in shape:
+			mid += p / shape.size()
+		for w: Array in _wet.get(Vector2i((mid / TILE).floor()), []):
+			for s in left:
+				for g in Geometry2D.intersect_polygons(s, w[0]):
+					_pour(g, w[1])
+			left = _without(left, w[0])
+		if _holed(left):
+			# An island in the water: fill it over, the water shows around its quay.
+			left = left.filter(func(s: PackedVector2Array) -> bool: return not Geometry2D.is_polygon_clockwise(s))
+	if parks.is_empty():
+		for s in left:
+			_fill(YARD, s, 0.08)
+		return
 	for p in parks:
 		for s in left:
 			for g in Geometry2D.intersect_polygons(s, p):
@@ -517,6 +552,33 @@ func _fill_yard(shape: PackedVector2Array) -> void:
 		left = _without(left, p)
 	for s in left:
 		_fill(YARD, s, 0.08)
+
+
+## Flat water, with a quay wherever it meets land or a street.
+func _pour(shape: PackedVector2Array, y: float) -> void:
+	for i in Geometry2D.triangulate_polygon(shape):
+		spots[WATER].append(Vector3(shape[i].x, y, shape[i].y))
+	for i in shape.size():
+		var a := shape[i]
+		var b := shape[(i + 1) % shape.size()]
+		var long := a.distance_to(b)
+		if long < 0.03:
+			continue
+		var mid := (a + b) / 2.0 + (b - a).orthogonal() / long * 0.08
+		if wet(mid) and not _on_street(mid):
+			continue
+		var many := maxi(ceili(long / STEP - 0.01), 1)
+		for k in many:
+			var p := a.lerp(b, float(k) / many)
+			var q := a.lerp(b, float(k + 1) / many)
+			_quad(CURB, _up(p, ground(p) + KEEP), _up(q, ground(q) + KEEP), _up(q, y - 0.1), _up(p, y - 0.1))
+
+
+func _on_street(p: Vector2) -> bool:
+	for i: int in _near.get(Vector2i((p / HASH).floor()), []):
+		if Geometry2D.get_closest_point_to_segment(p, _seg_a[i], _seg_b[i]).distance_to(p) < streets[_seg_street[i]].row:
+			return true
+	return false
 
 
 func _fill(kind: int, shape: PackedVector2Array, up: float, again := true) -> void:

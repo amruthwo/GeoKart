@@ -5,6 +5,7 @@ extends RefCounted
 ## Works in small steps, so a phone or browser never stalls. x is east, y is south, in meters.
 ## The first version of these rules was tools/make_real_city.py.
 
+const TIGHTEST := 16.0     ## a street's own bends are never tighter than this, in meters
 const STRAIGHT_LEVEL := 1.5     ## how much of a side street belongs to a level crossing
 const LEAN_LEVEL := 7.0         ## the same where streets slope through their crossings
 const FOOT := 8.0               ## how long the bend at the bottom of a slope is
@@ -587,6 +588,26 @@ func _calm_turns(first: PackedInt32Array) -> PackedInt32Array:
 	return left
 
 
+## A bend within a street that's tighter than the street is wide folds its inner sidewalk. Eases only those bends.
+func _open_bends(pts: PackedVector2Array) -> PackedVector2Array:
+	for turn in 60:
+		var soft := {}
+		for k in range(2, pts.size() - 2):
+			var one := pts[k] - pts[k - 2]
+			var two := pts[k + 2] - pts[k]
+			var bend := absf(one.angle_to(two))
+			if bend > 0.01 and (one.length() + two.length()) / 2.0 / bend < TIGHTEST:
+				for m in range(maxi(k - 4, 1), mini(k + 5, pts.size() - 1)):
+					soft[m] = true
+		if soft.is_empty():
+			break
+		var next := pts.duplicate()
+		for m: int in soft:
+			next[m] = pts[m].lerp((pts[m - 1] + pts[m + 1]) / 2.0, 0.6)
+		pts = next
+	return pts
+
+
 func _smooth_route(_n: int) -> void:
 	var first := PackedInt32Array()
 	for i in _route.size():
@@ -625,7 +646,7 @@ func _smooth_route(_n: int) -> void:
 		pts = PackedVector2Array()
 		for k in n + 1:
 			pts.append(from.lerp(to, float(k) / n) + Vector2(xs[k + n], ys[k + n]))
-		calm.set_line(pts)
+		calm.set_line(_open_bends(pts))
 		var s := 0.0
 		var old := 0.0
 		for r: Array in some:
@@ -1173,6 +1194,62 @@ func _index(_n: int) -> void:
 		if to_lap(_middle(ring)) < SEEN + sqrt(_area(ring)):
 			ground.parks.append(ring)
 	ground.index()
+	_pour_water()
+
+
+## Water in 24 m squares, a good step below the lowest street beside it.
+func _pour_water() -> void:
+	const CELL := CityGround.TILE * 2.0
+	var bodies: Array = _extra.get("water", [])
+	var boxes: Array[Rect2] = []
+	var level := PackedFloat32Array()
+	for w: Array in bodies:
+		var box := Rect2(w[0][0], Vector2.ZERO)
+		var low := INF
+		for i in w[0].size():
+			var a: Vector2 = w[0][i]
+			var b: Vector2 = w[0][(i + 1) % w[0].size()]
+			box = box.expand(a)
+			for k in maxi(int(a.distance_to(b) / 15.0), 1):
+				var p := a.lerp(b, k / maxf(int(a.distance_to(b) / 15.0), 1.0))
+				if to_lap(p) < 90.0:
+					low = minf(low, ground.ground(p))
+		boxes.append(box)
+		level.append(low)
+	# The map's tiles cut water apart. What belongs together is level.
+	for turn in 4:
+		for i in bodies.size():
+			for k in i:
+				if level[i] != level[k] and boxes[i].grow(1.0).intersects(boxes[k]) and not Geometry2D.intersect_polygons(bodies[i][0], bodies[k][0]).is_empty():
+					level[i] = minf(level[i], level[k])
+					level[k] = level[i]
+	var squares := {}
+	for p in _lap_dots:
+		var mid := Vector2i((p / CELL).floor())
+		if not squares.has(mid):
+			squares[mid] = 2
+	for mid: Vector2i in squares.keys():
+		for x in range(-6, 7):
+			for y in range(-6, 7):
+				squares[mid + Vector2i(x, y)] = 1
+	for i in bodies.size():
+		for t: Vector2i in squares:
+			var r := Rect2(Vector2(t) * CELL, Vector2(CELL, CELL))
+			if boxes[i].intersects(r):
+				_cut_water(r, bodies[i], level[i] if level[i] < INF else ground.land_at(r.get_center()))
+
+
+func _cut_water(r: Rect2, body: Array, y: float) -> void:
+	var some: Array[PackedVector2Array] = Geometry2D.intersect_polygons(CityGround._square(r), body[0])
+	for hole: PackedVector2Array in body[1]:
+		some = CityGround._without(some, hole)
+	if CityGround._holed(some) and r.size.x > 2.0:
+		for k in 4:
+			_cut_water(Rect2(r.position + r.size / 2.0 * Vector2(k % 2, k / 2), r.size / 2.0), body, y)
+		return
+	for s in some:
+		if not Geometry2D.is_polygon_clockwise(s) and _area(s) > 0.5:
+			ground.add_water(s, maxf(y, ground.land_at(r.get_center()) - 5.0) - 1.3)
 
 
 ## How far a point is from the nearest curb and from the nearest row of houses; below 0 is inside.
@@ -1774,7 +1851,7 @@ func _free(p: Vector2, room: float) -> bool:
 
 func _plant(_n: int) -> void:
 	for p: Vector2 in _extra.get("trees", []):
-		if to_lap(p) < 200.0 and _to_streets(p).x > 0.0 and not _drivable(p):
+		if to_lap(p) < 200.0 and _to_streets(p).x > 0.0 and not _drivable(p) and not ground.wet(p):
 			_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), 0])
 	for ring in ground.parks:
 		var box := Rect2(ring[0], Vector2.ZERO)
@@ -1782,7 +1859,7 @@ func _plant(_n: int) -> void:
 			box = box.expand(p)
 		for k in int(_area(ring) / 260.0 * box.get_area() / maxf(_area(ring), 1.0)):
 			var p := box.position + Vector2(_rng.randf(), _rng.randf()) * box.size
-			if Geometry2D.is_point_in_polygon(p, ring) and to_lap(p) < SEEN - 15.0 and _to_streets(p).y > 2.0 and _free(p, 2.0):
+			if Geometry2D.is_point_in_polygon(p, ring) and to_lap(p) < SEEN - 15.0 and _to_streets(p).y > 2.0 and _free(p, 2.0) and not ground.wet(p):
 				_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), [0, 0, 1][_rng.randi() % 3]])
 	# Trees in the open ground inside the blocks, or it looks like an endless parking lot.
 	if place.has("yards"):
@@ -1794,7 +1871,7 @@ func _plant(_n: int) -> void:
 					done[Vector2i((q / 9.5).round()) + Vector2i(x, y)] = true
 		for t: Vector2i in done:
 			var p := Vector2(t) * 9.5 + Vector2(_rng.randf_range(-3.5, 3.5), _rng.randf_range(-3.5, 3.5))
-			if _rng.randf() < place["yards"] and to_lap(p) < 110.0 and _to_streets(p).y > 2.5 and _free(p, 3.2) \
+			if _rng.randf() < place["yards"] and to_lap(p) < 110.0 and _to_streets(p).y > 2.5 and not ground.wet(p) and _free(p, 3.2) \
 					and _monuments.all(func(m: Array) -> bool: return Vector2(m[1], m[2]).distance_to(p) > 24.0 * m[5] * (1.0 if m[0] == "grandmosque" else 0.5)):
 				_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), kinds[_rng.randi() % kinds.size()]])
 	for c: Array in _closures:

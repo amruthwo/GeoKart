@@ -179,6 +179,18 @@ func _lay_mesh() -> void:
 
 
 func _lay_surface(kind: int, spots: PackedVector3Array) -> void:
+	if kind == CityGround.WATER:
+		if not spots.is_empty():
+			var all := []
+			all.resize(Mesh.ARRAY_MAX)
+			all[Mesh.ARRAY_VERTEX] = spots
+			var water := ArrayMesh.new()
+			water.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
+			var wet := ShaderMaterial.new()
+			wet.shader = load("res://scripts/water.gdshader")
+			water.surface_set_material(0, wet)
+			SetPieces.add(self, water, Vector3.ZERO)
+		return
 	const TONES := [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
 	for from in range(0, spots.size(), 24000):
 		_dirty()

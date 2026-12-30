@@ -38,6 +38,8 @@ const SIZE := 0.66           ## kart size compared with the models
 const BODY := 1.1 * SIZE     ## half-width for walls
 
 # Tuning. Vehicle classes will override these.
+const WALL_TURN := 0.05    ## the most a wall turns the nose in one step
+
 var top_speed := 31.0
 var accel := 17.0
 var turn_rate := 1.25
@@ -418,16 +420,22 @@ func _glance(out: Vector3) -> void:
 	var into := dir.dot(out)
 	if into <= 0.0:
 		return
-	# Glance along the wall, and lose more speed the more head-on the hit is.
-	var along := dir - out * into * 1.25
-	along = along.normalized() * signf(speed)
+	# Slide along the wall, and lose more speed the more head-on the hit is. Straight into it, go the way of the race.
+	var along := dir - out * into
+	if along.length() < 0.2:
+		along = hit.forward - out * hit.forward.dot(out)
+		if along.length() < 0.2:
+			along = Vector3(out.z, 0, -out.x)
+	# Always a little away from the wall too, or a kart could wedge itself in a notch.
+	along = (along.normalized() - out * into * 0.25).normalized() * signf(speed)
 	travel = atan2(-along.x, -along.z)
-	yaw = lerp_angle(yaw, travel, 0.25)
+	# The nose comes round bit by bit. A wall never spins anyone around.
+	yaw += clampf(angle_difference(yaw, travel) * 0.25, -WALL_TURN, WALL_TURN)
 	if into > 0.25:
 		wall_hits += 1
 		drift_dir = 0
 		drift_time = 0.0
-	speed *= 1.0 - 0.65 * into
+	speed *= 1.0 - 0.65 * into - 0.25 * smoothstep(0.6, 1.0, into)
 
 
 ## Open roads stop at each end.

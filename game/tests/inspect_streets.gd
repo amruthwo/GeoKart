@@ -39,5 +39,18 @@ func _initialize() -> void:
 							var at := int(hit[1] / 10.0) * 10
 							if absf(p.y - hit[0].y) > absf(found.get(at, 0.0)):
 								found[at] = snappedf(p.y - hit[0].y, 0.01)
+		# On the inside of a bend tighter than the street is wide, the sidewalk folds over itself.
+		var folds := {}
+		for street in ground.streets:
+			if not street.race:
+				continue
+			for k in maxi(int((street.long - 12.0) / 3.0), 0):
+				var one := street.at(k * 3.0 + 6.0) - street.at(k * 3.0)
+				var two := street.at(k * 3.0 + 12.0) - street.at(k * 3.0 + 6.0)
+				if 6.0 / maxf(absf(one.angle_to(two)), 0.001) < street.row + 1.0:
+					var hit := track.locate(Vector3(street.at(k * 3.0 + 6.0).x, street.rise(k * 3.0 + 6.0), street.at(k * 3.0 + 6.0).y))
+					folds[int(hit.dist / 20.0) * 20] = true
+		if not folds.is_empty():
+			print("FOLDS   %-14s sidewalks fold at %s" % [id.get_file().get_basename(), folds.keys()])
 		print("STREETS %-14s %d places off the race's height: %s" % [id.get_file().get_basename(), found.size(), found])
 	quit()

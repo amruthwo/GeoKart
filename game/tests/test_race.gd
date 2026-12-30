@@ -34,10 +34,18 @@ func _initialize() -> void:
 		_comeback()
 		CpuDriver.banding = false
 		var times: Array[float] = []
+		var normal := 0.0
 		for level in 4:
-			times.append(_full_race(loop, level, 2, "Test Loop " + CpuDriver.LEVELS[level]["name"]))
-		check(times[0] > times[1] and times[1] > times[2], "harder CPUs are faster (%.1f, %.1f, %.1f s)" % times)
-		check(is_equal_approx(times[1], _full_race(loop, 1, 2, "repeat")), "the same seed gives the same race")
+			# One race can hang on a lucky item, so each level gets four.
+			var sum := 0.0
+			for luck in 4:
+				var win := _full_race(loop, level, 2, "Test Loop %s %d" % [CpuDriver.LEVELS[level]["name"], luck + 1], luck)
+				sum += win
+				if level == 1 and luck == 0:
+					normal = win
+			times.append(sum / 4.0)
+		check(times[0] > times[1] and times[1] > times[2] and times[2] > times[3], "harder CPUs are faster (%.1f, %.1f, %.1f, %.1f s)" % times)
+		check(is_equal_approx(normal, _full_race(loop, 1, 2, "repeat")), "the same seed gives the same race")
 	quit(1 if failures else 0)
 
 
@@ -634,11 +642,11 @@ func _layout(track: Track) -> void:
 	check(fair, "item boxes never sit on coins or hazards")
 
 
-func _full_race(track: Track, level: int, laps: int, label: String) -> float:
-	var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], laps, 11)
+func _full_race(track: Track, level: int, laps: int, label: String, luck := 0) -> float:
+	var race := Race.new(track, [0, 1, 2, 3, 4, 5, 6, 7] as Array[int], laps, 11 + luck)
 	var drivers: Array[CpuDriver] = []
 	for i in 8:
-		drivers.append(CpuDriver.new(race, level, 100 + i))
+		drivers.append(CpuDriver.new(race, level, 100 + i + luck * 10))
 	var used := {}
 	var hits := 0
 	var blocks := 0

@@ -16,6 +16,8 @@ var _land := PackedFloat32Array()
 var _from := Vector2i.ZERO
 var _cols := 0
 var _pixel := 1.0
+var _links: Array = []      ## short streets the map does not have
+var _added := {}            ## spots added to streets where former bridges cross them
 
 
 ## The route comes from RoadNet.route, the tiles and heights from GeoStore.
@@ -31,14 +33,21 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	var kit := Region.kit(region)
 	var place := {"name": title, "region": region, "sloping": true, "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights()}
 	var same := c._joined()
-	for id: int in route["ids"]:
+	var way := c._no_detours(route["ids"], same)
+	var streets := c._streets(same, way)
+	streets.append_array(c._links)
+	for id in way:
 		if id < net.spots.size():
 			var one: int = same.get(id, id)
 			if place["ids"].is_empty() or place["ids"][-1] != one:
+				if not place["ids"].is_empty():
+					place["ids"].append_array(c._between(place["ids"][-1], one))
 				place["ids"].append(one)
+	if place["ids"].size() > 1:
+		place["ids"].append_array(c._between(place["ids"][-1], place["ids"][0]))
 	if place["ids"].size() > 1 and place["ids"][0] == place["ids"][-1]:
 		place["ids"].remove_at(place["ids"].size() - 1)
-	var maker := CityMaker.new(place, c._streets(same), c._houses(), c._extras(), c._tall)
+	var maker := CityMaker.new(place, streets, c._houses(), c._extras(), c._tall)
 	maker.source = c      # a Callable doesn't keep its owner alive
 	return maker
 
@@ -125,13 +134,20 @@ func _tall(p: Vector2) -> float:
 ## Spots that are the same place on both sides of a tile's edge.
 func _joined() -> Dictionary:
 	var same := {}
+	var root := func(n: int) -> int:
+		while same.has(n):
+			n = same[n]
+		return n
 	for i in _net.kinds.size():
 		var a := _net.edges[i * 2]
 		var b := _net.edges[i * 2 + 1]
 		if _net.spots[a].distance_squared_to(_net.spots[b]) < 9.0 and _on_rim(_net.spots[a]) and _on_rim(_net.spots[b]):
-			var one: int = mini(same.get(a, a), same.get(b, b))
-			same[a] = one
-			same[b] = one
+			var one: int = root.call(a)
+			var two: int = root.call(b)
+			if one != two:
+				same[maxi(one, two)] = mini(one, two)
+	for n: int in same.keys():
+		same[n] = root.call(n)
 	return same
 
 
@@ -140,20 +156,143 @@ func _on_rim(p: Vector2) -> bool:
 	return absf(f.x - roundf(f.x)) < 0.002 or absf(f.y - roundf(f.y)) < 0.002
 
 
-func _streets(same: Dictionary) -> Array:
+## Between two one-way streets side by side, a route may go up one and back down the other just to get across.
+## The race crosses straight over instead.
+func _no_detours(ids: PackedInt32Array, same: Dictionary) -> PackedInt32Array:
+	var way := PackedInt32Array()
+	for id in ids:
+		if id < _net.spots.size() and (way.is_empty() or way[-1] != same.get(id, id)):
+			way.append(same.get(id, id))
+	var i := 0
+	while i < way.size() - 3:
+		var here := _net.spots[way[i]]
+		var far := 0.0
+		var best := -1
+		for j in range(i + 1, way.size()):
+			far += _net.spots[way[j - 1]].distance_to(_net.spots[way[j]])
+			if far > 220.0:
+				break
+			var gap := here.distance_to(_net.spots[way[j]])
+			if j > i + 1 and gap > 0.5 and gap < 24.0 and far > gap * 4.0 + 20.0:
+				best = j
+		if best > 0:
+			_links.append([PackedInt64Array([way[i], way[best]]), PackedVector2Array([here, _net.spots[way[best]]]), "", "residential"])
+			way = way.slice(0, i + 1) + way.slice(best)
+		i += 1
+	return way
+
+
+## In a city, a bridge over a canal or an archway under a house is just more street. Where something passed below it,
+## there's a crossing now.
+func _streets(same: Dictionary, route: PackedInt32Array) -> Array:
 	var names := _names()
-	var out := []
+	var raced := {}
+	for i in route.size():
+		var a: int = same.get(route[i], route[i])
+		var b: int = same.get(route[(i + 1) % route.size()], route[(i + 1) % route.size()])
+		raced[Vector2i(mini(a, b), maxi(a, b))] = true
+	var short := _short_spans(same)
+	var some: Array[Array] = []     # [a, b, name, kind, was above or below the ground]
 	for i in _net.kinds.size():
 		var a := _net.edges[i * 2]
 		var b := _net.edges[i * 2 + 1]
 		var p := _net.spots[a]
 		var q := _net.spots[b]
-		if _net.kinds[i] != RoadNet.GROUND or not _close(p, true) and not _close(q, true):
+		if not _close(p, true) and not _close(q, true):
 			continue
 		a = same.get(a, a)
 		b = same.get(b, b)
-		if a != b:
-			out.append([PackedInt64Array([a, b]), PackedVector2Array([_net.spots[a], _net.spots[b]]), _name_of(names, p, q), CLASS.get(_net.wides[i], "residential")])
+		if a == b or _net.kinds[i] != RoadNet.GROUND and not short.has(i) and not (raced.has(Vector2i(mini(a, b), maxi(a, b))) and RoadNet.is_bridge(_net.kinds[i])):
+			continue
+		some.append([a, b, _name_of(names, p, q), CLASS.get(_net.wides[i], "residential"), _net.kinds[i] != RoadNet.GROUND])
+	# Where a former bridge crosses a street, both get a new spot.
+	var squares := {}
+	for i in some.size():
+		var box := Rect2(_net.spots[some[i][0]], Vector2.ZERO).expand(_net.spots[some[i][1]])
+		CityGround._into(squares, box, 50.0, i)
+	var cuts := {}
+	var spot := _net.spots.size() + 1000
+	for i in some.size():
+		if not some[i][4]:
+			continue
+		var a := _net.spots[some[i][0]]
+		var b := _net.spots[some[i][1]]
+		var tried := {}
+		for x in range(floori(minf(a.x, b.x) / 50.0), floori(maxf(a.x, b.x) / 50.0) + 1):
+			for y in range(floori(minf(a.y, b.y) / 50.0), floori(maxf(a.y, b.y) / 50.0) + 1):
+				for j: int in squares.get(Vector2i(x, y), []):
+					if tried.has(j) or some[j][4] and j <= i or some[j][0] in [some[i][0], some[i][1]] or some[j][1] in [some[i][0], some[i][1]]:
+						continue
+					tried[j] = true
+					var hit: Variant = Geometry2D.segment_intersects_segment(a, b, _net.spots[some[j][0]], _net.spots[some[j][1]])
+					if hit != null:
+						for k: int in [i, j]:
+							cuts.get_or_add(k, []).append([hit, spot])
+						spot += 1
+	var out := []
+	for i in some.size():
+		var s := some[i]
+		var ids := PackedInt64Array([s[0]])
+		var points := PackedVector2Array([_net.spots[s[0]]])
+		if cuts.has(i):
+			var from := points[0]
+			cuts[i].sort_custom(func(m: Array, n: Array) -> bool: return from.distance_squared_to(m[0]) < from.distance_squared_to(n[0]))
+			for c: Array in cuts[i]:
+				ids.append(c[1])
+				points.append(c[0])
+			_added[Vector2i(s[0], s[1])] = ids.slice(1)
+		ids.append(s[1])
+		points.append(_net.spots[s[1]])
+		out.append([ids, points, s[2], s[3]])
+	return out
+
+
+## The spots that were added on the way from one to the next.
+func _between(a: int, b: int) -> PackedInt64Array:
+	if _added.has(Vector2i(a, b)):
+		return _added[Vector2i(a, b)]
+	var back: PackedInt64Array = _added.get(Vector2i(b, a), PackedInt64Array()).duplicate()
+	back.reverse()
+	return back
+
+
+## Bridges and tunnels short enough to be part of the street.
+func _short_spans(same: Dictionary) -> Dictionary:
+	var ends := {}
+	for i in _net.kinds.size():
+		if _net.kinds[i] != RoadNet.GROUND and (_close(_net.spots[_net.edges[i * 2]], true) or _close(_net.spots[_net.edges[i * 2 + 1]], true)):
+			for k in 2:
+				var n := _net.edges[i * 2 + k]
+				ends.get_or_add(same.get(n, n), []).append(i)
+	var done := {}
+	var short := {}
+	for i: int in _flatten(ends.values()):
+		if done.has(i):
+			continue
+		done[i] = true
+		var all := PackedInt32Array([i])
+		var long := 0.0
+		var k := 0
+		while k < all.size():
+			var e := all[k]
+			long += _net.spots[_net.edges[e * 2]].distance_to(_net.spots[_net.edges[e * 2 + 1]])
+			for m in 2:
+				var n := _net.edges[e * 2 + m]
+				for o: int in ends[same.get(n, n)]:
+					if not done.has(o) and RoadNet.is_bridge(_net.kinds[o]) == RoadNet.is_bridge(_net.kinds[e]):
+						done[o] = true
+						all.append(o)
+			k += 1
+		if long < (70.0 if RoadNet.is_bridge(_net.kinds[i]) else 40.0):
+			for e in all:
+				short[e] = true
+	return short
+
+
+static func _flatten(lists: Array) -> Array:
+	var out := []
+	for l: Array in lists:
+		out.append_array(l)
 	return out
 
 
@@ -253,8 +392,44 @@ func _extras() -> Dictionary:
 			if Geometry2D.is_polygon_clockwise(ring):
 				ring.reverse()
 			out["parks"].append(ring))
+	out["water"] = []
+	for key: Vector2i in _tiles:
+		var corner := Vector2(key - _net.origin) * _net.tile_size
+		var size := _net.tile_size / GeoTile.EXTENT
+		for f: Array in (_tiles[key] as GeoTile).layers.get("water", []):
+			if f[0] != 3 or f[1].get("class", "") == "swimming_pool":
+				continue
+			var first := Geometry2D.is_polygon_clockwise(f[2][0])
+			var used := false
+			for shape: PackedVector2Array in f[2]:
+				if shape.size() < 3:
+					continue
+				var ring := PackedVector2Array()
+				for p in shape:
+					ring.append(corner + p * size)
+				var hole := Geometry2D.is_polygon_clockwise(shape) != first
+				if Geometry2D.is_polygon_clockwise(ring):
+					ring.reverse()
+				if hole:
+					if used:
+						out["water"][-1][1].append(ring)
+					continue
+				used = _by_water(ring)
+				if used:
+					out["water"].append([ring, []])
 	_each("tram", 2, func(_tags: Dictionary, line: PackedVector2Array) -> void: out["trams"].append(line))
 	return out
+
+
+## Whether water comes near the race.
+func _by_water(ring: PackedVector2Array) -> bool:
+	for i in ring.size():
+		var a := ring[i]
+		var b := ring[(i + 1) % ring.size()]
+		for k in maxi(int(a.distance_to(b) / 80.0), 1):
+			if _close(a.lerp(b, k / maxf(int(a.distance_to(b) / 80.0), 1.0)), true):
+				return true
+	return false
 
 
 ## Famous buildings nearby. Mosques come from the map itself.
