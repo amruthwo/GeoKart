@@ -1377,7 +1377,7 @@ static func tree(kind: int) -> Node3D:
 	var p := Node3D.new()
 	var bark := Color(0.36, 0.25, 0.18)
 	var T := func(low: float, high: float, tall: float, at: Vector3, c: Color, turn := Vector3.ZERO) -> void:
-		SetPieces.tube(p, low, high, tall, at, _p(c, 0.42), turn, 8)
+		SetPieces.tube(p, low, high, tall, at, _p(c, 0.42), turn, 8 if kind < 11 else 5)
 	var O := func(size: Vector3, at: Vector3, c: Color) -> void:
 		SetPieces.ball(p, size, at, _p(c, 0.42))
 	match kind:
@@ -1431,10 +1431,12 @@ static func tree(kind: int) -> Node3D:
 				T.call(0.05, 0.04, 0.7, at, Color(0.25, 0.5, 0.2))
 				T.call(0.12, 0.17, 0.32, at + Vector3(0, 0.45, 0), [RED, GOLD, Color(0.95, 0.4, 0.7), Color(0.55, 0.25, 0.75)][k / 5])
 		11:   # bamboo
-			for k in 9:
-				var at := Vector3(sin(k * 2.4) * 0.3 * sqrt(k), 0, cos(k * 2.4) * 0.3 * sqrt(k))
-				T.call(0.1, 0.07, 7.0 - (k % 3) * 0.8, at + Vector3(0, 3.3 - (k % 3) * 0.4, 0), Color(0.5, 0.68, 0.24), Vector3(at.z * 0.08, 0, -at.x * 0.08))
-				O.call(Vector3(1.4, 1.9, 1.4), at * 1.5 + Vector3(0, 5.4 + (k % 4) * 0.55, 0), Color(0.42, 0.68, 0.24).lightened(0.05 * (k % 3)))
+			for k in 6:
+				var at := Vector3(sin(k * 2.4) * 0.36 * sqrt(k), 0, cos(k * 2.4) * 0.36 * sqrt(k))
+				var tall := 7.0 - (k % 3) * 0.8
+				SetPieces.tube(p, 0.12, 0.08, tall, at + Vector3(0, tall / 2.0 - 0.2, 0), _p(Color(0.5, 0.68, 0.24), 0.42), Vector3(at.z * 0.08, 0, -at.x * 0.08), 5)
+				for j in 2:
+					SetPieces.tube(p, 0.95 - j * 0.3, 0.05, 2.0, at * 1.5 + Vector3(0, tall - 1.4 + j * 1.1, 0), _p(Color(0.42, 0.68, 0.24).lightened(0.05 * ((k + j) % 3)), 0.42), Vector3(at.z * 0.2, 0, -at.x * 0.2), 6)
 		12:   # olive
 			T.call(0.42, 0.22, 1.7, Vector3(0, 0.7, 0), Color(0.45, 0.4, 0.34), Vector3(0, 0, 0.14))
 			for k in 5:
@@ -1451,7 +1453,7 @@ static func tree(kind: int) -> Node3D:
 				var a := k * TAU / 6.0
 				T.call(0.24, 0.12, 3.0, Vector3(sin(a) * 1.2, 2.7, cos(a) * 1.2), bark, Vector3(cos(a) * 1.05, 0, -sin(a) * 1.05))
 				O.call(Vector3(3.0, 1.7, 3.0), Vector3(sin(a) * 2.1, 3.9, cos(a) * 2.1), Color(0.26, 0.42, 0.2).lightened(0.05 * (k % 3)))
-				for j in 2:
+				for j in 1 + k % 2:
 					T.call(0.3, 0.05, 1.7, Vector3(sin(a + 0.4 * j) * (2.4 - j * 0.7), 2.6, cos(a + 0.4 * j) * (2.4 - j * 0.7)), Color(0.62, 0.67, 0.56), Vector3(PI, 0, 0))
 			O.call(Vector3(3.6, 1.9, 3.6), Vector3(0, 4.7, 0), Color(0.3, 0.47, 0.22))
 		15:   # banana
