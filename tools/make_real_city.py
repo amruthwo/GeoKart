@@ -1015,7 +1015,7 @@ real = {"turns": turn_dists, "areas": areas, "cuts": cuts, "mesh": [[k] + [round
 
 
 def find_pads(want=2):
-    """Boost pads where the road ahead stays straight the longest: past a corner, never on a crossing or just before a turn."""
+    """Boost pads where the road ahead stays straight the longest: past a corner, never on a crossing, just before a turn or under the starting grid."""
     n = len(path)
     lap = float(run_to[-1]) + math.dist(path[-1], path[0])
     way = [math.atan2(path[(i + 1) % n][1] - path[i][1], path[(i + 1) % n][0] - path[i][0]) for i in range(n)]
@@ -1026,7 +1026,7 @@ def find_pads(want=2):
         s = float(run_to[i])
         ahead, behind = min((v - s) % lap for v in sharp), min((s - v) % lap for v in sharp)
         drop = course[i][1] - course[(i + 8) % n][1]
-        if ahead > 110 and behind > 25 and 30 < s < lap - 30 and drop < 4 and all(q.distance(Point(path[i])) > 15 for q in crossings):
+        if ahead > 110 and behind > 25 and 30 < s < lap - 110 and drop < 4 and all(q.distance(Point(path[i])) > 15 for q in crossings):
             good.append((min(ahead, 260), s / lap))
     out = []
     for _, f in sorted(good, reverse=True):

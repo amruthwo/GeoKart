@@ -1299,7 +1299,7 @@ func _trees(low: Vector2, cell: float, cols: int, away: PackedFloat32Array, cove
 func _pads() -> Array:
 	var n := _path.size()
 	var scores := []
-	for i in range(int(n * 0.04) if _loop else int(120.0 / STEP), int(n * 0.96) if _loop else n - int(170.0 / STEP), 4):
+	for i in range(int(n * 0.04) if _loop else int(120.0 / STEP), mini(int(n * 0.96), n - int(110.0 / STEP)) if _loop else n - int(170.0 / STEP), 4):
 		var least := 900.0
 		for k in range(0, 36, 3):
 			least = minf(least, _radius(_at(i + k)))
