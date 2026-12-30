@@ -6,6 +6,9 @@ extends RefCounted
 const SPACING := 3.0
 const SEARCH := 10
 const MAX_BANK := 0.1        ## steepest sideways tilt, about 6 degrees
+const TIGHT_FROM := 1.0 / 30.0  ## corners tighter than this help karts around
+const TIGHT_FULL := 1.0 / 14.0  ## and give all their help here
+const TIGHT_HELP := 0.6         ## extra turning for karts that steer into them
 const BANK_PER_BEND := 4.0   ## tilt for each 1/meter of curvature
 
 var name := ""
@@ -16,6 +19,7 @@ var centers := PackedVector3Array()
 var rights := PackedVector3Array()
 var dists := PackedFloat32Array()
 var banks := PackedFloat32Array()  ## sideways tilt: positive when the right side is higher
+var helps := PackedFloat32Array()   ## extra turning in tight corners
 var pads := PackedFloat32Array()
 var jumps := PackedFloat32Array()  ## distances of the ramps
 var open := false      ## a point-to-point road instead of a loop
@@ -47,6 +51,7 @@ class Hit:
 	var height := 0.0
 	var slope := 0.0
 	var bank := 0.0
+	var help := 0.0   ## extra turning in a tight corner, above zero to the left like banks
 	var tilt := 0.0   ## how much of the height comes from banking
 	var forward := Vector3.FORWARD
 	var right := Vector3.RIGHT
@@ -152,7 +157,9 @@ func _build(points: PackedVector3Array) -> void:
 		length += _flat(centers[step_index(i, 1, count)] - centers[i]).length()
 	if areas.is_empty():
 		_build_banks()
+		_build_helps()
 	else:
+		helps.resize(size())
 		banks.resize(size())     # Real streets are flat.
 
 
@@ -207,6 +214,24 @@ func _build_banks() -> void:
 	banks = bends
 	for i in n:
 		centers[i].y += lift(banks[i])
+
+
+## Real hairpins are too tight for a kart at full speed. Like a steeper camber, they turn it in further,
+## from a little before the corner until a little after it.
+func _build_helps() -> void:
+	var n := size()
+	var raw := PackedFloat32Array()
+	for i in n:
+		var bend := rights[step_index(i, -2, n)].signed_angle_to(rights[step_index(i, 2, n)], Vector3.UP) / (4.0 * SPACING)
+		raw.append(signf(bend) * clampf((absf(bend) - TIGHT_FROM) / (TIGHT_FULL - TIGHT_FROM), 0.0, 1.0) * TIGHT_HELP)
+	helps.resize(n)
+	for i in n:
+		var most := 0.0
+		for k in range(-3, 4):
+			var near := raw[step_index(i, k, n)]
+			if absf(near) > absf(most):
+				most = near
+		helps[i] = most
 
 
 ## Picks spots for ramps: straight road that doesn't drop away, in the gaps between rows of coins, clear of
@@ -310,6 +335,7 @@ func locate(pos: Vector3, hint := -1) -> Hit:
 	hit.height = lerpf(centers[best_i].y, centers[j].y, best_t)
 	hit.slope = seg.y / run
 	hit.bank = lerpf(banks[best_i], banks[j], best_t)
+	hit.help = lerpf(helps[best_i], helps[j], best_t)
 	hit.right = rights[best_i].lerp(rights[j], best_t).normalized()
 	hit.forward = Vector3(hit.right.z, 0, -hit.right.x)
 	hit.lateral = _flat(pos - centers[best_i].lerp(centers[j], best_t)).dot(hit.right)

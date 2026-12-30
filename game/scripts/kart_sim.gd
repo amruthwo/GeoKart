@@ -158,6 +158,8 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 		rate = -drift_dir * drift_rate * drift_turn()
 	if rate * hit.bank > 0.0:
 		rate *= 1.0 + absf(hit.bank)   # Banked corners help a little.
+	if rate * hit.help > 0.0:
+		rate *= 1.0 + absf(hit.help)
 	var speed_factor := clampf(absf(speed) / 9.0, 0.0, 1.0) * signf(speed)
 	yaw += rate * power() * speed_factor * (1.0 if grounded else 0.35) * dt
 	var hold := hold_of(drift_dir != 0, not grounded)

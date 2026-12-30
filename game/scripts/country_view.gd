@@ -13,12 +13,14 @@ const OUT := 12.0         ## how far beyond the edge the land is itself again
 const TAPER := 16.0       ## how long the ends of a rock face take to go down into the ground
 const GAP := 45.0         ## a shorter gap than this between two rock faces is rock as well
 const ASIDE := 30.0       ## side roads this close to the race are left out, since they can't join it
+const SIGHT := 60.0       ## how far before a sign nothing may hide it
 const STEPS := 5          ## samples looked at each way, so edges don't change every few meters
 
 
 var _tint := PackedByteArray()
 var _land := {}           ## the land theme, on tracks that have one
 var _sides := {}          ## what each side of the road is edged with
+var _sight := {}          ## 3 m squares that stay clear, so signs can be read
 var _full := {}           ## for each side, how much of its full height the rock has: 0 where it ends
 
 
@@ -30,7 +32,62 @@ func build(source: Track) -> void:
 		_sides[side] = _edges(side)
 		_full[side] = _heights(_sides[side])
 	_set_streets_aside()
+	_set_signs()
 	super(source)
+
+
+## Out of town, billboards become plain road signs close to the road, on a side without rock.
+## Then notes what must stay clear so drivers can read every sign beside the road in time.
+func _set_signs() -> void:
+	var signs := []
+	var x := track.half_width + track.verge
+	for old: Dictionary in track.city.get("signs", []):
+		var s := old.duplicate()
+		signs.append(s)
+		if s["style"] == "gantry":
+			continue
+		var dist: float = s["at"] * track.length
+		var i := track._index_at(dist)
+		if s["style"] == "board" and (_town.is_empty() or _town[i] == 0):
+			s["style"] = "roadside"
+			var long: int = (s["text"] as String).length()
+			s["wide"] = clampf((long * 0.55 if long > 12 else long * 0.8) + 0.8, 4.5, 9.0)
+			var here := int(_sides[s["side"]][i] == Edge.ROCK) * 2 + int(_arrows_at(dist, s["side"]))
+			var across := int(_sides[-s["side"]][i] == Edge.ROCK) * 2 + int(_arrows_at(dist, -s["side"]))
+			if across < here:
+				s["side"] = -s["side"]
+		var reach: float = 1.2 + float(s["wide"]) * 0.95
+		var back := -4.0
+		while back < SIGHT:
+			var at := track.on_road(dist - back)
+			var j := track._index_at(at)
+			var most := reach * (1.0 - maxf(back, 0.0) / SIGHT) + 3.0   # treetops are about 3 m wide each way
+			var out := 0.0
+			while out <= most:
+				var p := track.centers[j] + track.rights[j] * float(s["side"]) * (x + out)
+				_sight[_patch(p.x, p.z)] = true
+				out += 1.5
+			back += 1.5
+	track.city["signs"] = signs
+
+
+## Whether the arrows of a bend stand on this side, where they would cover a sign.
+func _arrows_at(dist: float, side: float) -> bool:
+	for back in range(-14, 36, 7):
+		var at := track.on_road(dist - back)
+		var turn := track.right_at(at - 6.0).signed_angle_to(track.right_at(at + 6.0), Vector3.UP)
+		if absf(turn) > 12.0 / 42.0 and signf(turn) == side:
+			return true
+	return false
+
+
+static func _patch(px: float, pz: float) -> Vector2i:
+	return Vector2i(floori(px / 3.0), floori(pz / 3.0))
+
+
+## Whether something tall here would hide a sign.
+func hides_sign(px: float, pz: float) -> bool:
+	return _sight.has(_patch(px, pz))
 
 
 ## Joins the pieces of side roads and rounds their bends. The parts beside the race go, and the forest takes their place.
@@ -405,13 +462,18 @@ func _cut(i: int, side: float, x: float) -> Array[Vector3]:
 	return line
 
 
+func _build_trees() -> void:
+	track.city["trees"] = (track.city["trees"] as Array).filter(func(t: Array) -> bool: return not hides_sign(t[0], t[1]))
+	super()
+
+
 func _build_props() -> void:
 	_details.props = _details.props.filter(func(p: Array) -> bool: return (not p[0] in ["lamp", "bunting"] or _in_town(Vector3(p[1], p[2], p[3]))) and not _in_rock(Vector3(p[1], p[2], p[3])))
 	# The ground under the rock was placed before there was rock on it.
 	for kind: String in _details.spots:
 		var clear: Array[Transform3D] = []
 		for t: Transform3D in _details.spots[kind]:
-			if not _in_rock(t.origin) and not (kind == "pole" and track.city.has("forest") and not _in_town(t.origin)):
+			if not _in_rock(t.origin) and not hides_sign(t.origin.x, t.origin.z) and not (kind == "pole" and track.city.has("forest") and not _in_town(t.origin)):
 				clear.append(t)
 		_details.spots[kind] = clear
 	if track.city.has("forest"):

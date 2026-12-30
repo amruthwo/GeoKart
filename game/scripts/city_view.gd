@@ -272,6 +272,7 @@ func _build_signs() -> void:
 		match sign_data["style"]:
 			"pylon": SetPieces.pylon(node, sign_data["text"], color, seed)
 			"welcome": SetPieces.welcome(node, color)
+			"roadside": RoadSign.roadside(node, sign_data, track.city.get("region", ""))
 			_: SetPieces.board(node, sign_data["text"], color, wide, seed)
 
 

@@ -79,7 +79,7 @@ func _measure() -> void:
 
 
 func _free(x: float, z: float) -> bool:
-	return not _kept.has(Vector2i(floori(x / 3.0), floori(z / 3.0)))
+	return not _kept.has(Vector2i(floori(x / 3.0), floori(z / 3.0))) and not _view.hides_sign(x, z)
 
 
 func _tint() -> Color:
@@ -139,7 +139,7 @@ func _clump() -> void:
 				luck.seed = hash(key)
 				var at := Vector3((key.x + luck.randf()) * APART, 0.0, (key.y + luck.randf()) * APART)
 				var id := _id(at.x, at.z)
-				if id < 0 or luck.randf() > CHANCE[_cover[id]] or _away[id] < NEAR - 3.0:
+				if id < 0 or luck.randf() > CHANCE[_cover[id]] or _away[id] < NEAR - 3.0 or _view.hides_sign(at.x, at.z):
 					continue
 				at.y = Ground.height(_g, at.x, at.z)
 				if at.y == Ground.NOWHERE:

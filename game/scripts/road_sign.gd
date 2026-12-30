@@ -65,6 +65,27 @@ static func gantry(p: Node3D, data: Dictionary, region: String, reach: float) ->
 		_line(p, _ahead(data.get("in", 0.0)), Vector3(side, LOW + 0.9, 0.1), small - 0.7, 0.8)
 
 
+## A real sign on two posts beside a country road: the name of the next side road.
+static func roadside(p: Node3D, data: Dictionary, region: String) -> void:
+	var wide: float = data["wide"]
+	var steel := SetPieces.paint(Color(0.55, 0.57, 0.6), 0.15)
+	for x: float in [-0.33, 0.33]:
+		SetPieces.box(p, Vector3(0.24, 11.0, 0.24), Vector3(wide * x, 0.4, -0.25), steel)
+	_plate(p, Vector2(wide, 2.7), Vector3(0, 4.7, 0), color(region, false))
+	var lines := _halves(data["text"]) if (data["text"] as String).length() > 12 else PackedStringArray([data["text"]])
+	for k in lines.size():
+		_line(p, lines[k], Vector3(0, 4.7 + (0.58 - k * 1.16 if lines.size() > 1 else 0.0), 0.1), wide - 0.8, 1.1 if lines.size() > 1 else 1.6)
+
+
+## Splits a long name at the space closest to its middle.
+static func _halves(text: String) -> PackedStringArray:
+	var best := -1
+	for i in text.length():
+		if text[i] == " " and (best < 0 or absi(i * 2 - text.length()) < absi(best * 2 - text.length())):
+			best = i
+	return PackedStringArray([text]) if best < 0 else PackedStringArray([text.left(best), text.substr(best + 1)])
+
+
 static func _ahead(meters: float) -> String:
 	if not Units.imperial:
 		return "%d m" % maxi(roundi(meters / 100.0) * 100, 100) if meters < 1000.0 else "%.1f km" % (meters / 1000.0)
