@@ -37,7 +37,8 @@ func _init(source: Track) -> void:
 				if at + ahead < last and absf(track.line_at(at + ahead)) > absf(track.line_at(spot)) + 0.3:
 					spot = at + ahead
 			var best := track.line_at(spot)
-			hazards.append(Vector3(spot, -signf(best) * 4.0 if absf(best) > 1.5 else -side * (2.6 + 1.6 * (group % 3)), 0.0))
+			var off := -signf(best) * 4.0 if absf(best) > 1.5 else -side * (2.6 + 1.6 * (group % 3))
+			hazards.append(Vector3(spot, off + signf(off) * _spare(spot, signf(off)), 0.0))
 		at += GROUP_SPACING
 		group += 1
 	waits.resize(coins.size())
@@ -45,6 +46,19 @@ func _init(source: Track) -> void:
 		coin_dists.append(spot.x)
 	for spot in hazards:
 		hazard_dists.append(spot.x)
+
+
+## Real streets can be wider than other tracks. Hazards keep the same distance to the edge there.
+func _spare(dist: float, side: float) -> float:
+	if track.areas.is_empty():
+		return 0.0
+	var spare := 0.0
+	while spare < 3.0:
+		var at := track.surface_at(dist, side * (7.75 + spare))
+		if track.off_street(Vector2(at.x, at.z)) > 0.0:
+			break
+		spare += 0.25
+	return spare
 
 
 func place(spot: Vector3) -> Vector3:

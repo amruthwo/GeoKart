@@ -27,7 +27,7 @@ PLACE, DATA, OUT = json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]),
 rng = random.Random(5)
 LAT, LON = PLACE["center"]
 MX, MZ = 111320 * math.cos(math.radians(LAT)), 110950
-LEVEL, ROUND, STEEP = 1.5, 8.0, PLACE.get("steepest", 0.24)
+LEVEL, ROUND, CREST, STEEP = 1.5, 8.0, 3.5, PLACE.get("steepest", 0.24)
 SEEN, FAR = 150, 480                 # how far from the race streets are built, and buildings stand
 LEAST_ROW, LEAST_WALK = PLACE.get("least_row", 10.5), 2.6
 
@@ -370,8 +370,14 @@ for _ in range(400):
         break
 
 
-def rise(c, s):
-    """The height of a street, this far along."""
+def softness(c):
+    """How long the bends are at both ends of a slope: short at the top, where karts take off, long at the bottom."""
+    run = c.long - sum(c.level)
+    top, foot = min(CREST, run / 3), min(ROUND, run / 3)
+    return (foot, top) if tall_at[c.b] >= tall_at[c.a] else (top, foot)
+
+
+def plain_rise(c, s):
     a, b = c.level[0], c.long - c.level[1]
     ha, hb = tall_at[c.a], tall_at[c.b]
     run = b - a
@@ -379,15 +385,47 @@ def rise(c, s):
         return ha if s <= a else hb
     if s >= b:
         return hb
-    soft = min(ROUND, run / 3)
-    d, pace = s - a, 1 / (run - soft)
-    if d < soft:
-        t = pace * d * d / (2 * soft)
-    elif d > run - soft:
-        t = 1 - pace * (run - d) ** 2 / (2 * soft)
+    one, two = softness(c)
+    d, pace = s - a, 1 / (run - (one + two) / 2)
+    if d < one:
+        t = pace * d * d / (2 * one)
+    elif d > run - two:
+        t = 1 - pace * (run - d) ** 2 / (2 * two)
     else:
-        t = pace * (d - soft / 2)
+        t = pace * (d - one / 2)
     return ha + (hb - ha) * t
+
+
+def find_hill(c):
+    """A long street can go over a hill between its crossings, such as where only stairs cross it."""
+    a, b = c.level[0], c.long - c.level[1]
+    c.hill = None
+    if b - a < 60:
+        return
+    at = np.linspace(a, b, int((b - a) / 2) + 1)
+    real = np.array([dem(*c.line.interpolate(s).coords[0])[0] for s in at])
+    base = np.array([plain_rise(c, s) for s in at])
+    if np.abs(real - base).max() < 2.5:
+        return
+    most = (STEEP if id(c) in on_route else 0.32) * 0.95
+    up = np.minimum(tall_at[c.a] + most * (at - a), tall_at[c.b] + most * (b - at))
+    down = np.maximum(tall_at[c.a] - most * (at - a), tall_at[c.b] - most * (b - at))
+    want = np.clip(real, down, np.maximum(up, down))
+    straight = np.linspace(want[0], want[-1], len(at))
+    off = want - straight
+    calm = gaussian_filter1d(np.concatenate([-off[::-1], off[1:], -off[::-1][1:]]), 2.5)[len(at) - 1:2 * len(at) - 1]
+    c.hill = (at, straight + calm)
+
+
+def rise(c, s):
+    """The height of a street, this far along."""
+    if c.hill and c.hill[0][0] < s < c.hill[0][-1]:
+        return float(np.interp(s, *c.hill))
+    return plain_rise(c, s)
+
+
+for c in chains:
+    find_hill(c)
 
 
 def stops(c):
@@ -399,8 +437,10 @@ def stops(c):
         s += math.dist(p, q)
         out.add(min(s, c.long))
     if b - a > 0.5:
-        soft = min(ROUND, (b - a) / 3)
-        out |= {a + soft * k / 4 for k in range(5)} | {b - soft * k / 4 for k in range(5)}
+        one, two = softness(c)
+        out |= {a + one * k / 4 for k in range(5)} | {b - two * k / 4 for k in range(5)}
+        if c.hill:
+            out |= set(map(float, c.hill[0][::3])) | {a, b}
     else:
         out.add(c.long / 2)
     keep = []
