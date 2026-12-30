@@ -1,5 +1,6 @@
 extends SceneTree
-## Looks for trees and other things that stand on the road, in the scenery as it is drawn.
+## Looks for trees and other things that stand on the road, in the scenery as it is drawn, and for copies with a
+## broken position: a single one makes the whole batch around it vanish at some angles.
 ## Needs a screen: without one, Godot forgets where copies stand.
 ## Usage: godot --path . -s res://tests/inspect_things.gd -- [track ids, or files of custom maps]
 
@@ -23,8 +24,11 @@ func _run() -> void:
 		root.add_child(view)
 		view.build(track)
 		var said := {}
+		var broken := 0
 		for node: MultiMeshInstance3D in view.find_children("*", "MultiMeshInstance3D", true, false):
 			var mm := node.multimesh
+			for k in mm.instance_count:
+				broken += int(not mm.get_instance_transform(k).is_finite())
 			var box := mm.mesh.get_aabb()
 			if box.size.y < 0.9:
 				continue
@@ -34,6 +38,8 @@ func _run() -> void:
 				if spot != "":
 					said["%s, %.0f m tall" % [spot, (at * box).size.y]] = true
 		print("THINGS %-16s %d on the road%s%s" % [id.get_file().get_basename(), said.size(), ": " if said else "", "; ".join(said.keys().slice(0, 8))])
+		if broken > 0:
+			print("THINGS %-16s %d BROKEN POSITIONS" % [id.get_file().get_basename(), broken])
 		view.free()
 	quit()
 

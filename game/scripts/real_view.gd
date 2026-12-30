@@ -417,8 +417,9 @@ func _close_streets() -> void:
 			for k in count:
 				boards.append(at.translated_local(Vector3((k + 0.5) / count * wide - wide / 2.0, 0.5 + row * 0.5, 0)).scaled_local(Vector3(wide / count, 0.32, 0.1)))
 				colors.append(Color(0.95, 0.35, 0.1) if (k + row) % 2 else Color(0.95, 0.95, 0.92))
-		for k in roundi(wide / 3.0) + 1 if wide > 0.0 else 0:
-			boards.append(at.translated_local(Vector3(k * wide / roundi(wide / 3.0) - wide / 2.0, 0.6, -0.1)).scaled_local(Vector3(0.12, 1.2, 0.12)))
+		var gaps := maxi(roundi(wide / 3.0), 1)
+		for k in gaps + 1 if wide > 0.0 else 0:
+			boards.append(at.translated_local(Vector3(k * wide / gaps - wide / 2.0, 0.6, -0.1)).scaled_local(Vector3(0.12, 1.2, 0.12)))
 			colors.append(Color(0.85, 0.85, 0.85))
 		if c[6] != 0:
 			arrows[float(c[6])].append(at.translated_local(UP * 2.2))
