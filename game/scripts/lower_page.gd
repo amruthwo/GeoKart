@@ -118,7 +118,7 @@ func _draw_race() -> void:
 		_race = race
 		_rows.clear()
 	var known: int = game.TRACKS.find(game._here)
-	var title: String = game.TRACK_NAMES[known] if known >= 0 else _track.name.to_upper()
+	var title: String = game.TRACK_NAMES[known] if known >= 0 else race.track.name.to_upper()
 	var side := 440.0
 	var room := Rect2(36, 130, size.x - side - 72, size.y - 170)
 	if race.track != _track:
