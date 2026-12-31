@@ -193,6 +193,12 @@ func _streets(same: Dictionary, route: PackedInt32Array) -> Array:
 		raced[Vector2i(mini(a, b), maxi(a, b))] = true
 	var short := _short_spans(same)
 	var some: Array[Array] = []     # [a, b, name, kind, was above or below the ground]
+	var dug := {}
+	var open := {}     # spots that streets on the ground lead to
+	for i in _net.kinds.size():
+		if _net.kinds[i] == RoadNet.GROUND:
+			for k in 2:
+				open[same.get(_net.edges[i * 2 + k], _net.edges[i * 2 + k])] = true
 	for i in _net.kinds.size():
 		var a := _net.edges[i * 2]
 		var b := _net.edges[i * 2 + 1]
@@ -202,7 +208,14 @@ func _streets(same: Dictionary, route: PackedInt32Array) -> Array:
 			continue
 		a = same.get(a, a)
 		b = same.get(b, b)
-		if a == b or _net.kinds[i] != RoadNet.GROUND and not short.has(i) and not (raced.has(Vector2i(mini(a, b), maxi(a, b))) and RoadNet.is_bridge(_net.kinds[i])):
+		var on_race := raced.has(Vector2i(mini(a, b), maxi(a, b)))
+		if a == b or _net.kinds[i] != RoadNet.GROUND and not short.has(i) and not on_race:
+			continue
+		if RoadNet.is_tunnel(_net.kinds[i]) and not short.has(i) and (p.distance_to(q) > 12.0 or not (open.has(a) or open.has(b))):
+			var key := Vector2i(mini(a, b), maxi(a, b))
+			if not dug.has(key):     # the map can have a tunnel twice
+				some.append([a, b, "", "tunnel", false])
+			dug[key] = true
 			continue
 		some.append([a, b, _name_of(names, p, q), CLASS.get(_net.wides[i], "residential"), _net.kinds[i] != RoadNet.GROUND])
 	# Where a former bridge crosses a street, both get a new spot.
@@ -221,7 +234,7 @@ func _streets(same: Dictionary, route: PackedInt32Array) -> Array:
 		for x in range(floori(minf(a.x, b.x) / 50.0), floori(maxf(a.x, b.x) / 50.0) + 1):
 			for y in range(floori(minf(a.y, b.y) / 50.0), floori(maxf(a.y, b.y) / 50.0) + 1):
 				for j: int in squares.get(Vector2i(x, y), []):
-					if tried.has(j) or some[j][4] and j <= i or some[j][0] in [some[i][0], some[i][1]] or some[j][1] in [some[i][0], some[i][1]]:
+					if tried.has(j) or some[j][3] == "tunnel" or some[j][4] and j <= i or some[j][0] in [some[i][0], some[i][1]] or some[j][1] in [some[i][0], some[i][1]]:
 						continue
 					tried[j] = true
 					var hit: Variant = Geometry2D.segment_intersects_segment(a, b, _net.spots[some[j][0]], _net.spots[some[j][1]])

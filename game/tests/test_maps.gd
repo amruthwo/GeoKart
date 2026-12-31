@@ -51,6 +51,19 @@ func _initialize() -> void:
 	var city := net.route(stops, true, PackedVector2Array(), true)
 	check(not city.has("error") and (city["missed"] as Array).size() <= (around["missed"] as Array).size(), "looking for a better way leaves out no stop")
 	check(net.route(stops, true)["line"] == around["line"], "keeping to the ground once does not change later ways")
+	var hill := CityGround.new()
+	hill.land_from = Vector2(-200, -200)
+	hill.land_cell = 100.0
+	hill.land_cols = 5
+	for i in 25:
+		hill.land.append(50.0)
+	var dig := hill.add(PackedVector2Array([Vector2(-60, 0), Vector2(60, 0)]), 10.5, 8.5)
+	dig.race = true
+	dig.tunnel = true
+	dig.tall = PackedFloat32Array([20.0, 20.0])
+	hill.index()
+	check(absf(hill.ground(Vector2(0, 5)) - 20.0) < 0.01, "the race runs through a hill")
+	check(absf(hill.ground(Vector2(0, 12)) - 50.0) < 0.01, "and the land beside its tunnel stays where it was")
 	check(net.route(PackedVector2Array([middle, Vector2(-9000, -9000)]), false).has("error"), "a stop far from any street is refused")
 
 	# Drawing: trace the found way sloppily and expect mostly the same streets back.

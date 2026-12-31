@@ -449,6 +449,14 @@ func _build_extras() -> void:
 		SetPieces.add(self, water, Vector3(track.centers[0].x, track.city["sea"], track.centers[0].z))
 	_build_horizon()
 	_build_birds()
+	_build_tunnels()
+
+
+## Walls, roof and lamps where the race runs through tunnels. The city's streets bring everything else.
+func _build_tunnels() -> void:
+	for t: Array in track.city.get("spans", []):
+		if int(t[2]) > RoadNet.TUNNEL:
+			_build_tunnel(t[0] * track.length, t[1] * track.length)
 
 
 func _process(dt: float) -> void:

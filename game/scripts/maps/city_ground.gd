@@ -31,6 +31,7 @@ class Street:
 	var ribbon := PackedVector2Array()  ## its outline up to the houses
 	var tall := PackedFloat32Array()    ## heights, evenly spaced from start to end
 	var race := false                   ## leads through its crossings; side streets start from its edge
+	var tunnel := false                 ## runs through the land, which goes on above it
 
 	func set_line(to: PackedVector2Array) -> void:
 		line = to
@@ -171,6 +172,8 @@ func pack() -> Dictionary:
 	for s in streets:
 		some.append({"p": _flat(s.line), "row": snappedf(s.row, 0.01), "half": snappedf(s.half, 0.01), "level": [snappedf(s.level.x, 0.01), snappedf(s.level.y, 0.01)],
 			"stops": _short(s.stops), "tall": _short(s.tall), "race": int(s.race)})
+		if s.tunnel:
+			some[-1]["tunnel"] = 1
 	var crossings := {}
 	for square: Array in _discs.values():
 		for d: Array in square:
@@ -201,6 +204,7 @@ static func unpack(d: Dictionary) -> CityGround:
 		s.level = Vector2(c["level"][0], c["level"][1])
 		s.stops = PackedFloat32Array(c["stops"])
 		s.tall = PackedFloat32Array(c["tall"])
+		s.tunnel = c.has("tunnel")
 		s.race = bool(c["race"])
 	for c: Array in d["crossings"]:
 		g.add_crossing(Vector2(c[0], c[1]), c[2], c[3])
@@ -341,6 +345,8 @@ func _ground(p: Vector2) -> float:
 	var from: Variant = _near.get(Vector2i((p / HASH).floor()))
 	var inside := PackedInt32Array()
 	var depths := PackedFloat32Array()
+	var under := 0.0
+	var under_y := 0.0
 	for pass_nr in 2:
 		if from != null:
 			var best_i := -1
@@ -351,6 +357,11 @@ func _ground(p: Vector2) -> float:
 				var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.000001), 0.0, 1.0)
 				var s := streets[_seg_street[i]]
 				var d := p.distance_to(a + ab * t) - s.row
+				if s.tunnel:
+					if d < -0.3 and d < under:
+						under = d
+						under_y = _rise_at(i, p)
+					continue
 				if d < best:
 					best = d
 					best_i = i
@@ -380,6 +391,8 @@ func _ground(p: Vector2) -> float:
 		if best <= MARGIN or pass_nr == 1:
 			break
 		from = _wide.get(Vector2i((p / (HASH * 4.0)).floor()))
+	if under < minf(best, 0.0):
+		return under_y
 	if race_d < blend:
 		var t := maxf(race_d, 0.0) / blend
 		if race_d <= 0.0 or best <= 1.0:
@@ -434,8 +447,11 @@ func _lay_strip(s: Street) -> void:
 			_quad(WALK, _up(a + na * h * m, ya + KEEP), _up(a + na * r * m, ya + KEEP), _up(b + nb * r * m, yb + KEEP), _up(b + nb * h * m, yb + KEEP))
 			ups[WALK].append_array([ua, ua, ub, ua, ub, ub])
 			_curb(a + na * h * m, b + nb * h * m, ya, yb, na * m, nb * m)
-			_hold(a + na * r * m, b + nb * r * m, ya, yb, (na + nb) * m * 0.03)
-	for e in 2:
+			if not s.tunnel:
+				_hold(a + na * r * m, b + nb * r * m, ya, yb, (na + nb) * m * 0.03)
+		if s.tunnel:
+			_cover(a, b, na * r, nb * r, ya, yb, i == 0, i == stops.size() - 2)
+	for e in 0 if s.tunnel else 2:
 		var v := stops[-1] if e else stops[0]
 		var side := s.side(v)
 		var ahead := side.orthogonal() * 0.06
@@ -470,6 +486,32 @@ func _lay_strip(s: Street) -> void:
 				if not _strips.has(t):
 					_strips[t] = [[], []]
 				_strips[t][0 if wide == s.half else 1].append(part)
+
+
+## The ground over a piece of tunnel, from the land on one side to the land on the other. Where the land is too low to
+## cover it, the roof shows, with walls down to the ground.
+func _cover(a: Vector2, b: Vector2, na: Vector2, nb: Vector2, ya: float, yb: float, first: bool, last: bool) -> void:
+	const ROOF := 7.6
+	const OUT := 1.02
+	var land: Array[float] = []
+	var tops: Array[Vector3] = []
+	for k: Array in [[a, na, ya], [b, nb, yb]]:
+		for m: float in [-OUT, OUT]:
+			var at: Vector2 = k[0] + k[1] * m
+			var y := ground(at)
+			land.append(y)
+			tops.append(_up(at, maxf(y, k[2] + ROOF)))
+	_quad(YARD, tops[0], tops[1], tops[3], tops[2])
+	for m in 2:
+		if tops[m].y > land[m] + 0.03 or tops[m + 2].y > land[m + 2] + 0.03:
+			_quad(YARD, tops[m], tops[m + 2], tops[m + 2] + Vector3.UP * (land[m + 2] - 0.2 - tops[m + 2].y), tops[m] + Vector3.UP * (land[m] - 0.2 - tops[m].y))
+	# Over the mouth.
+	for e in 2:
+		if [first, last][e]:
+			var one := tops[e * 2]
+			var two := tops[e * 2 + 1]
+			var low: float = [ya, yb][e] + 6.4
+			_quad(YARD, one, two, Vector3(two.x, low, two.z), Vector3(one.x, low, one.z))
 
 
 ## A wall where the ground just past the edge of a street belongs to another one, higher up or lower down.
@@ -602,6 +644,9 @@ func _do_tile(r: Rect2) -> void:
 	if (_holed(road) or _holed(walk) or _holed(yard)) and r.size.x > 0.7:
 		_halve(r)
 		return
+	for k: int in lines.keys():
+		if streets[k].tunnel:
+			lines.erase(k)
 	for s in _along_race(road, lines):
 		_fill(ROAD, s, 0.0)
 	for s in _along_race(walk, lines):
