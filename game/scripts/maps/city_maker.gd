@@ -608,6 +608,43 @@ func _calm_turns(first: PackedInt32Array) -> PackedInt32Array:
 	return left
 
 
+## Where a street zigzags too tightly for karts, such as the crooked block of Lombard Street, wide bends take its place.
+## The smoothed line has as many points as the whole street has steps.
+func _keep_zigzags(whole: CityGround.Street, pts: PackedVector2Array) -> PackedVector2Array:
+	const REACH := 28.0
+	const WAVE := 62.0
+	const SWING := 5.0
+	var n := pts.size() - 1
+	var out := pts.duplicate()
+	var from := -1
+	for k in n + 1:
+		var s := whole.long * k / n
+		var ahead := minf(s + REACH, whole.long)
+		var behind := maxf(s - REACH, 0.0)
+		var i := clampi(roundi(ahead / whole.long * n), 0, n)
+		var j := clampi(roundi(behind / whole.long * n), 0, n)
+		# Much longer than the smoothed line, which is itself nearly straight there.
+		var soft := 0.0
+		for m in range(j, i):
+			soft += pts[m].distance_to(pts[m + 1])
+		var crooked := k < n and ahead - behind > REACH and ahead - behind > soft * 1.22 and pts[i].distance_to(pts[j]) > soft * 0.96
+		if crooked and from < 0:
+			from = k
+		elif not crooked and from >= 0:
+			var long := 0.0
+			for m in range(from, k):
+				long += pts[m].distance_to(pts[m + 1])
+			if long > WAVE * 0.8:
+				var waves := maxf(roundf(long / WAVE * 2.0) / 2.0, 1.0)
+				var run := 0.0
+				for m in range(from, k + 1):
+					var ease := smoothstep(0.0, 14.0, minf(run, long - run))
+					out[m] += (pts[mini(m + 1, n)] - pts[maxi(m - 1, 0)]).normalized().orthogonal() * sin(run / long * waves * TAU) * SWING * ease
+					run += pts[m].distance_to(pts[mini(m + 1, n)])
+			from = -1
+	return out
+
+
 ## A bend within a street that's tighter than the street is wide folds its inner sidewalk. Eases only those bends.
 func _open_bends(pts: PackedVector2Array) -> PackedVector2Array:
 	for turn in 60:
@@ -666,7 +703,7 @@ func _smooth_route(_n: int) -> void:
 		pts = PackedVector2Array()
 		for k in n + 1:
 			pts.append(from.lerp(to, float(k) / n) + Vector2(xs[k + n], ys[k + n]))
-		calm.set_line(_open_bends(pts))
+		calm.set_line(_open_bends(_keep_zigzags(whole, pts)))
 		var s := 0.0
 		var old := 0.0
 		for r: Array in some:
@@ -1916,7 +1953,7 @@ func _open_view(at: Vector2, half: Vector2, tall: float) -> void:
 		if _holy.has(i) or ring[0].distance_to(from) > far + 60.0 or Geometry2D.intersect_polygons(ring, cone).is_empty():
 			continue
 		var mid := _middle(ring)
-		if ground.ground(mid) + float(_houses[i][1]) > eye + top * mid.distance_to(from):
+		if ground.ground(mid) + float(_houses[i][1]) + 5.0 > eye + top * mid.distance_to(from):
 			gone.append(i)
 	if gone.size() <= MOST:
 		for i in gone:

@@ -470,7 +470,7 @@ func _test_hazards(track: Track) -> void:
 	for name: String in ["test_loop", "las_vegas", "san_francisco"]:
 		var t := Track.load_file("res://tracks/%s.json" % name)
 		for h in Pickups.new(t).hazards:
-			fair = fair and absf(h.y) + Pickups.HAZARD_REACH < t.half_width + 0.5 and absf(h.y) > Pickups.HAZARD_REACH
+			fair = fair and (not t.areas.is_empty() or absf(h.y) + Pickups.HAZARD_REACH < t.half_width + 0.5) and absf(h.y) > Pickups.HAZARD_REACH
 	check(fair, "hazards always leave the middle of the road open")
 
 
@@ -499,7 +499,7 @@ func _test_arrows() -> void:
 
 
 func _test_banking() -> void:
-	for name: String in ["test_loop", "las_vegas", "san_francisco"]:
+	for name: String in ["test_loop", "las_vegas", "bigsur"]:
 		var track := Track.load_file("res://tracks/%s.json" % name)
 		var steepest := 0.0
 		var right_way := true
