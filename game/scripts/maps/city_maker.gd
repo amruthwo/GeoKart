@@ -130,7 +130,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 	_level = LEAN_LEVEL if _sloping else STRAIGHT_LEVEL
 	_rng.seed = 5
 	_plan = [
-		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["land frame", 1, _frame_land], ["land", -1, _keep_land],
+		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers],
 		["houses", _houses.size(), _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
 		["hills", 0, _find_hill], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
@@ -693,6 +693,70 @@ func _keep_land(y: int) -> void:
 		ground.land.append(_land.call(ground.land_from + Vector2(x, y) * 10.0))
 
 
+## In much of the world, heights were measured from above, roofs and all: downtown looks like a hill. Where the land bulges
+## above everything within 300 m, it goes down: by up to their height among towers, by little among low houses.
+func _drop_towers(_n: int) -> void:
+	if place.get("bare_land", false) or not _sloping:
+		return
+	const STEP := 4       # land cells in one square of 40 m
+	const AROUND := 7     # squares
+	var cols := ceili(float(ground.land_cols) / STEP)
+	var rows := ceili(float(_land_rows) / STEP)
+	var tall := PackedFloat32Array()     # the land
+	var roofs := PackedFloat32Array()    # how tall its buildings are, times how much of it they cover
+	var covered := PackedFloat32Array()
+	tall.resize(cols * rows)
+	roofs.resize(cols * rows)
+	covered.resize(cols * rows)
+	for y in rows:
+		for x in cols:
+			var sum := 0.0
+			var many := 0
+			for v in range(y * STEP, mini(y * STEP + STEP, _land_rows)):
+				for u in range(x * STEP, mini(x * STEP + STEP, ground.land_cols)):
+					sum += ground.land[v * ground.land_cols + u]
+					many += 1
+			tall[y * cols + x] = sum / many
+	for h: Array in _houses:
+		var at := ((_middle(h[0]) - ground.land_from) / (10.0 * STEP)).floor()
+		if at.x >= 0 and at.y >= 0 and at.x < cols and at.y < rows:
+			var share := minf(_area(h[0]) / (100.0 * STEP * STEP), 1.0)
+			roofs[int(at.y) * cols + int(at.x)] += share * maxf(h[1], 6.0)
+			covered[int(at.y) * cols + int(at.x)] += share
+	var soften := func(v: PackedFloat32Array) -> float: return (v[0] + 2.0 * v[1] + v[2]) / 4.0
+	for turn in 3:
+		roofs = _over(roofs, cols, 1, soften)
+		covered = _over(covered, cols, 1, soften)
+	var low := _over(tall, cols, AROUND, func(v: PackedFloat32Array) -> float: return Array(v).min())
+	low = _over(low, cols, AROUND, func(v: PackedFloat32Array) -> float: return Array(v).max())
+	var cut := PackedFloat32Array()
+	for i in tall.size():
+		var high := roofs[i] / maxf(covered[i], 0.01)
+		cut.append(clampf(tall[i] - low[i], 0.0, high * lerpf(0.3, 1.0, smoothstep(12.0, 45.0, high)) * smoothstep(0.03, 0.15, covered[i])))
+	cut = _over(cut, cols, 1, soften)
+	for y in _land_rows:
+		for x in ground.land_cols:
+			var f := Vector2((x + 0.5) / STEP - 0.5, (y + 0.5) / STEP - 0.5).clamp(Vector2.ZERO, Vector2(cols - 1.001, rows - 1.001))
+			var i := int(f.y) * cols + int(f.x)
+			var u := f.x - int(f.x)
+			ground.land[y * ground.land_cols + x] -= lerpf(lerpf(cut[i], cut[i + 1], u), lerpf(cut[i + cols], cut[i + cols + 1], u), f.y - int(f.y))
+
+
+## Every number of a grid from the ones up to "reach" beside it, first along rows, then along columns.
+static func _over(grid: PackedFloat32Array, cols: int, reach: int, make: Callable) -> PackedFloat32Array:
+	var rows := grid.size() / cols
+	for down: bool in [false, true]:
+		var out := PackedFloat32Array()
+		for y in rows:
+			for x in cols:
+				var some := PackedFloat32Array()
+				for k in range(-reach, reach + 1):
+					some.append(grid[clampi(y + k, 0, rows - 1) * cols + x] if down else grid[y * cols + clampi(x + k, 0, cols - 1)])
+				out.append(make.call(some))
+		grid = out
+	return grid
+
+
 # --- How wide streets are: the space between their buildings
 static func _area(ring: PackedVector2Array) -> float:
 	var sum := 0.0
@@ -999,6 +1063,13 @@ func _lean_race() -> Dictionary:
 		var s := d - begins[i]
 		land.append(ground.land_at(c.at(s if _route[i][1] else c.long - s)))
 		still.append(0)
+	# No street is this steep: the heights are wrong there. Bumps lose what sticks out.
+	const STEEPEST := 0.3
+	for turn in 2:
+		for k in count:
+			land[k] = minf(land[k], land[posmod(k - 1, count)] + STEEPEST * gap)
+		for k in range(count - 1, -1, -1):
+			land[k] = minf(land[k], land[(k + 1) % count] + STEEPEST * gap)
 	# Corners are level all the way, however short the blocks beside them are.
 	for k in _route.size():
 		if _turns.has(_start_of(k)):
@@ -1006,6 +1077,26 @@ func _lean_race() -> Dictionary:
 			for m in range(ceili((begins[k] - reach) / gap), floori((begins[k] + reach) / gap) + 1):
 				still[posmod(m, count)] = 1
 	var calm := _settle(land, still)
+	# Level corners squeeze the climbs between them. Where one gets too steep, the land around it evens out.
+	const MOST := 0.45
+	for turn in 12:
+		var steep := PackedByteArray()
+		steep.resize(count)
+		var found := false
+		for k in count:
+			if absf(calm[(k + 10) % count] - calm[k]) > MOST * 10.0 * gap:
+				found = true
+				for m in range(-50, 61):
+					steep[posmod(k + m, count)] = 1
+		if not found:
+			break
+		var sums := PackedFloat64Array([0.0])
+		for k in count + 81:
+			sums.append(sums[-1] + land[posmod(k - 40, count)])
+		for k in count:
+			if steep[k]:
+				land[k] = (sums[k + 81] - sums[k]) / 81.0
+		calm = _settle(land, still)
 	var held := {}
 	for k in _route.size():
 		var c: Chain = _route[k][0]

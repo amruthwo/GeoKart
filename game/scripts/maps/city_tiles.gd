@@ -31,7 +31,7 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	c._mark()
 	c._read_land()
 	var kit := Region.kit(region)
-	var place := {"name": title, "region": region, "sloping": true, "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights()}
+	var place := {"name": title, "region": region, "sloping": true, "bare_land": Region.root(region) in ["america", "pacificcoast", "southwest", "mountainwest", "hawaii", "britain"], "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights()}
 	var same := c._joined()
 	var way := c._no_detours(route["ids"], same)
 	var streets := c._streets(same, way)

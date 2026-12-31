@@ -270,13 +270,91 @@ func closest(at: Vector2, reach := 400.0, group := -1) -> Array:
 
 ## A drive through every stop in order. Returns {"line": positions, "kinds": per step} or {"error": text}.
 ## With a trace, streets near that line are strongly preferred.
-## Real city streets stay on the ground where they can: "grounded" makes bridges and tunnels long detours.
+## Real city streets stay on the ground where they can: "grounded" makes bridges and tunnels long detours,
+## and looks for another way around long tunnels and corners too sharp to drive.
 func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array(), grounded := false) -> Dictionary:
+	var best := _find_way(stops, loop, trace, grounded, {})
+	if not grounded or not trace.is_empty() or best.has("error"):
+		return best
+	# Leaving out a stop is worse than any corner.
+	var score := func(way: Dictionary) -> int: return _awkward(way).size() + 100 * (way["missed"] as Array).size()
+	var least: int = score.call(best)
+	var avoid := {}
+	var last := best
+	for turn in 6:
+		if least == 0:
+			break
+		for i in _awkward(last):
+			var at: Vector2 = last["line"][i]
+			for k in last["ids"].size():
+				if last["ids"][k] < spots.size() and at.distance_to(last["line"][k]) < 30.0:
+					avoid[last["ids"][k]] = avoid.get(last["ids"][k], 1.0) * 4.0
+		last = _find_way(stops, loop, trace, grounded, avoid)
+		if last.has("error"):
+			break
+		if score.call(last) < least:
+			least = score.call(last)
+			best = last
+	return best
+
+
+## Where a city race can't go: tunnels longer than an archway, and corners that turn back on themselves.
+static func _awkward(way: Dictionary) -> PackedInt32Array:
+	var out := _sharp(way)
+	var line: PackedVector2Array = way["line"]
+	var inside := PackedInt32Array()
+	var long := 0.0
+	for i in line.size():
+		if is_tunnel(way["kinds"][i]):
+			inside.append(i)
+			long += line[i].distance_to(line[(i + 1) % line.size()])
+		else:
+			if long > 40.0:
+				out.append_array(inside)
+			inside.clear()
+			long = 0.0
+	if long > 40.0:
+		out.append_array(inside)
+	return out
+
+
+## Where a way turns back on itself within a few meters.
+static func _sharp(way: Dictionary) -> PackedInt32Array:
+	const ARM := 12.0
+	const MOST := 140.0
+	var line: PackedVector2Array = way["line"]
+	var n := line.size()
+	var out := PackedInt32Array()
+	for i in n:
+		if not way["loop"] and (i == 0 or i == n - 1):
+			continue
+		var arms := []
+		for step: int in [-1, 1]:
+			var left := ARM
+			var k := i
+			var at := line[i]
+			while left > 0.0:
+				var next := posmod(k + step, n)
+				if not way["loop"] and absi(next - k) > 1 or next == i:
+					break
+				var far := at.distance_to(line[next])
+				at = at.move_toward(line[next], left)
+				left -= far
+				k = next
+			arms.append(at)
+		if absf(rad_to_deg((line[i] - arms[0]).angle_to(arms[1] - line[i]))) > MOST:
+			out.append(i)
+	return out
+
+
+func _find_way(stops: PackedVector2Array, loop: bool, trace: PackedVector2Array, grounded: bool, avoid: Dictionary) -> Dictionary:
 	if grounded and trace.is_empty():
 		for e in kinds.size():
 			if kinds[e] != GROUND:
 				_star.set_point_weight_scale(edges[e * 2], OFF_GROUND)
 				_star.set_point_weight_scale(edges[e * 2 + 1], OFF_GROUND)
+	for id: int in avoid:
+		_star.set_point_weight_scale(id, _star.get_point_weight_scale(id) * avoid[id])
 	var ids := PackedInt32Array()
 	var next := spots.size()
 	var group := _shared_group(stops)
@@ -325,6 +403,8 @@ func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array(),
 	if not trace.is_empty():
 		for i in spots.size():
 			_star.set_point_weight_scale(i, 1.0)
+	for id: int in avoid:
+		_star.set_point_weight_scale(id, 1.0)
 	if grounded and trace.is_empty():
 		for e in kinds.size():
 			if kinds[e] != GROUND:

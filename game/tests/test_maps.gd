@@ -48,7 +48,8 @@ func _initialize() -> void:
 	check(not there.has("error") and not around.has("error"), "finds a way through every stop")
 	check(around["length"] > there["length"], "a loop comes back to the start")
 	check(net.route(stops, true)["line"] == around["line"], "asking twice gives the same way")
-	net.route(stops, true, PackedVector2Array(), true)
+	var city := net.route(stops, true, PackedVector2Array(), true)
+	check(not city.has("error") and (city["missed"] as Array).size() <= (around["missed"] as Array).size(), "looking for a better way leaves out no stop")
 	check(net.route(stops, true)["line"] == around["line"], "keeping to the ground once does not change later ways")
 	check(net.route(PackedVector2Array([middle, Vector2(-9000, -9000)]), false).has("error"), "a stop far from any street is refused")
 
