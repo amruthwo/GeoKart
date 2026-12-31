@@ -222,6 +222,180 @@ const PLACES: Array[Array] = [
 	["voortrekker", -25.77639, 28.1775, 20.2, 20.2, 40.0, "skytower", {"wide": 40.0, "tall": 40.0, "color": Color(0.62, 0.45, 0.36), "glass": Color(0.5, 0.36, 0.28), "steps": [[1.0, 0.9], [0.8, 1.0]]}],
 	["pontetower", -26.19056, 28.05708, 25.0, 25.2, 173.0, "skytower", {"wide": 50.0, "tall": 173.0, "color": GREY, "sides": 22, "seen": 1200}],
 	["alohatower", 21.30708, -157.86597, 4.9, 4.9, 56.0, "clocktower", {"tall": 56.0, "color": WHITE, "wide": 11.0}],
+	["rockefeller", 40.75861, -73.97917, 17.2, 50.2, 259.0, "skytower", {"wide": 34.0, "deep": 100.0, "tall": 259.0, "color": SAND, "glass": DARK, "steps": [[1.0, 0.7], [0.86, 0.88], [0.7, 1.0]], "seen": 1200}],
+	["woolworth", 40.71222, -74.00806, 23.2, 23.2, 250.0, "skytower", {"wide": 46.0, "tall": 200.0, "color": WHITE, "glass": DARK, "steps": [[1.0, 0.5], [0.6, 1.0]], "cap": 36.0, "roof": COPPER, "spire": 14.0, "seen": 1200}],
+	["parkavenue432", 40.76167, -73.97194, 14.5, 14.5, 426.0, "skytower", {"wide": 28.5, "tall": 426.0, "color": WHITE, "seen": 1500}],
+	["grandcentral", 40.7528, -73.9772, 45.7, 45.7, 32.0, "palace", {"wide": 90.0, "deep": 90.0, "tall": 32.0, "color": STONE, "roof": COPPER, "face": 200}],
+	["yankeestadium", 40.82917, -73.92639, 98.4, 108.0, 40.0, "bowl", {"wide": 200.0, "long": 220.0, "tall": 40.0, "color": STONE}],
+	["customhouse", 42.3591, -71.0535, 13.2, 13.2, 150.0, "skytower", {"wide": 26.0, "tall": 120.0, "color": STONE, "glass": DARK, "cap": 30.0, "roof": GREY, "seen": 1200}],
+	["pruboston", 42.34716, -71.08252, 25.2, 25.2, 268.0, "skytower", {"wide": 50.0, "tall": 228.0, "color": GREY, "spire": 40.0, "seen": 1200}],
+	["aoncenter", 41.88528, -87.62139, 29.8, 29.8, 346.0, "skytower", {"wide": 59.0, "tall": 346.0, "color": WHITE, "glass": DARK, "seen": 1500}],
+	["soldierfield", 41.8623, -87.6167, 93.6, 117.5, 46.0, "bowl", {"wide": 190.0, "long": 240.0, "tall": 46.0, "color": STONE, "face": 0}],
+	["rencen", 42.3289, -83.0397, 29.2, 29.2, 221.0, "skytower", {"wide": 58.0, "tall": 221.0, "color": GLASS, "glass": DARK, "sides": 20, "seen": 1200}],
+	["terminaltower", 41.49833, -81.69389, 23.2, 23.2, 216.0, "skytower", {"wide": 46.0, "tall": 180.0, "color": SAND, "glass": DARK, "steps": [[1.0, 0.6], [0.6, 1.0]], "cap": 36.0, "roof": SAND, "seen": 1200}],
+	["steeltower", 40.4413, -79.9947, 36.2, 36.2, 256.0, "skytower", {"wide": 72.0, "tall": 256.0, "color": Color(0.36, 0.26, 0.22), "glass": DARK, "seen": 1200}],
+	["usbanktower", 34.051, -118.2542, 27.8, 28.2, 310.0, "skytower", {"wide": 56.0, "tall": 310.0, "color": WHITE, "sides": 18, "steps": [[1.0, 0.6], [0.88, 0.8], [0.74, 1.0]], "seen": 1500}],
+	["capitolrecords", 34.10309, -118.32619, 14.2, 14.2, 73.0, "skytower", {"wide": 28.0, "tall": 46.0, "color": WHITE, "glass": DARK, "sides": 24, "spire": 27.0, "seen": 900}],
+	["salesforce", 37.7899, -122.3969, 26.2, 26.2, 326.0, "skytower", {"wide": 52.0, "tall": 326.0, "color": Color(0.8, 0.86, 0.92), "sides": 16, "steps": [[1.0, 0.5], [1.0, 0.8, 0.86], [0.86, 1.0, 0.56]], "seen": 1500}],
+	["sathertower", 37.87194, -122.25778, 5.8, 5.8, 94.0, "skytower", {"wide": 11.0, "tall": 80.0, "color": GREY, "glass": Color(0.56, 0.54, 0.52), "cap": 14.0, "roof": GREY, "seen": 900}],
+	["reuniontower", 32.7753, -96.8089, 18.2, 18.2, 171.0, "tvtower", {"tall": 171.0, "wide": 14.0, "color": GREY, "shaft": 0.9, "pods": [[0.9, 36.0, 36.0, true]], "seen": 1200}],
+	["dallasplaza", 32.7799, -96.8038, 27.2, 27.2, 281.0, "skytower", {"wide": 54.0, "tall": 281.0, "color": DARK, "glass": Color(0.25, 0.6, 0.45), "steps": [[1.0, 0.86], [0.8, 0.94], [0.55, 1.0]], "seen": 1500}],
+	["houstontower", 29.76056, -95.36389, 25.2, 25.2, 305.0, "skytower", {"wide": 50.0, "tall": 305.0, "color": GREY, "seen": 1500}],
+	["sanjacinto", 29.7499, -95.0807, 12.6, 12.6, 158.0, "obelisk", {"tall": 158.0, "color": STONE, "gold": true, "seen": 1200}],
+	["texascapitol", 30.27472, -97.74056, 46.0, 49.1, 84.4, "domehall", {"wide": 90.0, "tall": 28.0, "dome": 28.0, "drum": 34.0, "color": Color(0.8, 0.6, 0.52), "roof": Color(0.8, 0.6, 0.52), "face": 180, "seen": 900}],
+	["sanantoniotower", 29.41889, -98.48361, 16.3, 16.3, 229.0, "tvtower", {"tall": 229.0, "wide": 15.0, "color": GREY, "shaft": 0.8, "pods": [[0.8, 32.0, 22.0]], "seen": 1200}],
+	["stlouiscathedral", 29.95778, -90.06361, 13.1, 28.5, 42.0, "church", {"long": 44.0, "wide": 24.0, "tall": 16.0, "color": WHITE, "roof": SLATE, "towers": 2, "top": "spire", "tower": 42.0, "face": 140}],
+	["superdome", 29.95083, -90.08111, 104.0, 104.0, 82.0, "skytower", {"wide": 208.0, "tall": 82.0, "color": Color(0.8, 0.68, 0.44), "glass": Color(0.7, 0.58, 0.36), "sides": 32, "steps": [[0.86, 0.36, 1.0], [1.0, 0.6, 0.96], [0.94, 0.85, 0.7], [0.7, 1.0, 0.1]], "seen": 900}],
+	["sunsphere", 35.9617, -83.9232, 11.6, 11.6, 81.0, "tvtower", {"tall": 81.0, "wide": 11.0, "color": Color(0.3, 0.5, 0.42), "shaft": 0.86, "ball": GOLD, "pods": [[0.85, 23.0, 23.0, true]], "mast": GOLD, "seen": 900}],
+	["nashvilleparthenon", 36.14972, -86.81333, 17.5, 37.0, 20.0, "temple", {"wide": 31.0, "long": 70.0, "tall": 20.0, "color": SAND, "face": 90}],
+	["smithtower", 47.60209, -122.3318, 19.2, 19.2, 140.0, "skytower", {"wide": 38.0, "tall": 118.0, "color": WHITE, "glass": DARK, "steps": [[1.0, 0.6], [0.4, 1.0]], "cap": 22.0, "roof": WHITE, "seen": 900}],
+	["saltlaketemple", 40.77056, -111.89194, 22.9, 38.2, 64.0, "church", {"long": 57.0, "wide": 36.0, "tall": 32.0, "color": WHITE, "roof": GREY, "towers": 2, "top": "spire", "tower": 64.0, "face": 90, "seen": 900}],
+	["denvercapitol", 39.73923, -104.98487, 46.0, 49.1, 72.0, "domehall", {"wide": 90.0, "tall": 26.0, "dome": 15.0, "drum": 34.0, "color": GREY, "roof": GOLD, "face": 270, "seen": 900}],
+	["devilstower", 44.59056, -104.71528, 150.0, 150.0, 264.0, "stump", {"tall": 264.0, "wide": 300.0, "color": Color(0.56, 0.52, 0.46), "seen": 1200}],
+	["parliamenthill", 45.42472, -75.69944, 72.7, 37.7, 92.0, "palace", {"wide": 144.0, "deep": 74.0, "tall": 28.0, "color": SAND, "roof": COPPER, "clock": 92.0, "face": 170, "seen": 900}],
+	["frontenac", 46.81194, -71.205, 48.9, 29.0, 80.0, "palace", {"wide": 90.0, "deep": 50.0, "tall": 50.0, "color": BRICK, "roof": COPPER, "turrets": 4, "clock": 80.0, "face": 120, "seen": 900}],
+	["montrealstadium", 45.558, -73.552, 122.3, 146.3, 52.0, "bowl", {"wide": 250.0, "long": 300.0, "tall": 52.0, "color": STONE}],
+	["montrealbasilica", 45.50444, -73.55611, 28.0, 50.9, 66.0, "church", {"long": 78.0, "wide": 44.0, "tall": 32.0, "color": GREY, "roof": COPPER, "towers": 2, "top": "battlements", "tower": 66.0, "face": 300, "seen": 900}],
+	["bcplace", 49.27667, -123.11194, 93.6, 112.7, 40.0, "bowl", {"wide": 190.0, "long": 230.0, "tall": 40.0, "color": WHITE}],
+	["harbourcentre", 49.2846, -123.1123, 20.2, 20.2, 160.0, "skytower", {"wide": 40.0, "tall": 110.0, "color": GREY, "steps": [[1.0, 0.84], [0.3, 0.9], [0.9, 1.0]], "spire": 50.0, "seen": 1200}],
+	["elcapitolio", 23.13528, -82.35944, 66.0, 69.1, 75.6, "domehall", {"wide": 130.0, "tall": 26.0, "dome": 32.0, "drum": 24.0, "color": WHITE, "roof": GOLD, "face": 90, "seen": 900}],
+	["lajas", 0.8055, -77.586, 9.0, 18.3, 40.0, "church", {"long": 28.0, "wide": 16.0, "tall": 20.0, "color": WHITE, "roof": GREY, "towers": 2, "top": "spire", "tower": 40.0}],
+	["quitobasilica", -0.215, -78.5074, 22.9, 79.7, 100.0, "church", {"long": 140.0, "wide": 36.0, "tall": 32.0, "color": GREY, "roof": SLATE, "towers": 2, "top": "spire", "tower": 100.0, "seen": 900}],
+	["limacathedral", -12.04694, -77.02972, 28.0, 56.9, 40.0, "church", {"long": 90.0, "wide": 44.0, "tall": 20.0, "color": Color(0.95, 0.85, 0.6), "roof": GREY, "towers": 2, "top": "cupola", "tower": 40.0, "face": 215}],
+	["maracana", -22.9122, -43.2303, 131.9, 151.1, 32.0, "bowl", {"wide": 270.0, "long": 310.0, "tall": 32.0, "color": WHITE}],
+	["riocathedral", -22.9108, -43.1807, 53.0, 53.0, 75.0, "skytower", {"wide": 106.0, "tall": 75.0, "color": GREY, "glass": DARK, "sides": 24, "steps": [[1.0, 1.0, 0.32]], "seen": 900}],
+	["edificioitalia", -23.54556, -46.64361, 20.2, 20.2, 165.0, "skytower", {"wide": 40.0, "tall": 165.0, "color": Color(0.45, 0.36, 0.3), "sides": 16, "seen": 1200}],
+	["altinoarantes", -23.54583, -46.63389, 22.2, 22.2, 161.0, "skytower", {"wide": 44.0, "tall": 140.0, "color": WHITE, "glass": DARK, "steps": [[1.0, 0.6], [0.7, 0.85], [0.4, 1.0]], "spire": 21.0, "seen": 1200}],
+	["teatrocolon", -34.60108, -58.38308, 29.7, 50.7, 28.0, "palace", {"wide": 58.0, "deep": 100.0, "tall": 28.0, "color": SAND, "roof": GREY}],
+	["palaciosalvo", -34.90673, -56.19831, 21.2, 21.2, 98.0, "skytower", {"wide": 42.0, "tall": 86.0, "color": SAND, "glass": DARK, "steps": [[1.0, 0.5], [0.5, 1.0]], "cap": 12.0, "roof": GREY, "seen": 900}],
+	["brightonpavilion", 50.82306, -0.1375, 36.4, 36.6, 32.0, "mosque", {"wide": 62.0, "dome": 18.0, "tall": 32.0, "high": 28.0, "color": STONE, "roof": STONE, "tallish": true, "minarets": 6, "face": 90}],
+	["cardiffcastle", 51.4823, -3.1812, 86.2, 86.2, 34.0, "fortress", {"wide": 150.0, "deep": 150.0, "color": STONE, "plain": true}],
+	["belfasthall", 54.59648, -5.93005, 41.0, 44.1, 46.8, "domehall", {"wide": 80.0, "tall": 20.0, "dome": 16.0, "drum": 14.0, "color": WHITE, "roof": COPPER, "face": 0}],
+	["angelnorth", 54.9141, -1.5895, 25.4, 7.2, 20.0, "giant", {"tall": 20.0, "foot": 0.5, "sits": false, "wings": true, "color": Color(0.55, 0.3, 0.2), "face": 180}],
+	["yorkminster", 53.96194, -1.08194, 26.7, 90.3, 60.0, "church", {"long": 158.0, "wide": 42.0, "tall": 34.0, "color": STONE, "roof": SLATE, "towers": 2, "top": "battlements", "tower": 60.0, "face": 270}],
+	["durham", 54.77361, -1.57611, 21.7, 80.7, 44.0, "church", {"long": 143.0, "wide": 34.0, "tall": 28.0, "color": SAND, "roof": SLATE, "towers": 2, "top": "battlements", "tower": 44.0, "face": 270}],
+	["canterbury", 51.2797, 1.0831, 21.7, 89.2, 48.0, "church", {"long": 160.0, "wide": 34.0, "tall": 30.0, "color": STONE, "roof": SLATE, "towers": 2, "top": "battlements", "tower": 48.0, "face": 270}],
+	["salisbury", 51.06472, -1.7975, 22.5, 76.7, 123.0, "church", {"long": 135.0, "wide": 34.0, "tall": 32.0, "color": GREY, "roof": SLATE, "towers": 1, "top": "spire", "tower": 123.0, "face": 270, "seen": 900}],
+	["stonehenge", 51.17889, -1.82611, 16.1, 16.1, 7.0, "stones", {}],
+	["radcliffe", 51.7534, -1.2539, 15.2, 15.2, 42.0, "skytower", {"wide": 30.0, "tall": 34.0, "color": SAND, "glass": Color(0.6, 0.52, 0.4), "sides": 24, "steps": [[1.0, 0.6], [0.8, 0.8], [0.8, 1.0, 0.16]], "spire": 8.0}],
+	["windsor", 51.4839, -0.6044, 107.8, 53.8, 34.0, "fortress", {"wide": 190.0, "deep": 90.0, "color": GREY, "face": 180}],
+	["arctriomf", 41.39083, 2.18056, 15.6, 5.0, 30.0, "arch", {"wide": 30.0, "deep": 8.0, "tall": 30.0, "color": BRICK, "face": 150}],
+	["campnou", 41.3808, 2.1228, 108.0, 131.9, 48.0, "bowl", {"wide": 220.0, "long": 270.0, "tall": 48.0, "color": GREY}],
+	["montsaintmichel", 48.636, -1.511, 117.8, 121.0, 158.0, "abbeyrock", {"face": 180, "seen": 1200}],
+	["reims", 49.25389, 4.03417, 28.0, 80.9, 81.0, "church", {"long": 138.0, "wide": 44.0, "tall": 38.0, "color": STONE, "roof": SLATE, "towers": 2, "top": "flat", "tower": 81.0, "face": 290, "seen": 900}],
+	["versailles", 48.8047, 2.1203, 90.7, 30.7, 22.0, "palace", {"wide": 180.0, "deep": 60.0, "tall": 22.0, "color": SAND, "roof": SLATE, "face": 90}],
+	["chambord", 47.61611, 1.51722, 58.9, 29.0, 56.0, "palace", {"wide": 110.0, "deep": 50.0, "tall": 24.0, "color": WHITE, "roof": SLATE, "turrets": 4, "clock": 56.0, "face": 315}],
+	["grandearche", 48.89278, 2.23583, 53.0, 56.2, 110.0, "frame", {"wide": 106.0, "tall": 110.0, "deep": 112.0, "thick": 19.0, "color": WHITE, "face": 116, "seen": 900}],
+	["saintjacques", 48.85797, 2.34892, 8.1, 8.1, 54.0, "gothicspire", {"tall": 54.0, "color": STONE}],
+	["stadefrance", 48.9244, 2.36, 127.1, 141.5, 42.0, "bowl", {"wide": 260.0, "long": 290.0, "tall": 42.0, "color": GREY}],
+	["marseillebasilica", 43.2841, 5.371, 12.9, 30.4, 58.0, "church", {"long": 50.0, "wide": 20.0, "tall": 20.0, "color": WHITE, "roof": GREY, "towers": 1, "top": "cupola", "tower": 58.0, "face": 270}],
+	["zytglogge", 46.94806, 7.44778, 4.9, 4.9, 54.0, "clocktower", {"tall": 54.0, "color": STONE, "wide": 11.0, "face": 90}],
+	["grossmunster", 47.37014, 8.54399, 16.6, 35.0, 62.0, "church", {"long": 56.0, "wide": 26.0, "tall": 20.0, "color": STONE, "roof": TILES, "towers": 2, "top": "cupola", "tower": 62.0, "face": 270, "seen": 900}],
+	["jetdeau", 46.20722, 6.15611, 31.9, 4.4, 140.0, "jet", {"tall": 140.0, "seen": 900}],
+	["neuschwanstein", 47.5575, 10.74944, 23.8, 52.8, 80.0, "fairycastle", {"color": WHITE, "roof": SLATE, "face": 90, "seen": 900}],
+	["allianzarena", 48.21878, 11.62475, 111.3, 126.2, 50.0, "bowl", {"wide": 227.0, "long": 258.0, "tall": 50.0, "color": WHITE}],
+	["holstentor", 53.8662, 10.6797, 19.9, 12.0, 22.0, "palace", {"wide": 32.0, "deep": 16.0, "tall": 22.0, "color": BRICK, "roof": SLATE, "turrets": 4, "face": 270}],
+	["hamburgmichel", 53.54833, 9.97889, 28.0, 46.9, 132.0, "church", {"long": 70.0, "wide": 44.0, "tall": 28.0, "color": BRICK, "roof": COPPER, "towers": 1, "top": "cupola", "tower": 132.0, "face": 270, "seen": 900}],
+	["elbphilharmonie", 53.54139, 9.98417, 50.2, 40.2, 96.0, "skytower", {"wide": 100.0, "deep": 80.0, "tall": 96.0, "color": Color(0.72, 0.82, 0.9), "glass": Color(0.42, 0.56, 0.68), "seen": 900}],
+	["ulmminster", 48.39861, 9.9925, 31.7, 74.5, 161.0, "church", {"long": 123.0, "wide": 48.0, "tall": 40.0, "color": STONE, "roof": TILES, "towers": 1, "top": "spire", "tower": 161.0, "face": 270, "seen": 1200}],
+	["schonbrunn", 48.18452, 16.31187, 88.2, 28.2, 24.0, "palace", {"wide": 175.0, "deep": 55.0, "tall": 24.0, "color": Color(0.96, 0.82, 0.45), "roof": GREY, "face": 35}],
+	["hohensalzburg", 47.795, 13.04722, 102.4, 48.4, 34.0, "fortress", {"wide": 180.0, "deep": 80.0, "color": WHITE, "face": 0}],
+	["brugesbelfry", 51.20833, 3.22472, 5.8, 5.8, 83.0, "clocktower", {"tall": 83.0, "color": BRICK, "wide": 13.0, "seen": 900}],
+	["antwerpcathedral", 51.22056, 4.40056, 34.4, 73.0, 123.0, "church", {"long": 118.0, "wide": 52.0, "tall": 34.0, "color": STONE, "roof": SLATE, "towers": 1, "top": "spire", "tower": 123.0, "face": 290, "seen": 900}],
+	["rijksmuseum", 52.36, 4.8853, 68.9, 49.0, 26.0, "palace", {"wide": 130.0, "deep": 90.0, "tall": 26.0, "color": BRICK, "roof": SLATE, "turrets": 4, "face": 30}],
+	["domtower", 52.09065, 5.1214, 8.1, 8.1, 112.0, "gothicspire", {"tall": 112.0, "color": SAND, "seen": 900}],
+	["oslohall", 59.91176, 10.73358, 45.7, 20.7, 66.0, "palace", {"wide": 90.0, "deep": 40.0, "tall": 30.0, "color": BRICK, "roof": COPPER, "clock": 66.0, "face": 0, "seen": 900}],
+	["nidaros", 63.4267, 10.3962, 25.5, 61.8, 40.0, "church", {"long": 102.0, "wide": 40.0, "tall": 28.0, "color": GREY, "roof": COPPER, "towers": 2, "top": "flat", "tower": 40.0, "face": 270}],
+	["uppsala", 59.85806, 17.63333, 25.5, 69.8, 118.0, "church", {"long": 118.0, "wide": 40.0, "tall": 34.0, "color": BRICK, "roof": COPPER, "towers": 2, "top": "spire", "tower": 118.0, "face": 270, "seen": 900}],
+	["wawel", 50.05389, 19.93472, 53.9, 49.0, 24.0, "palace", {"wide": 100.0, "deep": 90.0, "tall": 24.0, "color": STONE, "roof": TILES, "turrets": 4}],
+	["krakowbasilica", 50.06167, 19.93917, 19.1, 48.1, 76.0, "church", {"long": 80.0, "wide": 30.0, "tall": 28.0, "color": BRICK, "roof": COPPER, "towers": 2, "top": "spire", "tower": 76.0, "face": 300, "seen": 900}],
+	["zizkov", 50.08083, 14.45139, 17.3, 17.3, 216.0, "tvtower", {"tall": 216.0, "wide": 20.0, "color": STEEL, "shaft": 0.66, "pods": [[0.34, 34.0, 20.0], [0.47, 34.0, 20.0]], "seen": 1200}],
+	["bratislavacastle", 48.14222, 17.1, 43.9, 39.0, 36.0, "palace", {"wide": 80.0, "deep": 70.0, "tall": 36.0, "color": WHITE, "roof": TILES, "turrets": 4, "face": 180}],
+	["saintsava", 44.79806, 20.46854, 40.6, 40.9, 70.0, "mosque", {"wide": 80.0, "dome": 35.0, "tall": 70.0, "high": 44.0, "color": WHITE, "roof": COPPER, "minarets": 4, "out": 0.46, "face": 270, "seen": 900}],
+	["bucharestpalace", 44.4275, 26.0875, 120.2, 100.2, 84.0, "skytower", {"wide": 240.0, "deep": 200.0, "tall": 84.0, "color": STONE, "glass": DARK, "steps": [[1.0, 0.5], [0.72, 0.78], [0.4, 1.0]], "face": 60, "seen": 900}],
+	["sofiacathedral", 42.69583, 23.33296, 30.2, 30.8, 50.0, "mosque", {"wide": 60.0, "dome": 28.0, "tall": 45.0, "high": 50.0, "color": STONE, "roof": GOLD, "minarets": 2, "out": 0.4, "face": 270}],
+	["spilledblood", 59.94, 30.32861, 18.0, 18.1, 56.0, "onions", {}],
+	["saintisaac", 59.9341, 30.3062, 48.5, 51.6, 88.8, "domehall", {"wide": 95.0, "tall": 40.0, "dome": 26.0, "drum": 28.0, "color": GREY, "roof": GOLD, "seen": 900}],
+	["peterpaul", 59.9502, 30.3164, 17.8, 37.8, 122.0, "church", {"long": 61.0, "wide": 27.0, "tall": 20.0, "color": Color(0.96, 0.85, 0.5), "roof": SLATE, "towers": 1, "top": "spire", "tower": 122.0, "face": 270, "seen": 900}],
+	["ostankino", 55.81972, 37.61167, 25.0, 25.0, 540.0, "tvtower", {"tall": 540.0, "wide": 50.0, "color": GREY, "shaft": 0.72, "pods": [[0.62, 24.0, 40.0]], "seen": 1500}],
+	["christsavior", 55.74444, 37.60556, 40.0, 43.1, 90.0, "domehall", {"wide": 78.0, "tall": 42.0, "dome": 30.0, "drum": 24.0, "color": WHITE, "roof": GOLD, "seen": 900}],
+	["moscowuniversity", 55.70306, 37.53028, 65.2, 45.2, 240.0, "skytower", {"wide": 130.0, "deep": 90.0, "tall": 182.0, "color": SAND, "glass": DARK, "steps": [[1.0, 0.36], [0.46, 0.8], [0.26, 1.0]], "spire": 58.0, "face": 45, "seen": 1200}],
+	["belemtower", 38.69167, -9.21611, 7.7, 8.7, 30.0, "palace", {"wide": 14.0, "deep": 14.0, "tall": 30.0, "color": STONE, "roof": GREY, "battlements": true, "face": 180}],
+	["jeronimos", 38.69778, -9.20611, 90.7, 26.7, 22.0, "palace", {"wide": 180.0, "deep": 50.0, "tall": 22.0, "color": STONE, "roof": TILES, "battlements": true, "face": 170}],
+	["clerigos", 41.14567, -8.61458, 4.9, 4.9, 75.0, "clocktower", {"tall": 75.0, "color": GREY, "wide": 11.0, "seen": 900}],
+	["santiago", 42.88056, -8.54444, 25.5, 59.3, 74.0, "church", {"long": 97.0, "wide": 40.0, "tall": 28.0, "color": Color(0.66, 0.62, 0.52), "roof": TILES, "towers": 2, "top": "cupola", "tower": 74.0, "face": 270, "seen": 900}],
+	["alhambra", 37.1775, -3.59, 113.2, 59.2, 34.0, "fortress", {"wide": 200.0, "deep": 100.0, "color": Color(0.8, 0.52, 0.38), "plain": true, "face": 0}],
+	["torremangia", 43.31821, 11.33225, 4.1, 4.1, 87.0, "clocktower", {"tall": 87.0, "color": BRICK, "wide": 9.0, "seen": 900}],
+	["asinelli", 44.4943, 11.3468, 4.8, 4.8, 97.0, "skytower", {"wide": 9.0, "tall": 97.0, "color": BRICK, "glass": Color(0.56, 0.27, 0.2), "seen": 900}],
+	["sforza", 45.47, 9.17861, 90.7, 31.7, 70.0, "palace", {"wide": 180.0, "deep": 60.0, "tall": 20.0, "color": BRICK, "roof": TILES, "battlements": true, "clock": 70.0, "face": 130, "seen": 900}],
+	["sansiro", 45.47806, 9.12389, 108.0, 131.9, 55.0, "bowl", {"wide": 220.0, "long": 270.0, "tall": 55.0, "color": GREY}],
+	["veronaarena", 45.43889, 10.99444, 55.2, 68.6, 27.0, "bowl", {"wide": 110.0, "long": 138.0, "tall": 27.0, "color": Color(0.88, 0.72, 0.6), "glass": Color(0.55, 0.42, 0.34), "roof": Color(0.8, 0.65, 0.54)}],
+	["bosco", 45.48583, 9.19028, 41.2, 13.2, 105.0, "skytower", {"wide": 26.0, "tall": 105.0, "color": GREY, "glass": Color(0.27, 0.5, 0.25), "twin": 56.0, "seen": 900}],
+	["ephesus", 37.93914, 27.34075, 11.1, 5.5, 17.0, "facade", {"wide": 21.0, "tall": 17.0, "color": STONE, "face": 80}],
+	["topkapi", 41.013, 28.984, 48.9, 24.0, 12.0, "palace", {"wide": 90.0, "deep": 40.0, "tall": 12.0, "color": STONE, "roof": SLATE, "turrets": 2}],
+	["rumelihisari", 41.08472, 29.05611, 70.0, 97.0, 34.0, "fortress", {"wide": 120.0, "deep": 170.0, "color": STONE, "plain": true, "face": 90}],
+	["ortakoy", 41.04694, 29.02694, 15.3, 15.3, 40.0, "mosque", {"wide": 26.0, "dome": 15.0, "tall": 32.0, "high": 40.0, "color": WHITE, "roof": GREY, "minarets": 2, "face": 150}],
+	["istanbulsapphire", 41.085, 29.00583, 22.2, 15.2, 261.0, "skytower", {"wide": 44.0, "deep": 30.0, "tall": 238.0, "color": Color(0.62, 0.74, 0.84), "spire": 23.0, "seen": 1200}],
+	["hidirlik", 36.88139, 30.70361, 12.8, 12.8, 14.0, "roundtower", {"tall": 14.0, "wide": 16.0, "color": SAND}],
+	["mevlana", 37.87056, 32.50472, 7.4, 7.4, 24.1, "skytower", {"wide": 14.0, "tall": 26.0, "color": Color(0.2, 0.62, 0.58), "glass": Color(0.26, 0.7, 0.64), "sides": 16, "steps": [[1.0, 0.62], [1.06, 1.0, 0.04]]}],
+	["alanyacastle", 36.53321, 31.99076, 97.0, 70.0, 34.0, "fortress", {"wide": 170.0, "deep": 120.0, "color": SAND, "plain": true}],
+	["bodrumcastle", 37.03167, 27.42944, 64.6, 64.6, 34.0, "fortress", {"wide": 110.0, "deep": 110.0, "color": GREY, "plain": true}],
+	["sabancimosque", 36.99139, 35.33417, 47.0, 47.2, 99.0, "mosque", {"wide": 80.0, "dome": 32.0, "tall": 54.0, "high": 99.0, "color": STONE, "roof": GREY, "minarets": 6, "face": 150, "seen": 900}],
+	["izmirlift", 38.4088, 27.11749, 4.1, 4.1, 50.0, "clocktower", {"tall": 50.0, "color": BRICK, "wide": 9.0, "plain": true}],
+	["petra", 30.32208, 35.45154, 13.2, 7.5, 39.0, "facade", {"wide": 25.0, "tall": 39.0, "deep": 9.0, "color": Color(0.85, 0.52, 0.38), "columns": 6}],
+	["zayedmosque", 24.412, 54.474, 84.2, 84.5, 107.0, "mosque", {"wide": 130.0, "dome": 33.0, "tall": 85.0, "high": 107.0, "color": WHITE, "roof": WHITE, "tallish": true, "out": 0.6, "seen": 900}],
+	["futuremuseum", 25.21912, 55.2821, 38.4, 37.0, 77.0, "eye", {"seen": 900}],
+	["dubaiframe", 25.23548, 55.30034, 46.5, 6.2, 150.0, "frame", {"wide": 93.0, "tall": 150.0, "deep": 12.0, "thick": 14.0, "color": GOLD, "glass": GOLD, "seen": 1200}],
+	["kuwaittowers", 29.39, 48.00306, 16.2, 16.2, 187.0, "tvtower", {"tall": 187.0, "wide": 16.0, "color": WHITE, "shaft": 0.8, "ball": Color(0.2, 0.55, 0.62), "pods": [[0.42, 32.0, 32.0, true], [0.66, 19.0, 19.0, true]], "mast": WHITE, "seen": 1200}],
+	["flametowers", 40.35944, 49.82667, 53.9, 54.3, 182.0, "flames", {"seen": 1200}],
+	["gureamir", 39.64833, 66.96889, 17.6, 17.7, 36.0, "mosque", {"wide": 30.0, "dome": 15.0, "tall": 36.0, "high": 32.0, "color": SAND, "roof": Color(0.2, 0.55, 0.68), "tallish": true, "minarets": 2, "face": 0}],
+	["baiterek", 51.12833, 71.43056, 11.1, 11.1, 97.0, "tvtower", {"tall": 97.0, "wide": 16.0, "color": WHITE, "shaft": 0.96, "ball": GOLD, "pods": [[0.89, 22.0, 22.0, true]], "seen": 900}],
+	["humayun", 28.59328, 77.25069, 24.2, 24.8, 47.0, "mosque", {"wide": 48.0, "dome": 22.0, "tall": 47.0, "high": 20.0, "color": Color(0.75, 0.4, 0.3), "roof": WHITE, "tallish": true, "out": 0.44}],
+	["kolkatamemorial", 22.5449, 88.3425, 46.0, 49.1, 57.2, "domehall", {"wide": 90.0, "tall": 24.0, "dome": 24.0, "drum": 14.0, "color": WHITE, "roof": WHITE, "face": 0}],
+	["mysorepalace", 12.30389, 76.65444, 39.6, 39.8, 44.0, "mosque", {"wide": 75.0, "dome": 14.0, "tall": 44.0, "high": 40.0, "color": SAND, "roof": Color(0.75, 0.3, 0.32), "tallish": true, "out": 0.48}],
+	["hawamahal", 26.9239, 75.8267, 21.2, 5.5, 26.0, "facade", {"wide": 40.0, "tall": 26.0, "floors": 5, "less": 0.16, "columns": 14, "color": Color(0.86, 0.48, 0.38), "face": 90}],
+	["faisalmosque", 33.72972, 73.03722, 46.0, 31.4, 40.0, "tent", {"wide": 60.0, "deep": 60.0, "face": 90}],
+	["badshahi", 31.58806, 74.30944, 49.4, 49.6, 60.0, "mosque", {"wide": 84.0, "dome": 24.0, "tall": 48.0, "high": 60.0, "color": Color(0.72, 0.34, 0.27), "roof": WHITE, "tallish": true, "face": 90}],
+	["boudhanath", 27.72139, 85.36194, 26.8, 26.8, 44.0, "bigstupa", {"radius": 20.0}],
+	["angkorwat", 13.4125, 103.86667, 109.0, 109.0, 65.0, "templemount", {"tall": 65.0, "wide": 200.0, "color": Color(0.5, 0.48, 0.42), "face": 270, "seen": 900}],
+	["thatluang", 17.97617, 102.63425, 39.8, 39.8, 45.0, "chedi", {"tall": 45.0, "wide": 64.0, "color": GOLD, "around": 12}],
+	["borobudur", -7.608, 110.204, 66.3, 66.3, 35.0, "tomb", {"tall": 35.0, "wide": 118.0, "steps": 9, "color": Color(0.42, 0.42, 0.42), "face": 90}],
+	["prambanan", -7.75222, 110.49167, 49.0, 49.0, 47.0, "templemount", {"tall": 47.0, "wide": 90.0, "more": true, "color": Color(0.45, 0.43, 0.4), "face": 90}],
+	["birdsnest", 39.99167, 116.39056, 141.5, 160.7, 62.0, "bowl", {"wide": 290.0, "long": 330.0, "tall": 62.0, "color": Color(0.72, 0.68, 0.66), "seen": 900}],
+	["tiananmen", 39.90733, 116.39108, 37.0, 22.4, 35.0, "greathall", {"wide": 66.0, "deep": 37.0, "tall": 35.0, "base": 13.0, "gate": true, "color": Color(0.72, 0.18, 0.13), "stone": Color(0.66, 0.2, 0.15), "roof": Color(0.93, 0.7, 0.2), "face": 180}],
+	["forbiddencity", 39.91583, 116.39083, 35.8, 35.2, 35.0, "greathall", {"wide": 64.0, "deep": 37.0, "tall": 35.0, "base": 8.0, "color": Color(0.7, 0.18, 0.13), "roof": Color(0.93, 0.7, 0.2), "face": 180}],
+	["pinganfinance", 22.5367, 114.0503, 33.2, 33.2, 590.0, "skytower", {"wide": 66.0, "tall": 550.0, "color": Color(0.68, 0.76, 0.84), "steps": [[1.0, 0.7], [1.0, 0.92, 0.7], [0.7, 1.0, 0.2]], "spire": 40.0, "seen": 1500}],
+	["wildgoose", 34.21984, 108.95935, 12.5, 12.5, 64.0, "stacked", {"tall": 64.0, "wide": 25.0, "color": Color(0.72, 0.56, 0.4), "seen": 900}],
+	["yellowcrane", 30.54694, 114.29694, 19.0, 27.0, 51.0, "greathall", {"wide": 34.0, "deep": 34.0, "tall": 51.0, "tiers": 5, "less": 0.1, "color": Color(0.7, 0.25, 0.15), "roof": GOLD, "face": 90}],
+	["xiandrumtower", 34.26167, 108.93861, 29.1, 23.0, 36.0, "greathall", {"wide": 52.0, "deep": 38.0, "tall": 36.0, "base": 9.0, "gate": true, "color": Color(0.6, 0.22, 0.15), "stone": GREY, "roof": Color(0.3, 0.42, 0.36), "face": 180}],
+	["potala", 29.65778, 91.11694, 150.7, 35.7, 110.0, "palace", {"wide": 300.0, "deep": 70.0, "tall": 70.0, "color": WHITE, "roof": Color(0.55, 0.2, 0.16), "clock": 110.0, "face": 170, "seen": 900}],
+	["macauruins", 22.1975, 113.54056, 12.2, 4.3, 27.0, "facade", {"wide": 23.0, "tall": 27.0, "deep": 2.7, "floors": 4, "less": 0.1, "color": STONE, "face": 170}],
+	["bigbuddha", 22.25411, 113.90514, 12.2, 12.2, 34.0, "giant", {"tall": 34.0, "color": Color(0.45, 0.42, 0.34), "face": 0}],
+	["ckshall", 25.03444, 121.52167, 29.2, 29.2, 60.0, "skytower", {"wide": 58.0, "tall": 34.0, "color": WHITE, "glass": Color(0.88, 0.88, 0.86), "steps": [[1.0, 0.3], [0.78, 1.0]], "cap": 26.0, "roof": Color(0.16, 0.3, 0.6), "face": 270}],
+	["gyeongbokgung", 37.57988, 126.9768, 24.6, 25.8, 28.0, "greathall", {"wide": 44.0, "deep": 32.0, "tall": 28.0, "color": Color(0.62, 0.24, 0.18), "stone": GREY, "roof": DARK, "face": 180}],
+	["busantower", 35.10122, 129.03229, 8.2, 8.2, 120.0, "tvtower", {"tall": 120.0, "wide": 11.0, "color": WHITE, "shaft": 0.86, "pods": [[0.86, 16.0, 16.0]], "seen": 900}],
+	["umedasky", 34.70528, 135.48972, 44.0, 20.2, 173.0, "frame", {"wide": 88.0, "tall": 173.0, "deep": 40.0, "thick": 28.0, "color": Color(0.6, 0.7, 0.78), "seen": 1200}],
+	["harukas", 34.646, 135.51339, 33.2, 25.2, 300.0, "skytower", {"wide": 66.0, "deep": 50.0, "tall": 300.0, "color": Color(0.66, 0.76, 0.86), "steps": [[1.0, 0.24], [0.84, 0.6], [0.68, 1.0]], "seen": 1500}],
+	["kinkakuji", 35.0395, 135.7285, 6.7, 7.2, 13.0, "greathall", {"wide": 12.0, "deep": 9.0, "tall": 13.0, "base": 1.0, "tiers": 3, "less": 0.12, "color": GOLD, "stone": GREY, "roof": Color(0.4, 0.33, 0.28), "face": 180}],
+	["kiyomizu", 34.995, 135.785, 20.2, 39.6, 32.0, "greathall", {"wide": 36.0, "deep": 31.0, "tall": 32.0, "base": 13.0, "tiers": 1, "color": Color(0.5, 0.32, 0.22), "stone": Color(0.45, 0.3, 0.2), "roof": Color(0.42, 0.33, 0.27), "face": 200}],
+	["matsumoto", 36.23889, 137.96917, 12.8, 12.8, 32.0, "keep", {"tiers": 5, "wide": 22.0, "color": Color(0.18, 0.18, 0.2), "roof": GREY, "face": 180}],
+	["kamakura", 35.31686, 139.53572, 4.8, 4.8, 13.4, "giant", {"tall": 13.4, "color": COPPER, "stone": GREY, "face": 200}],
+	["hiroshimacastle", 34.40278, 132.45917, 14.5, 14.5, 32.0, "keep", {"tiers": 5, "wide": 25.0, "color": Color(0.36, 0.26, 0.2), "roof": GREY, "face": 180}],
+	["cocoon", 35.69167, 139.69694, 21.8, 22.1, 204.0, "skytower", {"wide": 44.0, "tall": 204.0, "color": WHITE, "glass": Color(0.2, 0.32, 0.46), "sides": 18, "steps": [[0.84, 0.3, 1.0], [1.0, 0.7, 0.88], [0.88, 0.92, 0.5], [0.5, 1.0, 0.1]], "seen": 1200}],
+	["meijishrine", 35.67611, 139.69917, 16.8, 15.8, 18.0, "greathall", {"wide": 30.0, "deep": 22.0, "tall": 18.0, "base": 1.5, "tiers": 1, "color": Color(0.48, 0.33, 0.24), "stone": GREY, "roof": Color(0.36, 0.52, 0.46), "face": 180}],
+	["shrineremembrance", -37.83056, 144.97344, 26.2, 26.2, 34.0, "tomb", {"tall": 34.0, "wide": 46.0, "steps": 5, "color": GREY, "face": 0}],
+	["flindersstreet", -37.81808, 144.96681, 27.0, 30.1, 37.6, "domehall", {"wide": 52.0, "tall": 18.0, "dome": 17.0, "drum": 6.0, "color": Color(0.88, 0.7, 0.35), "roof": COPPER, "face": 45}],
+	["adelaideoval", -34.91556, 138.59611, 103.2, 122.3, 40.0, "bowl", {"wide": 210.0, "long": 250.0, "tall": 40.0, "color": WHITE}],
+	["beehive", -41.2784, 174.7767, 29.2, 29.2, 68.0, "skytower", {"wide": 58.0, "tall": 68.0, "color": GREY, "glass": DARK, "sides": 24, "steps": [[1.0, 0.3], [0.8, 0.8, 0.62], [0.4, 1.0]], "seen": 900}],
+	["muhammadali", 30.02861, 31.25972, 32.9, 33.0, 84.0, "mosque", {"wide": 56.0, "dome": 21.0, "tall": 52.0, "high": 84.0, "color": SAND, "roof": GREY, "minarets": 2, "face": 300, "seen": 900}],
+	["karnak", 25.7183, 32.6583, 27.0, 52.0, 24.0, "temple", {"wide": 50.0, "long": 100.0, "tall": 24.0, "color": SAND, "front": 6, "ruin": true, "face": 300}],
+	["unionbuildings", -25.74047, 28.21202, 115.7, 26.0, 22.0, "palace", {"wide": 230.0, "deep": 40.0, "tall": 22.0, "color": SAND, "roof": TILES, "domes": 2, "face": 190}],
+	["mosesmabhida", -29.829, 31.0303, 117.5, 147.6, 106.0, "bowl", {"wide": 240.0, "long": 290.0, "tall": 46.0, "color": WHITE, "arch": 106.0, "seen": 900}],
+	["capetownhall", -33.92528, 18.42389, 30.7, 20.7, 60.0, "palace", {"wide": 60.0, "deep": 40.0, "tall": 22.0, "color": SAND, "roof": SLATE, "clock": 60.0, "face": 40}],
+	["nairobitower", -1.28861, 36.82306, 24.0, 24.0, 105.0, "skytower", {"wide": 34.0, "tall": 105.0, "color": Color(0.68, 0.46, 0.34), "glass": DARK, "sides": 20, "steps": [[1.0, 0.9], [1.4, 1.0]], "seen": 900}],
+	["dakarstatue", 14.72222, -17.495, 18.7, 18.7, 52.0, "giant", {"tall": 52.0, "sits": false, "foot": 8.0, "color": Color(0.6, 0.42, 0.28), "face": 240}],
+	["algiersmemorial", 36.74583, 3.06972, 52.0, 8.0, 92.0, "bow", {"tall": 92.0, "color": GREY, "seen": 900}],
+	["yamoussoukro", 6.81111, -5.29694, 66.0, 69.1, 130.0, "domehall", {"wide": 130.0, "tall": 36.0, "dome": 90.0, "drum": 22.0, "color": STONE, "roof": STONE, "seen": 900}],
 ]
 
 ## Everyday buildings any place can have: [half its width, half its depth, type, settings].
@@ -1416,10 +1590,10 @@ class Bricks:
 			var a: Vector3 = spot.call(i, 0.94)
 			var b: Vector3 = spot.call(i + 1, 0.94)
 			slab(a + Vector3(0, h * 0.5, 0), b + Vector3(0, h * 0.5, 0), 5.0, h, c if i % 2 else c.darkened(0.08))
-			slab(a * 1.02 + Vector3(0, h * 0.55, 0), b * 1.02 + Vector3(0, h * 0.55, 0), 5.0, h * 0.18, lit(GLASS))
+			slab(a * 1.02 + Vector3(0, h * 0.55, 0), b * 1.02 + Vector3(0, h * 0.55, 0), 5.0, h * 0.18, lit(o.get("glass", GLASS)))
 			var e: Vector3 = spot.call(i, 0.84)
 			var f: Vector3 = spot.call(i + 1, 0.84)
-			slab(e + Vector3(0, h, 0), f + Vector3(0, h, 0), float(o["wide"]) * 0.13, 1.4, WHITE)
+			slab(e + Vector3(0, h, 0), f + Vector3(0, h, 0), float(o["wide"]) * 0.13, 1.4, o.get("roof", WHITE))
 		if o.has("arch"):
 			for k in 20:
 				var u := PI * k / 20.0
@@ -1680,3 +1854,245 @@ class Bricks:
 			box(Vector3(24, 5, 4), Vector3(sin(a) * 13.8, 23.5, cos(a) * 13.8), c.darkened(0.1), Vector3(0, a, 0))
 			for x: float in [-1.0, 1.0]:
 				box(Vector3(5, 12, 5), Vector3(sin(a) * 13.8 + cos(a) * x * 9.5, 6, cos(a) * 13.8 - sin(a) * x * 9.5), c, Vector3(0, a, 0))
+
+
+	## A wooden hall under sweeping roofs on a stone terrace.
+	func _greathall(o: Dictionary) -> void:
+		var w: float = o["wide"]
+		var d: float = o["deep"]
+		var c: Color = o["color"]
+		var roof: Color = o["roof"]
+		var base: float = o.get("base", 4.0)
+		var many := int(o.get("tiers", 2))
+		var each := (float(o["tall"]) - base) / (many + 0.35)
+		box(Vector3(w * 1.12, base + 3.0, d * 1.2), Vector3(0, base / 2.0 - 1.5, 0), o.get("stone", WHITE))
+		if o.get("gate", false):
+			for k in 5:
+				box(Vector3(w * 0.07, base * 0.6, d * 1.21), Vector3((k - 2) * w * 0.15, base * 0.3, 0), DARK)
+		else:
+			slab(Vector3(0, 0, d * 0.6 + base * 1.6), Vector3(0, base, d * 0.6), w * 0.2, 0.8, Color(o.get("stone", WHITE)).darkened(0.12))
+		var y := base
+		for i in many:
+			var s := 1.0 - i * float(o.get("less", 0.16))
+			var wall := each * 0.5
+			box(Vector3(w * s * 0.86, wall, d * s * 0.8), Vector3(0, y + wall / 2.0, 0), c)
+			for z: float in [-1.0, 1.0]:
+				columns(w * s * 0.92, 10, wall, Vector3(0, y, z * d * s * 0.45), maxf(w * 0.008, 0.35), c.lightened(0.1))
+				for k in 5:
+					box(Vector3(w * s * 0.08, wall * 0.6, 0.4), Vector3((k - 2) * w * s * 0.17, y + wall * 0.4, z * d * s * 0.405), lit(Color(0.35, 0.2, 0.13)), Vector3.ZERO, shine())
+			_hip(w * s * 1.12, d * s * 1.16, each * 0.55, y + wall, roof, 0.62 if i == many - 1 else 0.86)
+			y += each
+		box(Vector3(w * 0.5 * (1.0 - (many - 1) * 0.16), each * 0.07, each * 0.12), Vector3(0, y + each * 0.06, 0), roof.lightened(0.15))
+
+
+	## A four-sided roof that flares at its foot: this wide and deep, this high, ending this narrow.
+	func _hip(w: float, d: float, h: float, y: float, c: Color, top: float) -> void:
+		const STEPS := 5
+		for k in STEPS:
+			var u := float(k) / STEPS
+			var v := u + 1.0 / STEPS
+			var less := lerpf(0.0, 1.0, sqrt(u))
+			box(Vector3(w * lerpf(1.0, top, less), h / STEPS + 0.12, d * lerpf(1.0, 0.1 if top < 0.7 else top, less)), Vector3(0, y + h * (u + v) / 2.0, 0), c if k % 2 else c.darkened(0.07))
+
+
+	## Someone very large, sitting or standing, on a pedestal.
+	func _giant(o: Dictionary) -> void:
+		var h: float = o["tall"]
+		var c: Color = o["color"]
+		var foot: float = o.get("foot", h * 0.2)
+		tube(h * 0.36, h * 0.3, foot, Vector3(0, foot / 2.0, 0), o.get("stone", STONE), 16)
+		var s := h - foot
+		if o.get("sits", true):
+			ball(Vector3(s * 0.86, s * 0.3, s * 0.56), Vector3(0, foot + s * 0.13, s * 0.06), c)
+			ball(Vector3(s * 0.56, s * 0.66, s * 0.4), Vector3(0, foot + s * 0.42, 0), c)
+			for x: float in [-1.0, 1.0]:
+				beam(Vector3(x * s * 0.25, foot + s * 0.58, 0), Vector3(x * s * 0.3, foot + s * 0.3, s * 0.12), s * 0.07, c, 8)
+				beam(Vector3(x * s * 0.3, foot + s * 0.3, s * 0.12), Vector3(x * s * 0.06, foot + s * 0.26, s * 0.26), s * 0.055, c, 8)
+			ball(Vector3(s * 0.23, s * 0.28, s * 0.24), Vector3(0, foot + s * 0.84, s * 0.02), c)
+			ball(Vector3(s * 0.12, s * 0.12, s * 0.12), Vector3(0, foot + s * 0.98, 0), c.darkened(0.12))
+			return
+		tube(s * 0.13, s * 0.1, s * 0.5, Vector3(0, foot + s * 0.25, 0), c, 10)
+		ball(Vector3(s * 0.26, s * 0.42, s * 0.18), Vector3(0, foot + s * 0.62, 0), c)
+		ball(Vector3(s * 0.12, s * 0.15, s * 0.13), Vector3(0, foot + s * 0.88, 0), c)
+		if o.get("wings", false):
+			box(Vector3(s * 2.6, s * 0.28, s * 0.05), Vector3(0, foot + s * 0.68, -s * 0.05), c)
+		else:
+			for x: float in [-1.0, 1.0]:
+				beam(Vector3(x * s * 0.1, foot + s * 0.76, 0), Vector3(x * s * 0.3, foot + s * (0.96 if x > 0.0 else 0.5), s * 0.08), s * 0.035, c, 7)
+
+
+	## A temple like a mountain: terraces with towers like buds.
+	func _templemount(o: Dictionary) -> void:
+		var h: float = o["tall"]
+		var w: float = o["wide"]
+		var c: Color = o["color"]
+		var bud := func(at: Vector3, tall: float, r: float) -> void:
+			box(Vector3(r * 1.7, tall * 0.3, r * 1.7), at + Vector3(0, tall * 0.15, 0), c)
+			for k in 6:
+				var u := k / 6.0
+				tube(r * (1.0 - u * u * 0.8), r * (0.92 - u * u * 0.8), tall * 0.12, at + Vector3(0, tall * (0.36 + k * 0.1), 0), c if k % 2 else c.darkened(0.1), 10)
+			tube(r * 0.24, 0.1, tall * 0.1, at + Vector3(0, tall * 0.95, 0), c.darkened(0.15), 6)
+		for i in 3:
+			box(Vector3(w * (1.0 - i * 0.24), h * 0.12, w * (1.0 - i * 0.24)), Vector3(0, h * 0.12 * (i + 0.5), 0), c.darkened(0.06 * (i % 2)))
+			box(Vector3(w * (1.02 - i * 0.24), h * 0.02, w * (1.02 - i * 0.24)), Vector3(0, h * 0.12 * (i + 1), 0), c.lightened(0.08))
+			for k in 4:
+				var way := Vector3(sin(k * PI / 2), 0, cos(k * PI / 2)) * w * (0.5 - i * 0.12)
+				box(Vector3(w * 0.09, h * 0.12, w * 0.09), way + Vector3(0, h * 0.12 * (i + 0.5), 0), c.lightened(0.05))
+		for x: float in [-1.0, 1.0]:
+			for z: float in [-1.0, 1.0]:
+				bud.call(Vector3(x * w * 0.21, h * 0.36, z * w * 0.21), h * 0.42, w * 0.055)
+				if o.get("more", false):
+					bud.call(Vector3(x * w * 0.42, h * 0.12, z * w * 0.42), h * 0.3, w * 0.045)
+		bud.call(Vector3(0, h * 0.36, 0), h * 0.64, w * 0.085)
+
+
+	## A front with columns on every floor, and little behind it.
+	func _facade(o: Dictionary) -> void:
+		var w: float = o["wide"]
+		var h: float = o["tall"]
+		var c: Color = o["color"]
+		var floors := int(o.get("floors", 2))
+		var deep: float = o.get("deep", 5.0)
+		var y := 1.5
+		var each := (h - y) / (floors + 0.35)
+		box(Vector3(w * 1.06, 3.0, deep + 5.0), Vector3(0, 0, 0.5), c.darkened(0.1))
+		for f in floors:
+			var s := 1.0 - f * float(o.get("less", 0.06))
+			box(Vector3(w * s, each, deep), Vector3(0, y + each / 2.0, -0.5), c.darkened(0.06))
+			for z: float in [-1.0, 1.0]:
+				columns(w * s * 0.94, int(o.get("columns", 8)), each * 0.84, Vector3(0, y, z * (deep / 2.0 + 0.7) - 0.5), w * 0.017, c.lightened(0.06))
+				for k in 5:
+					box(Vector3(w * s * 0.075, each * 0.56, 0.5), Vector3((k - 2) * w * s * 0.2, y + each * 0.34, z * (deep / 2.0 + 0.05) - 0.5), lit(DARK), Vector3.ZERO, shine())
+			box(Vector3(w * s * 1.02, each * 0.12, deep + 2.6), Vector3(0, y + each * 0.92, -0.5), c.lightened(0.1))
+			y += each
+		var last := 1.0 - (floors - 1) * float(o.get("less", 0.06))
+		gable(Vector3(w * last * 0.5, each * 0.35, deep * 0.8), Vector3(0, y + each * 0.17, -0.5), c)
+
+
+	## A giant picture frame.
+	func _frame(o: Dictionary) -> void:
+		var w: float = o["wide"]
+		var h: float = o["tall"]
+		var d: float = o["deep"]
+		var t: float = o["thick"]
+		var c: Color = o["color"]
+		for x: float in [-1.0, 1.0]:
+			box(Vector3(t, h, d), Vector3(x * (w - t) / 2.0, h / 2.0, 0), c)
+			for k in int(h / 9.0):
+				box(Vector3(t * 0.7, 4.0, d + 0.5), Vector3(x * (w - t) / 2.0, 6.0 + k * 9.0, 0), lit(o.get("glass", GLASS)), Vector3.ZERO, shine())
+		for y: float in [h - t / 2.0, t * 0.25]:
+			box(Vector3(w, t if y > t else t * 0.5, d), Vector3(0, y, 0), c)
+		box(Vector3(w * 0.9, t * 0.5, d + 0.5), Vector3(0, h - t / 2.0, 0), lit(o.get("glass", GLASS)), Vector3.ZERO, shine())
+
+
+	## A building like a ring standing on a green hill.
+	func _eye(_o: Dictionary) -> void:
+		for k in 24:
+			var a := TAU * k / 24.0
+			var b := TAU * (k + 1) / 24.0
+			var fat := 10.5 - 3.0 * absf(sin(a))
+			beam(Vector3(cos(a) * 28.0, 44.0 + sin(a) * 23.0, 0), Vector3(cos(b) * 28.0, 44.0 + sin(b) * 23.0, 0), fat, STEEL, 8)
+			box(Vector3(1.4, 7.0, fat * 2.0 + 0.8), Vector3(cos(a) * 28.0, 44.0 + sin(a) * 23.0, 0), lit(GLASS), Vector3(0, 0, a), shine())
+		dome(76.0, 15.0, Vector3.ZERO, Color(0.3, 0.55, 0.28))
+
+
+	## Standing stones, some still carrying others.
+	func _stones(_o: Dictionary) -> void:
+		for i in 24:
+			var a := TAU * i / 24.0
+			if i in [4, 9, 10, 15, 19]:
+				continue
+			var at := Vector3(sin(a), 0, cos(a)) * 15.5
+			box(Vector3(2.1, 4.3, 1.1), at + Vector3(0, 2.15, 0), GREY.darkened(0.05 * (i % 3)), Vector3(0, a, 0))
+			if i % 24 in [0, 1, 2, 5, 6, 11, 12, 20, 21]:
+				var b := a + TAU / 48.0
+				box(Vector3(4.0, 0.9, 1.1), Vector3(sin(b) * 15.4, 4.7, cos(b) * 15.4), GREY.lightened(0.06), Vector3(0, b, 0))
+		for i in 5:
+			var a := PI + (i - 2) * 0.85
+			var at := Vector3(sin(a), 0, cos(a)) * 7.0
+			for x: float in [-1.4, 1.4]:
+				box(Vector3(1.9, 6.4, 1.2), at + Vector3(cos(a) * x, 3.2, -sin(a) * x), GREY, Vector3(0, a, 0))
+			box(Vector3(4.8, 1.1, 1.3), at + Vector3(0, 6.9, 0), GREY.lightened(0.05), Vector3(0, a, 0))
+
+
+	## Three glass flames.
+	func _flames(_o: Dictionary) -> void:
+		for f: Array in [[Vector3(0, 0, 30), 182.0, 0.0], [Vector3(-34, 0, -18), 165.0, 2.1], [Vector3(34, 0, -18), 161.0, 4.2]]:
+			var h: float = f[1]
+			for k in 16:
+				var u := k / 16.0
+				var v := (k + 1) / 16.0
+				var fat := func(t: float) -> float: return 19.0 * sqrt(maxf(1.0 - pow(t, 2.4), 0.0)) * (0.86 + 0.3 * sin(t * PI)) + 0.3
+				var lean := Vector3(sin(f[2]), 0, cos(f[2])) * 16.0 * u * u
+				tube(fat.call(u), fat.call(v), h / 16.0, f[0] + lean + Vector3(0, h * (u + v) / 2.0, 0), lit(Color(0.95, 0.5, 0.2)) if night else (GLASS if k % 2 else GLASS.lightened(0.15)), 12, Vector3.ZERO, shine())
+
+
+	## An island town climbing to an abbey with a spire.
+	func _abbeyrock(_o: Dictionary) -> void:
+		for i in 5:
+			tube(115.0 - i * 18.0, 101.0 - i * 18.0, 13.0, Vector3(0, i * 12.0 + 5.0, 0), GREY.darkened(0.1) if i % 2 else Color(0.36, 0.48, 0.3), 18)
+		for i in 44:
+			var ring := i % 3
+			var a := i * 2.399
+			var r := 104.0 - ring * 17.0
+			var at := Vector3(sin(a) * r, 11.0 + ring * 12.0, cos(a) * r)
+			box(Vector3(9, 11, 8), at + Vector3(0, 3, 0), STONE.darkened(0.06 * (i % 3)), Vector3(0, a, 0))
+			gable(Vector3(9.6, 5, 8.6), at + Vector3(0, 11, 0), SLATE, Vector3(0, a, 0))
+		for i in 28:
+			var a := TAU * i / 28.0
+			box(Vector3(26, 13, 4), Vector3(sin(a) * 114.0, 5, cos(a) * 114.0), GREY, Vector3(0, a, 0))
+			if i % 4 == 0:
+				tube(7, 7, 19, Vector3(sin(a) * 114.0, 7, cos(a) * 114.0), GREY.lightened(0.05), 10)
+		box(Vector3(60, 24, 72), Vector3(0, 70, 0), STONE)
+		windows(60, 72, 60, 80, 2, DARK, 7.0)
+		box(Vector3(18, 26, 66), Vector3(0, 93, 0), STONE.lightened(0.05))
+		gable(Vector3(19, 9, 67), Vector3(0, 110, 0), SLATE)
+		box(Vector3(12, 34, 12), Vector3(0, 107, 0), STONE)
+		tent(12.0, 34.0, Vector3(0, 124, 0), SLATE)
+
+
+	## A white castle with slim round towers under pointed roofs.
+	func _fairycastle(o: Dictionary) -> void:
+		var c: Color = o["color"]
+		var roof: Color = o["roof"]
+		var one := func(at: Vector3, r: float, tall: float) -> void:
+			tube(r, r, tall + 8.0, at + Vector3(0, tall / 2.0 - 4.0, 0), c, 12)
+			tube(r * 1.2, r * 1.2, 2.0, at + Vector3(0, tall, 0), c.lightened(0.1), 12)
+			tube(r * 1.25, 0.1, r * 3.2, at + Vector3(0, tall + 1.0 + r * 1.6, 0), roof, 12)
+			for y: float in [0.45, 0.7, 0.9]:
+				box(Vector3(1.0, 2.0, r * 2.1), at + Vector3(0, tall * y, 0), lit(DARK), Vector3.ZERO, shine())
+		box(Vector3(21, 40, 46), Vector3(0, 16, -16), c)
+		windows(21, 46, 6, 34, 4, DARK, 5.0, true, Vector3(0, 0, -16))
+		gable(Vector3(22, 13, 47), Vector3(0, 42, -16), roof)
+		box(Vector3(14, 30, 34), Vector3(-12, 11, 22), c)
+		windows(14, 34, 5, 24, 3, DARK, 5.0, true, Vector3(-12, 0, 22))
+		gable(Vector3(15, 8, 35), Vector3(-12, 30, 22), roof)
+		box(Vector3(26, 22, 14), Vector3(6, 7, 44), BRICK.lightened(0.15))
+		box(Vector3(5, 9, 15), Vector3(6, 4, 44), DARK)
+		one.call(Vector3(-11, 0, 0), 4.4, 65.0)
+		one.call(Vector3(11, 0, -38), 4.0, 50.0)
+		one.call(Vector3(-11, 0, -38), 3.6, 46.0)
+		one.call(Vector3(11, 0, 6), 3.4, 44.0)
+		for x: float in [-7.0, 19.0]:
+			one.call(Vector3(x, 0, 48), 3.8, 24.0)
+
+
+	## A lone rock like a tree stump, grooved from top to bottom.
+	func _stump(o: Dictionary) -> void:
+		var h: float = o["tall"]
+		var r: float = float(o["wide"]) / 2.0
+		tube(r, r * 0.72, h * 0.3, Vector3(0, h * 0.15, 0), Color(0.5, 0.46, 0.4), 16)
+		tube(r * 0.62, r * 0.36, h * 0.7, Vector3(0, h * 0.65, 0), o["color"], 14)
+		for i in 26:
+			var a := TAU * i / 26.0
+			var way := Vector3(sin(a), 0, cos(a)) * r
+			beam(way * 0.63 + Vector3(0, h * 0.28, 0), way * 0.365 + Vector3(0, h * 0.99, 0), r * 0.05, Color(o["color"]).darkened(0.08 + 0.08 * (i % 2)), 5)
+
+
+	## Water shot straight up, drifting off at the top.
+	func _jet(o: Dictionary) -> void:
+		var h: float = o["tall"]
+		tube(1.0, 2.4, h * 0.8, Vector3(0, h * 0.4, 0), Color(0.93, 0.97, 1.0), 8, Vector3.ZERO, 0.5)
+		for k in 16:
+			var u := k / 15.0
+			ball(Vector3(5.0 + u * 11.0, 26.0 - u * 6.0, 4.0 + u * 5.0), Vector3(u * u * 24.0, h * (0.92 - u * 0.62), 0), Color(0.93, 0.97, 1.0), Vector3(0, 0, -0.25 * u), 0.5)
