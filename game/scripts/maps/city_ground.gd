@@ -21,6 +21,9 @@ const LAP := 0.015         ## tiles reach this far into each other, or pinholes 
 const REACH := 30.0        ## the ground eases from the streets' height into the land's over this distance
 
 
+const FOLD := 0.015                  ## how much steeper a road may get from one flat piece to the next
+
+
 class Street:
 	var line := PackedVector2Array()
 	var runs := PackedFloat32Array()    ## how far along each point of the line is
@@ -59,6 +62,22 @@ class Street:
 		var i := mini(int(f), tall.size() - 2)
 		return lerpf(tall[i], tall[i + 1], f - i)
 
+	## Cuts the surface about every meter where it folds, so a crest looks round. Everywhere else long pieces do.
+	func finer() -> void:
+		var tilt := func(i: int) -> float: return (rise(stops[i + 1]) - rise(stops[i])) / maxf(stops[i + 1] - stops[i], 0.05)
+		var out := PackedFloat32Array()
+		for i in stops.size() - 1:
+			out.append(stops[i])
+			var run := stops[i + 1] - stops[i]
+			var here: float = tilt.call(i)
+			var fold := maxf(absf(here - tilt.call(i - 1)) if i else 0.0, absf(here - tilt.call(i + 1)) if i < stops.size() - 2 else 0.0)
+			if fold > FOLD and run > 1.5:
+				var many := roundi(run)
+				for k in range(1, many):
+					out.append(stops[i] + run * k / many)
+		out.append(stops[-1])
+		stops = out
+
 	func at(s: float) -> Vector2:
 		s = clampf(s, 0.0, long)
 		var i := clampi(runs.bsearch(s) - 1, 0, line.size() - 2)
@@ -95,7 +114,7 @@ var waters: Array = []      ## [shape without holes, height]
 var _wet := {}              ## the same by tile
 
 var spots: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
-var ups: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()]   ## which way the first corners of the roads and sidewalks face: those of the strips
+var ups: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()]   ## which way the corners of the roads and the first ones of the sidewalks face: those of the strips
 var _tile := Rect2()        ## the one being laid
 var splits := 0            ## tiles that had to be split because of a hole
 var cut_tiles := 0
@@ -271,6 +290,8 @@ func begin() -> void:
 	for s in streets:
 		if halted:
 			return
+		if s.race:
+			s.finer()
 		_lay_strip(s)
 	var found := {}
 	for i in route.size():
@@ -323,6 +344,7 @@ func work_all() -> void:
 	for part in parts:
 		for kind in spots.size():
 			spots[kind].append_array(part.spots[kind])
+		ups[ROAD].append_array(part.ups[ROAD])
 		splits += part.splits
 		cut_tiles += part.cut_tiles
 	_next = _queue.size()
@@ -908,6 +930,12 @@ func _fill(kind: int, shape: PackedVector2Array, up: float, again := true) -> vo
 	var into := spots[kind]
 	for i in order:
 		into.append(tall[i])
+	if kind == ROAD:
+		var faces := _faces(ring, tall)
+		var known := ups[ROAD]
+		for i in order:
+			known.append(faces[i])
+		ups[ROAD] = known
 	if kind == GRASS or kind == YARD:
 		# A skirt where it meets a street. The two have their corners at different places, so on slopes and bends
 		# their edges drift a few centimeters apart, and this is what shows through. It starts a little higher than
@@ -919,6 +947,54 @@ func _fill(kind: int, shape: PackedVector2Array, up: float, again := true) -> vo
 			if not _on_side(ring[i], ring[k]):
 				into.append_array([tall[i] + rim, tall[k] + rim, tall[k] - low, tall[i] + rim, tall[k] - low, tall[i] - low])
 	spots[kind] = into
+
+
+## Which way the road faces at each corner of a piece. Lit as flat triangles, sloping junctions look folded.
+func _faces(ring: PackedVector2Array, tall: PackedVector3Array) -> PackedVector3Array:
+	const REACHED := 1.5
+	var out := PackedVector3Array()
+	# Most pieces are one plane, and then all corners face the way it does.
+	var mid := Vector3.ZERO
+	for p in tall:
+		mid += p
+	mid /= tall.size()
+	var xx := 0.0
+	var xz := 0.0
+	var zz := 0.0
+	var xy := 0.0
+	var zy := 0.0
+	for p in tall:
+		var d := p - mid
+		xx += d.x * d.x
+		xz += d.x * d.z
+		zz += d.z * d.z
+		xy += d.x * d.y
+		zy += d.z * d.y
+	var area := xx * zz - xz * xz
+	if area > 0.01:
+		var face := Vector3((xz * zy - zz * xy) / area, 1.0, (xz * xy - xx * zy) / area)
+		var off := 0.0
+		for p in tall:
+			off = maxf(off, absf((p - mid).dot(face)))
+		if off < 0.03:
+			out.resize(ring.size())
+			out.fill(face.normalized())
+			return out
+	for p in ring:
+		var here := ground(p)
+		var up := Vector3(0, REACHED * 2.0, 0)
+		for axis in 2:
+			var off := Vector2.ZERO
+			off[axis] = REACHED
+			var one := ground(p - off) - here
+			var two := here - ground(p + off)
+			# Beside a ledge only the side the road is on counts.
+			if absf(one - two) > 0.35:
+				one = one if absf(one) < absf(two) else two
+				two = one
+			up[axis * 2] = one + two
+		out.append(up.normalized())
+	return out
 
 
 ## Whether an edge runs along the side of the tile.
