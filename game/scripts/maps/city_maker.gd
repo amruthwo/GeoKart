@@ -105,6 +105,7 @@ var _cuts: Array = []
 var _closures: Array = []
 var _buildings: Array = []
 var _monuments: Array = []
+var _sea := -0.4
 var _taken: Array[PackedVector2Array] = []   ## where they stand
 var missing: Array = []                      ## famous buildings there was no room for
 var _cafes := {}               ## cafes and bus stops by where they are
@@ -748,7 +749,7 @@ func _drop_towers(_n: int) -> void:
 	var cut := PackedFloat32Array()
 	for i in tall.size():
 		var high := roofs[i] / maxf(covered[i], 0.01)
-		cut.append(clampf(tall[i] - low[i], 0.0, high * lerpf(0.3, 1.0, smoothstep(12.0, 45.0, high)) * smoothstep(0.03, 0.15, covered[i])))
+		cut.append((tall[i] - low[i]) * 0.85 if place.get("flat", false) else clampf(tall[i] - low[i], 0.0, high * lerpf(0.3, 1.0, smoothstep(12.0, 45.0, high)) * smoothstep(0.03, 0.15, covered[i])))
 	cut = _over(cut, cols, 1, soften)
 	for y in _land_rows:
 		for x in ground.land_cols:
@@ -1523,6 +1524,14 @@ func _pour_water() -> void:
 	var boxes: Array[Rect2] = []
 	var level := PackedFloat32Array()
 	var shore := PackedFloat32Array()
+	var at_sea := {}
+	# Where the race dives under a bridge, the sea has to be lower still.
+	for r: Array in _route:
+		var c: Chain = r[0]
+		var s := 0.0
+		while s < c.long:
+			_sea = minf(_sea, c.rise(s) - 1.6)
+			s += 5.0
 	var edges: Array[PackedVector2Array] = []
 	for w: Array in bodies:
 		var box := Rect2(w[0][0], Vector2.ZERO)
@@ -1557,8 +1566,9 @@ func _pour_water() -> void:
 	for i in bodies.size():
 		if level[i] == INF:
 			level[i] = shore[i]
-		if level[i] < 1.6:      # the sea itself lies at -0.4
-			level[i] = 0.95
+		if level[i] < 1.6:
+			level[i] = _sea + 1.35
+			at_sea[i] = true
 	var squares := {}
 	for p in _lap_dots:
 		var mid := Vector2i((p / CELL).floor())
@@ -1572,20 +1582,20 @@ func _pour_water() -> void:
 		for t: Vector2i in squares:
 			var r := Rect2(Vector2(t) * CELL, Vector2(CELL, CELL))
 			if boxes[i].intersects(r):
-				_cut_water(r, bodies[i], level[i] if level[i] < INF else ground.land_at(r.get_center()))
+				_cut_water(r, bodies[i], level[i] if level[i] < INF else ground.land_at(r.get_center()), at_sea.has(i))
 
 
-func _cut_water(r: Rect2, body: Array, y: float) -> void:
+func _cut_water(r: Rect2, body: Array, y: float, sea: bool) -> void:
 	var some: Array[PackedVector2Array] = Geometry2D.intersect_polygons(CityGround._square(r), body[0])
 	for hole: PackedVector2Array in body[1]:
 		some = CityGround._without(some, hole)
 	if CityGround._holed(some) and r.size.x > 2.0:
 		for k in 4:
-			_cut_water(Rect2(r.position + r.size / 2.0 * Vector2(k % 2, k / 2), r.size / 2.0), body, y)
+			_cut_water(Rect2(r.position + r.size / 2.0 * Vector2(k % 2, k / 2), r.size / 2.0), body, y, sea)
 		return
 	for s in some:
 		if not Geometry2D.is_polygon_clockwise(s) and _area(s) > 0.5:
-			ground.add_water(s, (y if y < 1.0 else maxf(y, ground.land_at(r.get_center()) - 5.0)) - 1.3)     # rivers run downhill, the sea is flat
+			ground.add_water(s, (y if sea else maxf(y, ground.land_at(r.get_center()) - 5.0)) - 1.3)     # rivers run downhill, the sea is flat
 
 
 ## How far a point is from the nearest curb and from the nearest row of houses; below 0 is inside.
@@ -2597,7 +2607,7 @@ func _finish(_n: int) -> void:
 			var d := to_lap(p)
 			var kind := 3 if d < SEEN - 41.0 else 2 if h < 0.8 else 0
 			kinds.append(kind)
-			heights.append(-6.0 if kind == 2 else _r(h - (2.2 if d < SEEN - 9.0 else 0.2), 0.1))
+			heights.append(_sea - 5.6 if kind == 2 else _r(h - (2.2 if d < SEEN - 9.0 else 0.2), 0.1))
 	var landmarks := []
 	for l: Array in place.get("landmarks", []):
 		landmarks.append({"kind": l[0], "x": _r(l[1].x, 0.1), "z": _r(l[1].y, 0.1), "y": _r(ground.ground(l[1]), 0.1), "r": l[2], "yaw": l[3]})
@@ -2609,7 +2619,7 @@ func _finish(_n: int) -> void:
 				best = i
 		turn_at.append(roundi(_run[best]))
 	turn_at.sort()
-	var city := {"theme": "real", "region": place["region"], "look": "day", "sea": -0.4,
+	var city := {"theme": "real", "region": place["region"], "look": "day", "sea": _r(_sea),
 		"ground": {"x": _r(box.position.x, 0.1), "z": _r(box.position.y, 0.1), "cell": LAND_CELL, "cols": cols, "h": heights, "g": kinds},
 		"buildings": _buildings, "trees": _trees, "signs": [], "props": [], "streets": [], "flowers": [], "landmarks": landmarks}
 	var spans := _spans()
