@@ -345,6 +345,9 @@ func _ground(p: Vector2) -> float:
 	var from: Variant = _near.get(Vector2i((p / HASH).floor()))
 	var inside := PackedInt32Array()
 	var depths := PackedFloat32Array()
+	var apart := PackedFloat32Array()
+	var between := 0.0
+	var latest := -2
 	var under := 0.0
 	var under_y := 0.0
 	for pass_nr in 2:
@@ -368,13 +371,31 @@ func _ground(p: Vector2) -> float:
 				if blend > 0.0 and s.race and d < race_d:
 					race_d = d
 					race_i = i
+				if not inside.is_empty() and _seg_street[inside[-1]] == _seg_street[i]:
+					between = maxf(between, 0.0 if d >= 0.0 or i > latest + 1 else p.distance_to(a) - s.row)
+				latest = i
 				if d < 0.0 and blend > 0.0 and not s.race:
 					if inside.is_empty() or _seg_street[inside[-1]] != _seg_street[i]:
 						inside.append(i)
 						depths.append(d)
+						apart.append(1.0)
+						between = d
+					elif d > between:
+						between = d
+					elif between - minf(depths[-1], d) > 0.01 and between - depths[-1] > 0.01 and between - d > 0.01:
+						# The street comes back in a tight bend. Both its legs count, the more clearly they are apart.
+						if d < depths[-1]:
+							apart[-1] *= clampf((between - depths[-1]) / 2.0, 0.0, 1.0)
+							apart.append(1.0)
+						else:
+							apart.append(clampf((between - d) / 2.0, 0.0, 1.0))
+						inside.append(i)
+						depths.append(d)
+						between = d
 					elif d < depths[-1]:
 						inside[-1] = i
 						depths[-1] = d
+						between = d
 			if best_i >= 0:
 				y = _rise_at(best_i, p)
 			# Where side streets lie over each other, one becomes the other bit by bit.
@@ -382,7 +403,7 @@ func _ground(p: Vector2) -> float:
 				var sum := 0.0
 				var all := 0.0
 				for k in inside.size():
-					var weight := depths[k] * depths[k]
+					var weight := depths[k] * depths[k] * apart[k]
 					sum += weight * _rise_at(inside[k], p)
 					all += weight
 				y = sum / all

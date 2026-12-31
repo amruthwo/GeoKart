@@ -1402,15 +1402,19 @@ func _part_stacked(_n: int) -> void:
 	var gone := {}
 	for c in sides:
 		var room := c.row
-		var s := c.level.x + 1.0
-		while s < c.long - c.level.y - 1.0:
+		var s := 1.0
+		while s < c.long - 1.0:
 			var p := c.at(s)
+			var end := s < c.level.x + 1.0 or s > c.long - c.level.y - 1.0
 			for other: Array in there.at(p):
 				var o: Chain = other[0]
 				var i: int = other[1]
+				# Streets that meet there lie over each other at their ends.
+				if end and (o.a == c.a or o.b == c.a or o.a == c.b or o.b == c.b):
+					continue
 				var q := Geometry2D.get_closest_point_to_segment(p, o.line[i], o.line[i + 1])
 				var d := q.distance_to(p) - o.row - 0.3
-				if d < room and absf(o.rise(o.runs[i] + q.distance_to(o.line[i])) - c.rise(s)) > 0.6:
+				if d < room and absf(o.rise(o.runs[i] + q.distance_to(o.line[i])) - c.rise(s)) > (1.5 if end else 0.6):
 					room = d
 			s += 3.0
 		if room < maxf(c.row / 2.0, 3.0):
