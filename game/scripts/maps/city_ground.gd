@@ -319,6 +319,11 @@ func ground(p: Vector2) -> float:
 	return out
 
 
+## The same without remembering it, for when several threads are asking.
+func ground_shared(p: Vector2) -> float:
+	return _ground(Vector2(Vector2i(roundi(p.x * 50.0), roundi(p.y * 50.0))) / 50.0)
+
+
 func _ground(p: Vector2) -> float:
 	var best := 1e9
 	var y := 0.0
@@ -418,7 +423,7 @@ func _lay_strip(s: Street) -> void:
 		one.append_array(two)
 		if Geometry2D.is_polygon_clockwise(one):
 			one.reverse()
-		for part in Geometry2D.offset_polygon(one, -0.04, Geometry2D.JOIN_MITER):
+		for part in Geometry2D.offset_polygon(one, -0.15, Geometry2D.JOIN_MITER):
 			if Geometry2D.is_polygon_clockwise(part):
 				continue
 			var tiles := {}
@@ -606,7 +611,7 @@ func _along_race(shapes: Array[PackedVector2Array], lines: Dictionary) -> Array[
 	var out: Array[PackedVector2Array] = []
 	for band in race:
 		# Both sides overlap a little, or hairlines show between them.
-		var wide := Geometry2D.offset_polygon(band, 0.05, Geometry2D.JOIN_MITER)
+		var wide := Geometry2D.offset_polygon(band, 0.15, Geometry2D.JOIN_MITER)
 		var left: Array[PackedVector2Array] = []
 		for shape in shapes:
 			var rest := Geometry2D.clip_polygons(shape, band)

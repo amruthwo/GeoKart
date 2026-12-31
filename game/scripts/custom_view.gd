@@ -15,17 +15,16 @@ var _sky := Node3D.new()
 var _birds: Array[Node3D] = []
 var _side: SideRoads         ## the streets around the race
 var _details: Details
-var _roof_spots := {}          ## what stands on the roofs
 var _prop_paint: ShaderMaterial
 var _facade := "parts"        ## "parts" builds walls from Walls. Others have a shader to themselves
 var _walls := {}
-var _mark := 2.0              ## what is being drawn, for the wall shaders: 2 for plain parts, 3 for lit signs, 4 for roof tiles
 
 
 func build(source: Track) -> void:
 	_kit = Region.kit(source.city.get("region", "europe"))
 	_kit.merge(Lands.of(source.city).get("kit", {}), true)
 	var region: String = source.city.get("region", "europe")
+	_together = true
 	_facade = _kit.get("facade", "parts")
 	if _facade == "facade" and source.city.get("look", "") != "night":
 		_facade = "parts"   # casino lights are for the night
@@ -126,8 +125,8 @@ func _on_track(at: Vector2, reach: float, low := -INF, high := INF) -> bool:
 
 
 # --- Buildings
-func _add_building(st: SurfaceTool, b: Dictionary) -> void:
-	_home = 1000.0 if _facade == "parts" and b.has("q") else 0.0
+func _add_building(st: Surfaces, b: Dictionary) -> void:
+	st.home = 1000.0 if _facade == "parts" and b.has("q") else 0.0
 	super._add_building(st, b)
 	var points := PackedVector2Array()
 	for i in range(0, b["p"].size(), 2):
@@ -166,12 +165,12 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 		var ends := Color(0.86, 0.8, 0.7) * tone.v
 		if _facade != "victorian":
 			ends = Color(b["t"][0], b["t"][1], b["t"][2]) * dark
-		_mark = 4.0
+		st.mark = 4.0
 		if _fits(points, along, across, low, high):
 			_roof(st, along, across, low - Vector2.ONE * over, high + Vector2.ONE * over, top - 0.1, rise, style != "gable", tone, ends)
 		else:
 			_cut_roof(st, points, along, across, low - Vector2.ONE * over, high + Vector2.ONE * over, over, top - 0.1, rise, style != "gable", tone, ends)
-		_mark = 2.0
+		st.mark = 2.0
 	elif boxy and minf(size.x, size.y) > 7.0:
 		# Flat roofs get a stair house, and in the city a water tank.
 		var c := (low + high) / 2.0 + size * 0.18
@@ -197,31 +196,31 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 		var kind: String = roofs[int(float(b["s"]) * 991.0) % roofs.size()]
 		if not tiled or kind in ["solar", "dish"]:
 			var up := minf(minf(size.x, size.y) * pitch, 4.5) - 0.4 if tiled else 0.0
-			if not _roof_spots.has(kind):
-				_roof_spots[kind] = [] as Array[Transform3D]
-			_roof_spots[kind].append(Transform3D(Basis(Vector3.UP, atan2(along.x, along.y)), Vector3(p.x, top + up, p.y)))
+			if not st.roof_spots.has(kind):
+				st.roof_spots[kind] = [] as Array[Transform3D]
+			st.roof_spots[kind].append(Transform3D(Basis(Vector3.UP, atan2(along.x, along.y)), Vector3(p.x, top + up, p.y)))
 
 
-func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, up: Vector3, tone: Color, uv_a := Vector2.ZERO, uv_b := Vector2.ZERO, uv_c := Vector2.ZERO) -> void:
+func _tri(st: Surfaces, a: Vector3, b: Vector3, c: Vector3, up: Vector3, tone: Color, uv_a := Vector2.ZERO, uv_b := Vector2.ZERO, uv_c := Vector2.ZERO) -> void:
 	st.set_color(Color(tone.r, tone.g, tone.b, 0.5))
 	st.set_normal(up)
-	st.set_uv2(Vector2(10, _mark))
-	for v: Array in [[a, uv_a], [b, uv_b], [c, uv_c]]:
-		st.set_uv(v[1])
-		st.add_vertex(v[0])
+	st.set_uv2(Vector2(10, st.mark))
+	st.tri(a, b, c, uv_a, uv_b, uv_c)
 
 
-func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, up: Vector3, tone: Color) -> void:
+func _quad(st: Surfaces, a: Vector3, b: Vector3, c: Vector3, d: Vector3, up: Vector3, tone: Color) -> void:
 	var wide := a.distance_to(b)
 	# Measured square to the bottom edge, so tiles run straight up slanted roofs too.
 	var x := (b - a) / maxf(wide, 0.001)
 	var uv_c := Vector2((c - a).dot(x), ((c - a) - x * (c - a).dot(x)).length())
 	var uv_d := Vector2((d - a).dot(x), ((d - a) - x * (d - a).dot(x)).length())
-	_tri(st, a, b, c, up, tone, Vector2.ZERO, Vector2(wide, 0), uv_c)
-	_tri(st, a, c, d, up, tone, Vector2.ZERO, uv_c, uv_d)
+	st.set_color(Color(tone.r, tone.g, tone.b, 0.5))
+	st.set_normal(up)
+	st.set_uv2(Vector2(10, st.mark))
+	st.quad(a, b, c, d, Vector2.ZERO, Vector2(wide, 0), uv_c, uv_d)
 
 
-func _roof(st: SurfaceTool, u: Vector2, v: Vector2, low: Vector2, high: Vector2, y: float, rise: float, hip: bool, tone: Color, ends: Color) -> void:
+func _roof(st: Surfaces, u: Vector2, v: Vector2, low: Vector2, high: Vector2, y: float, rise: float, hip: bool, tone: Color, ends: Color) -> void:
 	if high.x - low.x < high.y - low.y:
 		# Run the ridge along the longer side.
 		var t := u
@@ -249,7 +248,7 @@ func _roof(st: SurfaceTool, u: Vector2, v: Vector2, low: Vector2, high: Vector2,
 	var wide := high.y - low.y
 	var tip := Vector2(wide / 2.0, Vector2(inset, rise).length())
 	if not hip:
-		_mark = 2.0
+		st.mark = 2.0
 	_tri(st, c1, c2, r1, (Vector3.UP * 0.6 + side).normalized(), tone if hip else ends, Vector2.ZERO, Vector2(wide, 0), tip)
 	_tri(st, c3, c0, r0, (Vector3.UP * 0.6 - side).normalized(), tone if hip else ends, Vector2.ZERO, Vector2(wide, 0), tip)
 
@@ -267,7 +266,7 @@ static func _fits(points: PackedVector2Array, u: Vector2, v: Vector2, low: Vecto
 
 
 ## The same roof cut to the shape of the building, with the walls carried up to meet it.
-func _cut_roof(st: SurfaceTool, points: PackedVector2Array, u: Vector2, v: Vector2, low: Vector2, high: Vector2, over: float, y: float, rise: float, hip: bool, tone: Color, ends: Color) -> void:
+func _cut_roof(st: Surfaces, points: PackedVector2Array, u: Vector2, v: Vector2, low: Vector2, high: Vector2, over: float, y: float, rise: float, hip: bool, tone: Color, ends: Color) -> void:
 	if high.x - low.x < high.y - low.y:
 		var t := u
 		u = v
@@ -308,14 +307,14 @@ func _cut_roof(st: SurfaceTool, points: PackedVector2Array, u: Vector2, v: Vecto
 		for piece in Geometry2D.intersect_polygons(side[0], edge):
 			var uv := func(p: Vector2) -> Vector2:
 				return Vector2(absf((p - foot).dot(Vector2(climb.y, climb.x))), (p - foot).dot(climb) * slope)
-			_mark = 4.0
+			st.mark = 4.0
 			var order := Geometry2D.triangulate_polygon(piece)
 			for i in range(0, order.size(), 3):
 				var a := piece[order[i]]
 				var b := piece[order[i + 1]]
 				var c := piece[order[i + 2]]
 				_tri(st, place.call(a), place.call(b), place.call(c), up, tone, uv.call(a), uv.call(b), uv.call(c))
-			_mark = 2.0
+			st.mark = 2.0
 			for i in piece.size():
 				var a := piece[i]
 				var b := piece[(i + 1) % piece.size()]
@@ -340,7 +339,7 @@ static func _on_edge(at: Vector2, edge: PackedVector2Array) -> bool:
 	return false
 
 
-func _block(st: SurfaceTool, u: Vector2, v: Vector2, c: Vector2, size: Vector2, y: float, tall: float, tone: Color) -> void:
+func _block(st: Surfaces, u: Vector2, v: Vector2, c: Vector2, size: Vector2, y: float, tall: float, tone: Color) -> void:
 	var p := PackedVector3Array()
 	for k: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		var q := u * (c.x + k.x * size.x / 2.0) + v * (c.y + k.y * size.y / 2.0)
@@ -354,7 +353,7 @@ func _block(st: SurfaceTool, u: Vector2, v: Vector2, c: Vector2, size: Vector2, 
 
 
 ## A balcony on every floor above the shops, on walls that face the road.
-func _balconies(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
+func _balconies(st: Surfaces, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
 	var tone := Color(b["t"][0], b["t"][1], b["t"][2]).lightened(0.35) * dark
 	var middle := Vector2.ZERO
 	for p in points:
@@ -385,7 +384,7 @@ func _balconies(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dict
 
 
 ## Walls that face the road, each with a way to place things on it: [meters long, windows across, meters per
-## window, outward, along, a function from (along, up, out) to a point].
+## window, outward, along, a function from (along, up, out) to a point, the wall's lower corner].
 func _fronts(points: PackedVector2Array, way: float, b: Dictionary) -> Array[Array]:
 	var middle := Vector2.ZERO
 	for p in points:
@@ -406,25 +405,44 @@ func _fronts(points: PackedVector2Array, way: float, b: Dictionary) -> Array[Arr
 		var d := Vector3(dir.x, 0, dir.y)
 		var count := roundi(run / bay)
 		found.append([run, count, run / count, o, d, func(along: float, up: float, far: float) -> Vector3:
-			return Vector3(a.x, ground + up, a.y) + d * along + o * far])
+			return Vector3(a.x, ground + up, a.y) + d * along + o * far, Vector3(a.x, ground, a.y)])
 	return found
 
 
 ## The front, top, bottom and sides of a box standing out from a wall.
-func _ledge(st: SurfaceTool, wall: Array, x: float, wide: float, y: float, tall: float, from: float, to: float, tone: Color) -> void:
-	var at: Callable = wall[5]
+func _ledge(st: Surfaces, wall: Array, x: float, wide: float, y: float, tall: float, from: float, to: float, tone: Color) -> void:
 	var o: Vector3 = wall[3]
 	var d: Vector3 = wall[4]
-	_quad(st, at.call(x, y, to), at.call(x + wide, y, to), at.call(x + wide, y + tall, to), at.call(x, y + tall, to), o, tone)
-	_quad(st, at.call(x, y + tall, from), at.call(x + wide, y + tall, from), at.call(x + wide, y + tall, to), at.call(x, y + tall, to), Vector3.UP, tone)
-	_quad(st, at.call(x, y, from), at.call(x + wide, y, from), at.call(x + wide, y, to), at.call(x, y, to), Vector3.DOWN, tone.darkened(0.25))
-	for s: float in [0.0, 1.0]:
-		var e := x + wide * s
-		_quad(st, at.call(e, y, from), at.call(e, y, to), at.call(e, y + tall, to), at.call(e, y + tall, from), d * (s * 2.0 - 1.0), tone.darkened(0.12))
+	# There are tens of thousands of these in a city, so the corners are worked out right here.
+	var left: Vector3 = wall[6] + d * x
+	var right := left + d * wide
+	var low := Vector3(0, y, 0)
+	var high := Vector3(0, y + tall, 0)
+	var back := o * from
+	var front := o * to
+	var deep := to - from
+	var flat := Vector2(wide, 0)
+	var side := Vector2(deep, 0)
+	st.set_uv2(Vector2(10, st.mark))
+	st.set_color(Color(tone.r, tone.g, tone.b, 0.5))
+	st.set_normal(o)
+	st.quad(left + low + front, right + low + front, right + high + front, left + high + front, Vector2.ZERO, flat, Vector2(wide, tall), Vector2(0, tall))
+	st.set_normal(Vector3.UP)
+	st.quad(left + high + back, right + high + back, right + high + front, left + high + front, Vector2.ZERO, flat, Vector2(wide, deep), Vector2(0, deep))
+	var under := tone.darkened(0.25)
+	st.set_color(Color(under.r, under.g, under.b, 0.5))
+	st.set_normal(Vector3.DOWN)
+	st.quad(left + low + back, right + low + back, right + low + front, left + low + front, Vector2.ZERO, flat, Vector2(wide, deep), Vector2(0, deep))
+	var shade := tone.darkened(0.12)
+	st.set_color(Color(shade.r, shade.g, shade.b, 0.5))
+	st.set_normal(-d)
+	st.quad(left + low + back, left + low + front, left + high + front, left + high + back, Vector2.ZERO, side, Vector2(deep, tall), Vector2(0, tall))
+	st.set_normal(d)
+	st.quad(right + low + back, right + low + front, right + high + front, right + high + back, Vector2.ZERO, side, Vector2(deep, tall), Vector2(0, tall))
 
 
 ## Iron balconies on a few windows, flower boxes, and plain canvas awnings.
-func _dress_provence(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
+func _dress_provence(st: Surfaces, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
 	var seed := int(float(b["s"]) * 997.0)
 	var tall := float(b["h"]) - float(b["b"])
 	var canvas: Color = ([Color(0.93, 0.88, 0.76), Color(0.62, 0.24, 0.22), Color(0.86, 0.68, 0.36), Color(0.36, 0.48, 0.42)][seed % 4] as Color) * dark
@@ -466,7 +484,7 @@ func _japan_kind(b: Dictionary) -> int:
 
 ## Tiled eaves and door curtains on wooden houses, long balconies on apartments, air conditioners on
 ## everything, and upright signs over the shops.
-func _dress_japan(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
+func _dress_japan(st: Surfaces, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
 	var seed := int(float(b["s"]) * 997.0)
 	var kind := _japan_kind(b)
 	var tall := float(b["h"]) - float(b["b"])
@@ -482,9 +500,9 @@ func _dress_japan(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 		if kind == 0:
 			# A narrow tiled roof between the floors.
 			var tiles := (_kit["tiles"] as Color) * dark
-			_mark = 4.0
+			st.mark = 4.0
 			_quad(st, at.call(-0.2, 2.55, 1.05), at.call(run + 0.2, 2.55, 1.05), at.call(run + 0.2, 3.05, 0.0), at.call(-0.2, 3.05, 0.0), (Vector3.UP + o * 0.45).normalized(), tiles)
-			_mark = 2.0
+			st.mark = 2.0
 			_quad(st, at.call(-0.2, 2.42, 1.05), at.call(run + 0.2, 2.42, 1.05), at.call(run + 0.2, 2.55, 1.05), at.call(-0.2, 2.55, 1.05), o, tiles.darkened(0.3))
 			# A split curtain over one door.
 			var cloth: Color = ([Color(0.16, 0.22, 0.42), Color(0.62, 0.16, 0.14), Color(0.2, 0.34, 0.28)][seed % 3] as Color) * dark
@@ -515,7 +533,7 @@ func _dress_japan(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 					_ledge(st, wall, mid + 0.4, 0.44, y + 0.19, 0.42, 0.38, 0.39, Color(0.42, 0.45, 0.48) * dark)
 		if kind < 3:
 			continue
-		_mark = 3.0
+		st.mark = 3.0
 		# One long board above the shops, and upright signs at one end.
 		var board: Color = bright[seed % 5]
 		_ledge(st, wall, 0.2, run - 0.4, 2.42, 0.62, 0.0, 0.2, board * maxf(dark, 0.8))
@@ -523,11 +541,11 @@ func _dress_japan(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 		for j in mini(int(run / 0.8) - 1, 7):
 			_glyph(st, wall, 0.7 + j * 0.62, 2.53, 0.4, 0.21, seed + j * 3, ink)
 		_upright(st, wall, 0.35 if seed % 2 else run - 0.6, mini(int((tall - 3.6) / 1.5), 5), seed, bright, dark)
-		_mark = 2.0
+		st.mark = 2.0
 
 
 ## Signs stacked up at right angles to the wall, with the writing on the sides where drivers can see it.
-func _upright(st: SurfaceTool, wall: Array, x: float, signs: int, seed: int, bright: Array[Color], dark: float) -> void:
+func _upright(st: Surfaces, wall: Array, x: float, signs: int, seed: int, bright: Array[Color], dark: float) -> void:
 	var at: Callable = wall[5]
 	for j in signs:
 		var tone: Color = bright[(seed + j * 2 + 1) % bright.size()]
@@ -548,7 +566,7 @@ static func _luck(seed: int, spot: int) -> float:
 
 
 ## A railing: a top rail with bars under it.
-func _rail(st: SurfaceTool, wall: Array, x: float, wide: float, y: float, far: float, tone: Color, gap := 0.24) -> void:
+func _rail(st: Surfaces, wall: Array, x: float, wide: float, y: float, far: float, tone: Color, gap := 0.24) -> void:
 	var at: Callable = wall[5]
 	_ledge(st, wall, x, wide, y + 0.85, 0.06, far - 0.06, far, tone)
 	var bars := maxi(int(wide / gap), 2)
@@ -558,7 +576,7 @@ func _rail(st: SurfaceTool, wall: Array, x: float, wide: float, y: float, far: f
 
 
 ## Everything that sticks out of a wall, as listed for this region in Walls.PARTS.
-func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
+func _dress_parts(st: Surfaces, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
 	var w := _walls
 	var seed := int(float(b["s"]) * 9973.0)
 	var tall := float(b["h"]) - float(b["b"])
@@ -600,9 +618,9 @@ func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 				_ledge(st, wall, 0.35 + k * 0.95, 0.17, tall - 0.62, 0.17, 0.0, 0.42, Color(0.4, 0.27, 0.18) * dark)
 		if porch:
 			var roof: Color = (_kit["tiles"] as Color) * dark
-			_mark = 4.0
+			st.mark = 4.0
 			_quad(st, at.call(-0.1, 2.5, 1.7), at.call(run + 0.1, 2.5, 1.7), at.call(run + 0.1, 2.95, 0.0), at.call(-0.1, 2.95, 0.0), (Vector3.UP + o * 0.25).normalized(), roof)
-			_mark = 2.0
+			st.mark = 2.0
 			_ledge(st, wall, -0.1, run + 0.2, 2.36, 0.15, 1.6, 1.7, trim)
 			for k in count + 1:
 				_ledge(st, wall, clampf(k * each, 0.0, run - 0.14), 0.14, 0.0, 2.4, 1.52, 1.66, trim)
@@ -655,12 +673,12 @@ func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 			elif _luck(seed, spot + 21) < w["boards"] and _headroom(at.call(mid - 1.15, 2.36, 0.2), at.call(mid + 1.15, 2.36, 0.2)):
 				var board: Color = bright[(seed + k * 3) % 5].lerp(paint, 0.35)
 				var ink := Color(0.2, 0.2, 0.26) if board.get_luminance() > 0.55 else Color(0.97, 0.95, 0.88)
-				_mark = 3.0
+				st.mark = 3.0
 				_ledge(st, wall, mid - 1.15, 2.3, 2.36, 0.46, 0.0, 0.16, board * maxf(dark, 0.7))
 				for j in 5:
 					var wide := 0.18 + 0.16 * _luck(seed, spot + j + 30)
 					_quad(st, at.call(mid - 0.95 + j * 0.39, 2.48, 0.17), at.call(mid - 0.95 + j * 0.39 + wide, 2.48, 0.17), at.call(mid - 0.95 + j * 0.39 + wide, 2.68, 0.17), at.call(mid - 0.95 + j * 0.39, 2.68, 0.17), o, ink)
-				_mark = 2.0
+				st.mark = 2.0
 			for level in range(1, levels):
 				var y := level * 2.8
 				var here := spot + level * 101
@@ -695,7 +713,7 @@ func _dress_parts(st: SurfaceTool, points: PackedVector2Array, way: float, b: Di
 
 
 ## Washing on a line.
-func _wash(st: SurfaceTool, wall: Array, mid: float, y: float, far: float, pick: int, bright: Array[Color], dark: float) -> void:
+func _wash(st: Surfaces, wall: Array, mid: float, y: float, far: float, pick: int, bright: Array[Color], dark: float) -> void:
 	var at: Callable = wall[5]
 	_ledge(st, wall, mid - 1.05, 2.1, y + 0.66, 0.03, far, far + 0.03, Color(0.3, 0.3, 0.32) * dark)
 	for j in 4:
@@ -706,7 +724,7 @@ func _wash(st: SurfaceTool, wall: Array, mid: float, y: float, far: float, pick:
 
 
 ## A stretch of the building's own wall carried on above the roof line.
-func _rise(st: SurfaceTool, wall: Array, b: Dictionary, x: float, wide: float, low: float, high: float) -> void:
+func _rise(st: Surfaces, wall: Array, b: Dictionary, x: float, wide: float, low: float, high: float) -> void:
 	var at: Callable = wall[5]
 	var l: Vector3 = at.call(x, 0.0, 0.06)
 	var r: Vector3 = at.call(x + wide, 0.0, 0.06)
@@ -715,7 +733,7 @@ func _rise(st: SurfaceTool, wall: Array, b: Dictionary, x: float, wide: float, l
 
 
 ## A stepped or curved gable standing in front of the roof, with a hoist window in it.
-func _gable(st: SurfaceTool, wall: Array, b: Dictionary, tall: float, trim: Color, curved: bool) -> void:
+func _gable(st: Surfaces, wall: Array, b: Dictionary, tall: float, trim: Color, curved: bool) -> void:
 	# Curved ones are a centerpiece, stepped ones fill the whole front.
 	var run := minf(wall[0], 6.4 if curved else 16.0)
 	var from: float = (wall[0] - run) / 2.0
@@ -735,7 +753,7 @@ func _gable(st: SurfaceTool, wall: Array, b: Dictionary, tall: float, trim: Colo
 
 
 ## A few brush strokes that pass for writing at speed.
-func _glyph(st: SurfaceTool, wall: Array, x: float, y: float, size: float, far: float, pick: int, tone: Color) -> void:
+func _glyph(st: Surfaces, wall: Array, x: float, y: float, size: float, far: float, pick: int, tone: Color) -> void:
 	var at: Callable = wall[5]
 	var strokes: Array = [[[0.0, 0.8, 1.0, 0.16], [0.42, 0.0, 0.16, 1.0], [0.1, 0.36, 0.8, 0.16]], [[0.0, 0.0, 0.16, 0.9], [0.0, 0.8, 0.95, 0.16], [0.8, 0.0, 0.16, 0.9], [0.0, 0.4, 0.95, 0.14]], [[0.0, 0.0, 1.0, 0.16], [0.42, 0.0, 0.16, 0.95], [0.5, 0.5, 0.45, 0.15]]][pick % 3]
 	for s: Array in strokes:
@@ -752,7 +770,7 @@ func _headroom(_a: Vector3, _b: Vector3) -> bool:
 
 
 ## Awnings and shop signs at street level, and whatever people here hang on their walls.
-func _dress_front(st: SurfaceTool, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
+func _dress_front(st: Surfaces, points: PackedVector2Array, way: float, b: Dictionary, dark: float) -> void:
 	var middle := Vector2.ZERO
 	for p in points:
 		middle += p

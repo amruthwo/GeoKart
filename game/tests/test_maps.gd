@@ -214,10 +214,9 @@ func _buildings() -> void:
 	var crooked := PackedVector2Array([Vector2(0, 0), Vector2(20, 0), Vector2(20, 12), Vector2(7, 12)])
 	check(CustomView._fits(square, u, v, Vector2.ZERO, Vector2(20, 12)) and not CustomView._fits(crooked, u, v, Vector2.ZERO, Vector2(20, 12)), "roofs know which buildings are crooked")
 	for hip: bool in [true, false]:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var st := Surfaces.new()
 		view._cut_roof(st, crooked, u, v, Vector2(-0.5, -0.5), Vector2(20.5, 12.5), 0.5, 10.0, 3.0, hip, Color.WHITE, Color.WHITE)
-		var corners: PackedVector3Array = st.commit_to_arrays()[Mesh.ARRAY_VERTEX]
+		var corners: PackedVector3Array = st._points
 		var over := 0.0
 		for c in corners:
 			var at := Vector2(c.x, c.z)

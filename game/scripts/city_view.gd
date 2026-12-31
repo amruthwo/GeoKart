@@ -8,6 +8,8 @@ const NEON: Array[Color] = [Color(1.0, 0.2, 0.55), Color(0.2, 0.85, 1.0), Color(
 const TONES: Array[Color] = [Color(0.62, 0.52, 0.4), Color(0.5, 0.42, 0.42), Color(0.34, 0.36, 0.5), Color(0.58, 0.4, 0.32), Color(0.42, 0.4, 0.46)]
 
 var _wheel: Node3D
+var _together := false     ## whether several blocks can be built at once: only when buildings add nothing but surfaces
+var _roof_spots := {}      ## what stands on the roofs
 
 
 func build(source: Track) -> void:
@@ -130,20 +132,35 @@ func _build_buildings() -> void:
 		if not chunks.has(key):
 			chunks[key] = []
 		chunks[key].append(b)
-	# One chunk at a time: unfinished shapes take up a lot of memory, which a browser never gives back.
-	for key: Vector2i in chunks:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		st.set_material(material)
-		for b: Dictionary in chunks[key]:
-			_add_building(st, b)
-		var node := MeshInstance3D.new()
-		node.mesh = st.commit()
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(node)
+	# A few blocks at a time: unfinished shapes take up a lot of memory, which a browser never gives back.
+	var cores := clampi(OS.get_processor_count() - 1, 1, 4) if _together and OS.has_feature("threads") else 1
+	var step := cores * 4 if cores > 1 else 1
+	track.closest(Vector2.ZERO)     # it sorts the road into squares the first time, which must not happen in several threads
+	var blocks: Array = chunks.values()
+	for first in range(0, blocks.size(), step):
+		var some := blocks.slice(first, first + step)
+		var made: Array[Surfaces] = []
+		for block in some:
+			made.append(Surfaces.new())
+		var build := func(k: int) -> void:
+			for b: Dictionary in some[k]:
+				_add_building(made[k], b)
+		if some.size() > 1:
+			WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(build, some.size(), cores, true))
+		else:
+			build.call(0)
+		for st in made:
+			var node := MeshInstance3D.new()
+			node.mesh = st.commit(material)
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(node)
+			for kind: String in st.roof_spots:
+				if not _roof_spots.has(kind):
+					_roof_spots[kind] = [] as Array[Transform3D]
+				_roof_spots[kind].append_array(st.roof_spots[kind])
 
 
-func _add_building(st: SurfaceTool, b: Dictionary) -> void:
+func _add_building(st: Surfaces, b: Dictionary) -> void:
 	var points := PackedVector2Array()
 	for i in range(0, b["p"].size(), 2):
 		points.append(Vector2(b["p"][i], b["p"][i + 1]))

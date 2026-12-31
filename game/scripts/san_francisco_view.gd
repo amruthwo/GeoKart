@@ -11,7 +11,6 @@ const PAINT: Array[Color] = [
 var bays := true       ## bay windows on houses
 var cornices := true
 var bay := 0.0         ## when set, every wall is stretched to a whole number of windows this far apart
-var _winding := 1.0   ## which way round the current building's outline runs
 
 
 func _road_material() -> ShaderMaterial:
@@ -65,17 +64,16 @@ func _build_landmark(node: Node3D, mark: Dictionary) -> void:
 
 
 ## Houses get real cornices and bay windows on the sides facing the road.
-var _home := 0.0   ## 1000 while drawing a home, which tells the regional walls to leave out the shops
 
 
-func _add_building(st: SurfaceTool, b: Dictionary) -> void:
+func _add_building(st: Surfaces, b: Dictionary) -> void:
 	var points := PackedVector2Array()
 	for i in range(0, b["p"].size(), 2):
 		points.append(Vector2(b["p"][i], b["p"][i + 1]))
 	var area := 0.0
 	for i in points.size():
 		area += points[i].cross(points[(i + 1) % points.size()])
-	_winding = signf(area)
+	st.winding = signf(area)
 	var seed: float = b["s"]
 	var tall: float = b["h"]
 	var buried: float = b["b"]
@@ -139,19 +137,18 @@ func _add_building(st: SurfaceTool, b: Dictionary) -> void:
 		st.add_vertex(Vector3(points[i].x, b["y"] + tall, points[i].y))
 
 
-func _wall(st: SurfaceTool, a: Vector2, c: Vector2, base: float, low: float, high: float, u0: float, u1: float, tall: float, buried: float) -> void:
+func _wall(st: Surfaces, a: Vector2, c: Vector2, base: float, low: float, high: float, u0: float, u1: float, tall: float, buried: float) -> void:
 	var dir := (c - a).normalized()
-	st.set_normal(Vector3(dir.y, 0, -dir.x) * _winding)
-	st.set_uv2(Vector2(tall + _home, -buried))
-	for v: Array in [[a, u0, low], [c, u1, low], [c, u1, high], [a, u0, low], [c, u1, high], [a, u0, high]]:
-		st.set_uv(Vector2(v[1], v[2]))
-		st.add_vertex(Vector3(v[0].x, base + v[2], v[0].y))
+	st.set_normal(Vector3(dir.y, 0, -dir.x) * st.winding)
+	st.set_uv2(Vector2(tall + st.home, -buried))
+	st.quad(Vector3(a.x, base + low, a.y), Vector3(c.x, base + low, c.y), Vector3(c.x, base + high, c.y), Vector3(a.x, base + high, a.y),
+		Vector2(u0, low), Vector2(u1, low), Vector2(u1, high), Vector2(u0, high))
 
 
 ## The flat top or underside of something sticking out of a wall.
-func _shelf(st: SurfaceTool, a: Vector2, c: Vector2, out: Vector2, y: float, tall: float, buried: float) -> void:
+func _shelf(st: Surfaces, a: Vector2, c: Vector2, out: Vector2, y: float, tall: float, buried: float) -> void:
 	st.set_normal(Vector3.DOWN)
-	st.set_uv2(Vector2(tall + _home, -buried))
+	st.set_uv2(Vector2(tall + st.home, -buried))
 	st.set_uv(Vector2(0, tall - 0.3))
 	for p: Vector2 in [a, c, c + out, a, c + out, a + out]:
 		st.add_vertex(Vector3(p.x, y, p.y))

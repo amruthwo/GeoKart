@@ -197,7 +197,7 @@ func _grow_streets() -> void:
 
 
 func _headroom(a: Vector3, b: Vector3) -> bool:
-	return _streets == null or minf(a.y - _streets.ground(Vector2(a.x, a.z)), b.y - _streets.ground(Vector2(b.x, b.z))) > 1.75
+	return _streets == null or minf(a.y - _streets.ground_shared(Vector2(a.x, a.z)), b.y - _streets.ground_shared(Vector2(b.x, b.z))) > 1.75
 
 
 ## The same as triangles made by tools/make_real_city.py.
