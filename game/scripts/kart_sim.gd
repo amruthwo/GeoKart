@@ -178,7 +178,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 	_update_height(dt)
 	_update_lap(before, track)
 
-	on_grass = absf(hit.lateral) > track.half_width if track.areas.is_empty() else track.off_street(Vector2(pos.x, pos.z)) > 0.0
+	on_grass = absf(hit.lateral) > track.half_width if track.areas.is_empty() else track.off_street(Vector2(pos.x, pos.z), hit.height) > 0.0
 	on_dirt = not on_grass and track.unpaved(hit.index)
 	for pad in track.pads:
 		if pos.y - hit.height < 0.7 and absf(hit.dist - pad) < 2.5 and absf(hit.lateral) < 3.0:
@@ -396,7 +396,7 @@ func _update_speed(input: KartInput, dt: float) -> void:
 
 func _collide_walls(track: Track) -> void:
 	if not track.areas.is_empty():
-		var past := track.past_wall(Vector2(pos.x, pos.z), BODY)
+		var past := track.past_wall(Vector2(pos.x, pos.z), BODY, hit.height)
 		if past != Vector2.ZERO:
 			pos -= Vector3(past.x, 0, past.y)
 			hit = track.locate(pos, hit.index)

@@ -51,7 +51,7 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 	var ahead := kart.hit.dist + 8.0 + kart.speed * 0.32
 	var lane := _aim
 	var spot := track.point_at(ahead) + track.right_at(ahead) * lane
-	while not track.areas.is_empty() and absf(lane) > 0.3 and track.off_street(Vector2(spot.x, spot.z)) > -1.3:
+	while not track.areas.is_empty() and absf(lane) > 0.3 and track.off_street(Vector2(spot.x, spot.z), spot.y) > -1.3:
 		lane *= 0.7       # streets differ in width
 		spot = track.point_at(ahead) + track.right_at(ahead) * lane
 	var to := spot - kart.pos

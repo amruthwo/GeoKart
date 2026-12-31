@@ -57,6 +57,9 @@ class Squares:
 		return out.keys()
 
 
+## From the road up to the one on a bridge over it.
+const ROOM_BELOW := 7.2
+
 var place := {}
 var problem := ""               ## why there is no race, if there isn't
 var out := {}                   ## the finished track
@@ -91,6 +94,7 @@ var _tall := {}
 var _path := PackedVector2Array()
 var _run := PackedFloat32Array()
 var _views: Array[Array] = []
+var _overs: Array[Chain] = []    ## bridges that cross over the race
 var _open := false                  ## from A to B instead of a lap
 var _course: Array = []
 var _boxes: Array[PackedVector2Array] = []
@@ -103,6 +107,8 @@ var _solid := Squares.new(24.0)
 var _holy := {}
 var _edge_bits: Array[PackedVector2Array] = []
 var _areas: Array = []
+var _levels := false           ## the race has bridges, maybe over itself
+var _box_tall: Array[Vector2] = []   ## how high both ends of each box are
 var _cuts: Array = []
 var _closures: Array = []
 var _buildings: Array = []
@@ -137,10 +143,10 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 	_rng.seed = 5
 	_plan = [
 		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers],
-		["houses", _houses.size(), _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
+		["houses", -2, _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
 		["hills", 0, _find_hill], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
-		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", _houses.size(), _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
+		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
 		["things", 0, _line_street], ["trees", 1, _plant], ["finish", 1, _finish],
 	]
@@ -153,7 +159,7 @@ func work(ms: float) -> bool:
 		var step: Array = _plan[_step]
 		var many: int = step[1]
 		if many < 0:
-			many = _land_rows
+			many = _land_rows if many == -1 else _houses.size()
 		elif many == 0:
 			many = _boxes.size() if step[0] == "edges" else _chains.size()
 		var from := Time.get_ticks_usec()
@@ -219,7 +225,7 @@ func _cut_streets(_n: int) -> void:
 	# Join pieces that just carry on.
 	for n: int in ends:
 		var two: Array = ends[n]
-		if arms[n] != 2 or two.size() != 2 or two[0] == two[1] or (pieces[two[0]][2] == "tunnel") != (pieces[two[1]][2] == "tunnel"):
+		if arms[n] != 2 or two.size() != 2 or two[0] == two[1] or (pieces[two[0]][2] in ["tunnel", "deck"] or pieces[two[1]][2] in ["tunnel", "deck"]) and pieces[two[0]][2] != pieces[two[1]][2]:
 			continue
 		var p: Array = pieces[two[0]]
 		var q: Array = pieces[two[1]]
@@ -255,6 +261,7 @@ func _cut_streets(_n: int) -> void:
 		c.name = p[1]
 		c.kind = p[2]
 		c.tunnel = c.kind == "tunnel"
+		c.deck = c.kind == "deck"
 		c.set_line(line)
 		if c.long > 1.0:
 			_chains.append(c)
@@ -300,6 +307,12 @@ func _find_route(_n: int) -> void:
 		return
 	for r: Array in _route:
 		(r[0] as Chain).race = true
+	for i in _route.size() - int(_open):
+		var one: Chain = _route[i][0]
+		var two: Chain = _route[_after(i, _route.size())][0]
+		if one.deck != two.deck:
+			var c := two if one.deck else one
+			c.butt |= 1 if c.a == _start_of(_after(i, _route.size())) else 2
 	_know_lap()
 	# Wide streets are often mapped as two lines, one for each way. The race's own is enough.
 	var some: Array[Chain] = []
@@ -312,7 +325,7 @@ func _find_route(_n: int) -> void:
 				var d := to_lap(c.at(c.long * i / many))
 				close = close or d < SEEN
 				twin += int(d < 12.0)
-			if not close or twin >= (many + 1) * 0.6 or c.tunnel or _over_tunnel(c):
+			if not close or twin >= (many + 1) * 0.6 or c.apart or _over_tunnel(c):
 				continue
 		some.append(c)
 	_chains = some
@@ -911,7 +924,7 @@ func _set_widths(_n: int) -> void:
 	# A short piece between two wide ones would be a pinch.
 	for i in _route.size():
 		var c: Chain = _route[i][0]
-		if c.tunnel:
+		if c.apart:
 			c.row = least
 			c.half = c.row - LEAST_WALK
 		elif c.long < 30.0:
@@ -965,7 +978,7 @@ func _set_level(i: int) -> void:
 		var more := LEAN_LEVEL if not c.race and (_at[n] as Array).any(func(o: Chain) -> bool: return o.race) else _level
 		c.level[e] = _clear_of(c, n, true) + more if (_at[n] as Array).size() > 1 else 0.0
 		c.paint[e] = _clear_of(c, n, false) + 0.4
-		if c.tunnel:
+		if c.apart:
 			c.level[e] = 0.0
 			c.paint[e] = 0.0
 
@@ -1022,7 +1035,7 @@ func _fit_beside(_n: int) -> void:
 	var races := Squares.new(24.0)
 	for r: Array in _route:
 		var o: Chain = r[0]
-		for i in 0 if o.tunnel else o.line.size() - 1:
+		for i in 0 if o.apart else o.line.size() - 1:
 			races.put(Rect2(o.line[i], Vector2.ZERO).expand(o.line[i + 1]).grow(o.row + 14.0), [o.line[i], o.line[i + 1], o.row])
 	var kept: Array[Chain] = []
 	for c in _chains:
@@ -1081,7 +1094,7 @@ func _set_heights(_n: int) -> void:
 			var best := INF
 			for r: Array in _route:
 				var c: Chain = r[0]
-				if c.tunnel:
+				if c.apart:
 					continue
 				var s := c.project(p)
 				var far := c.at(s).distance_to(p) - c.row
@@ -1160,6 +1173,23 @@ func _lean_race() -> Dictionary:
 			var two := land[_around(last, count)]
 			for d in range(first, last + 1):
 				land[_around(d, count)] = lerpf(one, two, float(d - first) / (last - first))
+	# So do bridges, and where something passes below them, they rise to make room, with ramps on both sides.
+	for k in _route.size():
+		if (_route[k][0] as Chain).deck and (_open and k == 0 or not (_route[k - 1][0] as Chain).deck):
+			var m := k
+			while m - k < _route.size() - 1 and not (_open and m == _route.size() - 1) and (_route[(m + 1) % _route.size()][0] as Chain).deck:
+				m += 1
+			var first := floori(begins[k] / gap)
+			var last := ceili((begins[m % _route.size() + 1] + (lap if m >= _route.size() else 0.0)) / gap)
+			var one := land[_around(first, count)]
+			var two := land[_around(last, count)]
+			for d in range(first, last + 1):
+				land[_around(d, count)] = lerpf(one, two, float(d - first) / maxi(last - first, 1))
+	for at: Array in _below_decks(begins, gap):
+		for d in range(-110, 111):
+			var j: int = at[0] + d
+			if not _open or j >= 0 and j < count:
+				land[_around(j, count)] = maxf(land[_around(j, count)], at[1] - 0.085 * maxf(absf(d * gap) - 16.0, 0.0))
 	# No street is this steep: the heights are wrong there. Bumps lose what sticks out.
 	const STEEPEST := 0.3
 	for turn in 2:
@@ -1175,7 +1205,7 @@ func _lean_race() -> Dictionary:
 				still[_around(m, count)] = 1
 	var calm := _settle(land, still, _open)
 	# Level corners squeeze the climbs between them. Where one gets too steep, the land around it evens out.
-	const MOST := 0.45
+	const MOST := 0.38     # CityTiles.broken turns away 0.4
 	for turn in 12:
 		var steep := PackedByteArray()
 		steep.resize(count)
@@ -1207,6 +1237,141 @@ func _lean_race() -> Dictionary:
 		held[c.a] = true
 		held[c.b] = true
 	return held
+
+
+## Where other streets pass under the race's bridges, and how high the race must be there.
+func _below_decks(begins: PackedFloat64Array, gap: float) -> Array:
+	var out_p := []
+	for k in _route.size():
+		var c: Chain = _route[k][0]
+		if not c.deck:
+			continue
+		for o in _chains:
+			if o == c or o.apart:
+				continue
+			# A street that leads onto the bridge can still come back under it further on, as loop ramps do.
+			var ends := [c.a, c.b].filter(func(n: int) -> bool: return n == o.a or n == o.b)
+			for i in c.line.size() - 1:
+				for j in o.line.size() - 1:
+					var hit: Variant = Geometry2D.segment_intersects_segment(c.line[i], c.line[i + 1], o.line[j], o.line[j + 1])
+					if hit != null and ends.all(func(n: int) -> bool: return (_spot[n] as Vector2).distance_to(hit) > 20.0):
+						var s := c.runs[i] + c.line[i].distance_to(hit)
+						out_p.append([int((begins[k] + (s if _route[k][1] else c.long - s)) / gap), ground.land_at(hit) + ROOM_BELOW])
+	return out_p
+
+
+## Bridges that cross over the race: high enough where they do, with ramps down to the land.
+func _raise_overs() -> void:
+	for o: Array in place.get("overs", []):
+		var line: PackedVector2Array = o[0]
+		var s := Chain.new()
+		s.set_line(line)
+		s.half = 5.4
+		s.row = 6.0
+		s.deck = true
+		var many := maxi(int(s.long / 2.0), 4)
+		var step := s.long / many
+		var land := PackedFloat32Array()
+		var need := PackedFloat32Array()
+		var race := PackedFloat32Array()      # its height below, where it passes
+		for k in many + 1:
+			var p := s.at(k * step)
+			land.append(ground.land_at(p))
+			race.append(-INF)
+			for r: Array in _route:
+				var c: Chain = r[0]
+				if c.tunnel:
+					continue
+				var q := c.project(p)
+				if c.at(q).distance_to(p) < c.row + s.row + 1.0:
+					race[k] = maxf(race[k], c.rise(q))
+			need.append(race[k] + ROOM_BELOW)
+		# An end that lies on the race, where a ramp joins it, goes.
+		var from := 0
+		var to := many
+		while from < many and race[from] > -INF:
+			from += 1
+		while to > 0 and race[to] > -INF:
+			to -= 1
+		if to - from < 12:
+			continue
+		var tall := PackedFloat32Array()
+		var over := false
+		for k in many + 1:
+			var y := land[k]
+			for j in range(from, to + 1):
+				if race[j] > -INF:
+					over = true
+					y = maxf(y, need[j] - 0.09 * absf(k - j) * step)
+			tall.append(y)
+		if not over:
+			continue
+		# Rounded off, but never lower over the race.
+		for turn in 6:
+			var soft := tall.duplicate()
+			for k in range(1, many):
+				soft[k] = maxf((tall[k - 1] + 2.0 * tall[k] + tall[k + 1]) / 4.0, need[k])
+			tall = soft
+		while from < to and race[from] == -INF and tall[from + 1] - land[from + 1] < 0.4:
+			from += 1
+		while to > from and race[to] == -INF and tall[to - 1] - land[to - 1] < 0.4:
+			to -= 1
+		if to - from < 12:
+			continue
+		# A stub that breaks off up in the air, right beside the race, looks worse than nothing.
+		var stub := false
+		for e: Array in [[from, 1], [to, -1]]:
+			if tall[e[0]] - land[e[0]] > 1.2:
+				for k in 13:
+					stub = stub or race[clampi(e[0] + k * e[1], 0, many)] > -INF
+		if stub:
+			continue
+		var bit := PackedVector2Array()
+		for k in range(from, to + 1):
+			bit.append(s.at(k * step))
+		s.set_line(bit)
+		s.tall = tall.slice(from, to + 1)
+		s.stops = PackedFloat32Array()
+		for k in range(0, to - from + 1, 2):
+			s.stops.append(s.long * k / (to - from))
+		s.ribbon = _band(s.line, s.row)
+		_overs.append(s)
+	ground.streets.append_array(_overs)
+
+
+## Everything with a surface over the ground: the race's own bridges, and those that cross it.
+func _decks() -> Array[Chain]:
+	var all := _overs.duplicate()
+	for r: Array in _route:
+		if (r[0] as Chain).deck:
+			all.append(r[0])
+	return all
+
+
+## Takes away what would stick out of a bridge above it.
+func _clear_decks() -> void:
+	var near := Squares.new(24.0)
+	for c in _decks():
+		for i in c.line.size() - 1:
+			near.put(Rect2(c.line[i], Vector2.ZERO).expand(c.line[i + 1]).grow(c.row + 2.0), [c, i])
+	if near.held.is_empty():
+		return
+	var free := func(p: Vector2, y: float, tall: float) -> bool:
+		for n: Array in near.at(p):
+			var c: Chain = n[0]
+			var i: int = n[1]
+			var q := Geometry2D.get_closest_point_to_segment(p, c.line[i], c.line[i + 1])
+			if q.distance_to(p) < c.row + 1.5:
+				var above := c.rise(c.runs[i] + q.distance_to(c.line[i]))
+				if above > y + 0.5 and above - 1.3 < y + tall:
+					return false
+		return true
+	_trees = _trees.filter(func(t: Array) -> bool: return free.call(Vector2(t[0], t[1]), t[2], 8.0))
+	_lamps = _lamps.filter(func(t: Array) -> bool: return free.call(Vector2(t[0], t[1]), t[4], 8.5))
+	_props = _props.filter(func(t: Array) -> bool: return free.call(Vector2(t[1], t[2]), t[4], 4.0))
+	_parked = _parked.filter(func(t: Array) -> bool: return free.call(Vector2(t[0], t[1]), t[4], 2.2))
+	_crowds = _crowds.filter(func(t: Array) -> bool: return free.call(Vector2(t[0], t[1]), t[4], 2.4))
+	_signals = _signals.filter(func(t: Array) -> bool: return free.call(Vector2(t[0], t[1]), t[6] if t.size() > 6 else ground.ground(Vector2(t[0], t[1])), 7.0))
 
 
 ## The smoothest line that stays close to the land and is level where it must be: a beam laid over it.
@@ -1349,7 +1514,7 @@ func _follow_race(_n: int) -> void:
 	var races := Squares.new(24.0)
 	for r: Array in _route:
 		var o: Chain = r[0]
-		for i in 0 if o.tunnel else o.line.size() - 1:
+		for i in 0 if o.apart else o.line.size() - 1:
 			races.put(Rect2(o.line[i], Vector2.ZERO).expand(o.line[i + 1]).grow(o.row + 15.0 + PARTED), [o, i])
 	# How much a spot belongs to the race, from 1 to 0, and the race's height there.
 	var pull := func(p: Vector2, row: float) -> Vector2:
@@ -1560,10 +1725,11 @@ func _stops(c: Chain) -> PackedFloat32Array:
 func _index(_n: int) -> void:
 	ground.blend = LEAN_LEVEL - 1.0
 	ground.streets.assign(_chains)
+	_raise_overs()
 	ground.route = _lap
 	ground.seen = SEEN - 15.0
 	for n: int in _at:
-		if (_at[n] as Array).size() > 1 and not (_at[n].size() == 2 and _at[n].any(func(c: Chain) -> bool: return c.tunnel)):
+		if (_at[n] as Array).size() > 1 and not (_at[n].size() == 2 and _at[n].any(func(c: Chain) -> bool: return c.apart)):
 			var half := 0.0
 			var row := 0.0
 			for c: Chain in _at[n]:
@@ -1675,6 +1841,7 @@ func _start_of(i: int) -> int:
 
 
 func _make_course(_n: int) -> void:
+	_levels = _route.any(func(r: Array) -> bool: return (r[0] as Chain).deck)
 	# From one turn to the next, starting after the first one.
 	var after := 0
 	for i in _route.size():
@@ -1743,6 +1910,7 @@ func _make_course(_n: int) -> void:
 		_run.append(d)
 		d += _path[i].distance_to(_path[_after(i, _path.size())])
 	_run.append(d)
+	var last := NAN
 	for p in _path:
 		var best := INF
 		var tall := 0.0
@@ -1750,9 +1918,17 @@ func _make_course(_n: int) -> void:
 			var c: Chain = r[0]
 			for i in c.line.size() - 1:
 				var q := Geometry2D.get_closest_point_to_segment(p, c.line[i], c.line[i + 1])
-				if q.distance_to(p) - c.row < best:
-					best = q.distance_to(p) - c.row
-					tall = c.rise(c.runs[i] + q.distance_to(c.line[i]))
+				var far := q.distance_to(p) - c.row
+				if far >= best:
+					continue
+				var y := c.rise(c.runs[i] + q.distance_to(c.line[i]))
+				# Where the race passes over itself, it stays on the level it's on.
+				if _levels and not is_nan(last):
+					far += maxf(absf(y - last) - 2.5, 0.0) * 10.0
+				if far < best:
+					best = far
+					tall = y
+		last = tall
 		_course.append([_r(p.x), _r(tall, 0.001), _r(p.y)])
 
 
@@ -1779,6 +1955,14 @@ func _make_areas(_n: int) -> void:
 	for r: Array in _route:
 		var c: Chain = r[0]
 		var line := _ordered(r)
+		if _levels:
+			# In short pieces, each about as high at both ends as in between.
+			var fine := PackedVector2Array([line[0]])
+			for k in line.size() - 1:
+				var many := ceili(line[k].distance_to(line[k + 1]) / 24.0)
+				for m in many:
+					fine.append(line[k].lerp(line[k + 1], (m + 1.0) / many))
+			line = fine
 		for k in line.size() - 1:
 			var u := (line[k + 1] - line[k]).normalized()
 			var more := [3.0, 3.0]
@@ -1791,6 +1975,10 @@ func _make_areas(_n: int) -> void:
 			var p: Vector2 = line[k] - u * more[0]
 			var q: Vector2 = line[k + 1] + u * more[1]
 			_areas.append([_r(p.x), _r(p.y), _r(q.x), _r(q.y), _r(c.half), _r(c.row - c.half)])
+			var heights := Vector2(c.rise(c.project(line[k])), c.rise(c.project(line[k + 1])))
+			_box_tall.append(heights)
+			if _levels:
+				_areas[-1].append_array([_r(heights.x), _r(heights.y)])
 			var w := Vector2(-u.y, u.x) * c.row
 			_boxes.append(PackedVector2Array([p - w, q - w, q + w, p + w]))
 	for n: int in _turns:
@@ -2177,6 +2365,9 @@ func _stand_house(n: int) -> void:
 			if not c is Array and ground.streets[c].tunnel:
 				cut = _band(ground.streets[c].line, ground.streets[c].row + 2.5)     # its walls are thick
 			parts = CityGround._without(parts, cut)
+		for c in _decks():
+			if Rect2(c.line[0], Vector2.ZERO).expand(c.line[-1]).grow(c.long / 2.0 + 20.0).intersects(box):
+				parts = CityGround._without(parts, _band(c.line, c.row + 1.5))
 	var best := PackedVector2Array()
 	for p in parts:
 		if not Geometry2D.is_polygon_clockwise(p) and (best.is_empty() or _area(p) > _area(best)):
@@ -2238,6 +2429,14 @@ func _stand_house(n: int) -> void:
 
 
 # --- The edge of the race: barricades across side streets, low walls where nothing stands
+func _other_level(i: int, j: int) -> bool:
+	if not _levels or i >= _box_tall.size() or j >= _box_tall.size():
+		return false
+	var a := _box_tall[i]
+	var b := _box_tall[j]
+	return minf(a.x, a.y) > maxf(b.x, b.y) + 3.5 or minf(b.x, b.y) > maxf(a.x, a.y) + 3.5
+
+
 func _find_edges(i: int) -> void:
 	var ring := _boxes[i]
 	var box := Rect2(ring[0], Vector2.ZERO)
@@ -2246,7 +2445,7 @@ func _find_edges(i: int) -> void:
 	for e in 4:
 		var left: Array[PackedVector2Array] = [PackedVector2Array([ring[e], ring[(e + 1) % 4]])]
 		for j in _boxes.size():
-			if j != i and not left.is_empty():
+			if j != i and not left.is_empty() and not _other_level(i, j):
 				# Of two boxes that share an edge, only the first one keeps it.
 				var o := _boxes[j]
 				if box.intersects(Rect2(o[0], Vector2.ZERO).expand(o[1]).expand(o[2]).expand(o[3]).grow(1.0)):
@@ -2299,7 +2498,7 @@ func _join_edges(_n: int) -> void:
 func _by_tunnel(p: Vector2) -> bool:
 	return _route.any(func(r: Array) -> bool:
 		var c: Chain = r[0]
-		if not c.tunnel:
+		if not c.apart:
 			return false
 		var s := c.project(p)
 		return s > 0.5 and s < c.long - 0.5 and c.at(s).distance_to(p) < c.row + 1.5)
@@ -2316,7 +2515,7 @@ func _close_edge(from: Vector2, to: Vector2) -> void:
 		for line in some:
 			for part in Geometry2D.intersect_polyline_with_polygon(line, arm):
 				_split(part, 9.0, func(a: Vector2, b: Vector2) -> void:
-					if a.distance_to(b) >= 0.8:
+					if a.distance_to(b) >= 0.8 and not _by_tunnel((a + b) / 2.0):
 						_close((a + b) / 2.0, out_to, a.distance_to(b)))
 		left = _cut_line(left, _band(c.line, c.row + 0.1))
 	for k: int in _kept_near.around(box):
@@ -2436,7 +2635,7 @@ func _paint_street(i: int) -> void:
 		while q < b - 1.0:
 			_stroke(1, 0.15, c, q, 0.0, minf(q + 3.0, b), 0.0)
 			q += 7.0
-	if c.half > 6.5 and not c.tunnel:
+	if c.half > 6.5 and not c.apart:
 		for off: float in [-c.half + 2.2, c.half - 2.2]:
 			var tint := 3 if rules["bay"] == "blue" else 0
 			if rules["bay"] != "ticks":
@@ -2544,7 +2743,7 @@ func _hang_signals(_n: int) -> void:
 
 func _line_street(i: int) -> void:
 	var c := _chains[i]
-	if c.half < 4.5 or c.tunnel or not _close_to_lap(c, 90.0):
+	if c.half < 4.5 or c.apart or not _close_to_lap(c, 90.0):
 		return
 	var k := 0
 	var s := c.level.x + 3.0
@@ -2787,6 +2986,7 @@ func _keep_off_walls() -> void:
 
 
 func _finish(_n: int) -> void:
+	_clear_decks()
 	_keep_off_walls()
 	var box := Rect2(_lap[0], Vector2.ZERO)
 	for p in _lap:

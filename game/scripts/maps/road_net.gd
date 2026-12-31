@@ -6,6 +6,7 @@ extends RefCounted
 const EARTH := 40075016.686
 const ZOOM := 14
 const GROUND := 0
+const FREEWAY := 110         ## as wide as this in tenths of a meter, it's a freeway or a road like one
 const TUNNEL := 10           ## bridges are 1 to 4 by level, tunnels 11 to 14
 
 const WIDE := {"motorway": 12.0, "trunk": 11.0, "primary": 10.0, "secondary": 9.0, "tertiary": 8.0, "minor": 6.5, "raceway": 11.0, "busway": 6.0, "track": 5.5}
@@ -270,7 +271,7 @@ func closest(at: Vector2, reach := 400.0, group := -1) -> Array:
 
 ## A drive through every stop in order. Returns {"line": positions, "kinds": per step} or {"error": text}.
 ## With a trace, streets near that line are strongly preferred.
-## Real city streets stay on the ground where they can: "grounded" makes bridges and tunnels long detours,
+## Real city streets stay on the ground where they can: "grounded" makes tunnels and small bridges long detours,
 ## and looks for another way around long tunnels and corners too sharp to drive.
 func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array(), grounded := false) -> Dictionary:
 	var best := _find_way(stops, loop, trace, grounded, {})
@@ -381,7 +382,7 @@ static func _sharp(way: Dictionary) -> PackedInt32Array:
 func _find_way(stops: PackedVector2Array, loop: bool, trace: PackedVector2Array, grounded: bool, avoid: Dictionary) -> Dictionary:
 	if grounded and trace.is_empty():
 		for e in kinds.size():
-			if kinds[e] != GROUND:
+			if kinds[e] != GROUND and not (is_bridge(kinds[e]) and wides[e] >= FREEWAY):
 				_star.set_point_weight_scale(edges[e * 2], OFF_GROUND)
 				_star.set_point_weight_scale(edges[e * 2 + 1], OFF_GROUND)
 	for id: int in avoid:
@@ -438,7 +439,7 @@ func _find_way(stops: PackedVector2Array, loop: bool, trace: PackedVector2Array,
 		_star.set_point_weight_scale(id, 1.0)
 	if grounded and trace.is_empty():
 		for e in kinds.size():
-			if kinds[e] != GROUND:
+			if kinds[e] != GROUND and not (is_bridge(kinds[e]) and wides[e] >= FREEWAY):
 				_star.set_point_weight_scale(edges[e * 2], 1.0)
 				_star.set_point_weight_scale(edges[e * 2 + 1], 1.0)
 	_plain_weights()

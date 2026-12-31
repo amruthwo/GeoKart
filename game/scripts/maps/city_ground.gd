@@ -36,6 +36,11 @@ class Street:
 	var tall := PackedFloat32Array()    ## heights, evenly spaced from start to end
 	var race := false                   ## leads through its crossings; side streets start from its edge
 	var tunnel := false                 ## runs through the land, which goes on above it
+	var deck := false                   ## a bridge: the land and other streets go on below it
+	var butt := 0                       ## which ends lead onto a bridge: 1 the first, 2 the last, 3 both
+	var apart: bool:                    ## has a surface of its own, away from the ground
+		get:
+			return tunnel or deck
 
 	func set_line(to: PackedVector2Array) -> void:
 		line = to
@@ -128,6 +133,7 @@ var _seg_way := PackedVector2Array()
 var _seg_square := PackedFloat64Array()   ## its length squared
 var _seg_row := PackedFloat64Array()
 var _seg_kind := PackedByteArray()        ## 1 for the race, 2 for tunnels
+var _seg_butt := PackedByteArray()        ## 1 where its start leads onto a bridge, 2 where its end does
 var _near := {}
 var _wide := {}
 var _discs := {}           ## crossings by square: [middle, half, row]
@@ -182,6 +188,8 @@ static func _into(squares: Dictionary, box: Rect2, size: float, what: Variant) -
 func index() -> void:
 	for k in streets.size():
 		var s := streets[k]
+		if s.deck:
+			continue
 		for i in s.line.size() - 1:
 			var n := _seg_a.size()
 			_seg_a.append(s.line[i])
@@ -199,6 +207,7 @@ func _note_segments() -> void:
 	_seg_square.clear()
 	_seg_row.clear()
 	_seg_kind.clear()
+	_seg_butt.clear()
 	for i in _seg_a.size():
 		var s := streets[_seg_street[i]]
 		var way := _seg_b[i] - _seg_a[i]
@@ -206,6 +215,7 @@ func _note_segments() -> void:
 		_seg_square.append(maxf(way.length_squared(), 0.000001))
 		_seg_row.append(s.row)
 		_seg_kind.append(2 if s.tunnel else 1 if s.race else 0)
+		_seg_butt.append((s.butt & 1 if _seg_from[i] <= 0.0 else 0) | (s.butt & 2 if _seg_b[i] == s.line[-1] else 0))
 
 
 ## Everything needed to build the surface again, small enough to keep in a track.
@@ -216,6 +226,10 @@ func pack() -> Dictionary:
 			"stops": _short(s.stops), "tall": _short(s.tall), "race": int(s.race)})
 		if s.tunnel:
 			some[-1]["tunnel"] = 1
+		if s.deck:
+			some[-1]["deck"] = 1
+		if s.butt:
+			some[-1]["butt"] = s.butt
 	var crossings := {}
 	for square: Array in _discs.values():
 		for d: Array in square:
@@ -247,6 +261,8 @@ static func unpack(d: Dictionary) -> CityGround:
 		s.stops = PackedFloat32Array(c["stops"])
 		s.tall = PackedFloat32Array(c["tall"])
 		s.tunnel = c.has("tunnel")
+		s.deck = c.has("deck")
+		s.butt = int(c.get("butt", 0))
 		s.race = bool(c["race"])
 	for c: Array in d["crossings"]:
 		g.add_crossing(Vector2(c[0], c[1]), c[2], c[3])
@@ -354,7 +370,7 @@ func work_all() -> void:
 func _helper(tiles: Array[Rect2]) -> CityGround:
 	var g := CityGround.new()
 	for what: String in ["streets", "parks", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
-			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_near", "_wide", "_discs", "_wet", "_strips"]:
+			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_seg_butt", "_near", "_wide", "_discs", "_wet", "_strips"]:
 		g.set(what, get(what))
 	g._queue = tiles
 	return g
@@ -410,6 +426,12 @@ func _ground(p: Vector2) -> float:
 				var ab := _seg_way[i]
 				var d := p.distance_to(a + ab * clampf((p - a).dot(ab) / _seg_square[i], 0.0, 1.0)) - _seg_row[i]
 				var kind := _seg_kind[i]
+				if _seg_butt[i]:
+					# Where the race goes onto a bridge, the ground falls away under it.
+					var t := (p - a).dot(ab) / _seg_square[i]
+					if t < 0.0 and _seg_butt[i] & 1 or t > 1.0 and _seg_butt[i] & 2:
+						var past := (-t if t < 0.0 else t - 1.0) * sqrt(_seg_square[i])
+						d = maxf(absf((p - a).cross(ab)) / sqrt(_seg_square[i]) - _seg_row[i], 0.0) + past * 4.0
 				if kind == 2:
 					if d < -0.3 and d < under:
 						under = d
@@ -550,6 +572,9 @@ static func _up(p: Vector2, y: float) -> Vector3:
 
 
 func _lay_strip(s: Street) -> void:
+	if s.deck:
+		_lay_deck(s)
+		return
 	var from := s.level.x
 	var to := s.long - s.level.y
 	if to - from <= 0.5:
@@ -615,6 +640,80 @@ func _lay_strip(s: Street) -> void:
 				if not _strips.has(t):
 					_strips[t] = [[], []]
 				_strips[t][0 if wide == s.half else 1].append(part)
+
+
+## A bridge: the road with a wall on both sides, solid down to the ground while it's low, and on pillars further up.
+func _lay_deck(s: Street) -> void:
+	const THICK := 1.2
+	const SOLID := 3.4       # with less room than this below, it's a ramp
+	const WALL := 1.0
+	var stops := PackedFloat32Array([0.0])
+	for v in s.stops:
+		if v > stops[-1] + 0.05 and v < s.long - 0.05:
+			stops.append(v)
+	stops.append(s.long)
+	var solid := PackedByteArray()
+	for i in stops.size() - 1:
+		var mid := (stops[i] + stops[i + 1]) / 2.0
+		var low := s.rise(mid) - ground(s.at(mid)) < SOLID
+		for m: float in [-1.0, 0.0, 1.0]:
+			low = low and not _on_street(s.at(mid) + s.side(mid) * s.row * m)
+		solid.append(int(low))
+	var next_pillar := 11.0
+	for i in stops.size() - 1:
+		var a := s.at(stops[i])
+		var b := s.at(stops[i + 1])
+		var na := s.side(stops[i])
+		var nb := s.side(stops[i + 1])
+		var ya := s.rise(stops[i])
+		var yb := s.rise(stops[i + 1])
+		var h := s.half
+		var r := s.row
+		_quad(ROAD, _up(a - na * h, ya), _up(a + na * h, ya), _up(b + nb * h, yb), _up(b - nb * h, yb))
+		var ua := s.up_at(stops[i])
+		var ub := s.up_at(stops[i + 1])
+		ups[ROAD].append_array([ua, ua, ub, ua, ub, ub])
+		var under := [ya - THICK, yb - THICK]
+		for m: float in [-1.0, 1.0]:
+			_quad(WALK, _up(a + na * h * m, ya + KEEP), _up(a + na * r * m, ya + KEEP), _up(b + nb * r * m, yb + KEEP), _up(b + nb * h * m, yb + KEEP))
+			ups[WALK].append_array([ua, ua, ub, ua, ub, ub])
+			_curb(a + na * h * m, b + nb * h * m, ya, yb, na * m, nb * m)
+			var pa := a + na * r * m
+			var pb := b + nb * r * m
+			var qa := a + na * (r + 0.3) * m
+			var qb := b + nb * (r + 0.3) * m
+			_quad(CURB, _up(pa, ya), _up(pb, yb), _up(pb, yb + WALL), _up(pa, ya + WALL))
+			_quad(CURB, _up(pa, ya + WALL), _up(pb, yb + WALL), _up(qb, yb + WALL), _up(qa, ya + WALL))
+			var la: float = minf(ground(qa) - 0.3, under[0]) if solid[i] else under[0]
+			var lb: float = minf(ground(qb) - 0.3, under[1]) if solid[i] else under[1]
+			_quad(CURB, _up(qa, ya + WALL), _up(qb, yb + WALL), _up(qb, lb), _up(qa, la))
+		if not solid[i]:
+			_quad(CURB, _up(a - na * r, under[0]), _up(b - nb * r, under[1]), _up(b + nb * r, under[1]), _up(a + na * r, under[0]))
+		# Where the ramp ends and the pillars begin, and at both ends.
+		for e in 2:
+			var j := i - 1 + e * 2
+			if solid[i] and (j < 0 or j >= solid.size() or not solid[j]):
+				var at: Vector2 = [a, b][e]
+				var n: Vector2 = [na, nb][e]
+				var y: float = [ya, yb][e]
+				_quad(CURB, _up(at - n * r, y), _up(at + n * r, y), _up(at + n * r, ground(at + n * r) - 0.3), _up(at - n * r, ground(at - n * r) - 0.3))
+		if stops[i + 1] >= next_pillar and not solid[i]:
+			var clear := true
+			for m: float in [-0.55, 0.55]:
+				var p := b + nb * r * m
+				clear = clear and not _on_street(p) and not _on_street(p + nb.orthogonal() * 1.5) and not _on_street(p - nb.orthogonal() * 1.5)
+			if clear and stops[i + 1] < s.long - 4.0:
+				for m: float in [-0.55, 0.55]:
+					_pillar(b + nb * r * m, nb, under[1])
+				next_pillar = stops[i + 1] + 22.0
+
+
+func _pillar(at: Vector2, side: Vector2, top: float) -> void:
+	var low := ground(at) - 0.3
+	var ahead := side.orthogonal()
+	var ring := [at - side * 0.6 - ahead * 0.6, at + side * 0.6 - ahead * 0.6, at + side * 0.6 + ahead * 0.6, at - side * 0.6 + ahead * 0.6]
+	for k in 4:
+		_quad(CURB, _up(ring[k], top), _up(ring[(k + 1) % 4], top), _up(ring[(k + 1) % 4], low), _up(ring[k], low))
 
 
 ## The ground over a piece of tunnel, from the land on one side to the land on the other. Where the land is too low to

@@ -78,6 +78,7 @@ func _initialize() -> void:
 			var made := CityTiles.as_map(maker, way["line"], net)
 			var ends := Vector2(made["points"][0][0] - made["points"][-1][0], made["points"][0][2] - made["points"][-1][2]).length()
 			check(ends < 30.0 if loop else ends > 300.0, "with its ends %s" % ["together" if loop else "apart"])
+	_test_bridges()
 	var hill := CityGround.new()
 	hill.land_from = Vector2(-200, -200)
 	hill.land_cell = 100.0
@@ -215,6 +216,45 @@ func _initialize() -> void:
 
 
 ## Made-up houses belong only where people live and the map is missing their homes.
+## A race over a bridge, back under it, and a freeway above it all.
+func _test_bridges() -> void:
+	var line := func(from: Vector2, to: Vector2) -> PackedVector2Array: return PackedVector2Array([from, to])
+	var ways := [
+		[PackedInt64Array([1, 2]), line.call(Vector2(-300, 0), Vector2(-60, 0)), "One", "secondary"], [PackedInt64Array([2, 3]), line.call(Vector2(-60, 0), Vector2(60, 0)), "", "deck"],
+		[PackedInt64Array([3, 4]), line.call(Vector2(60, 0), Vector2(260, 0)), "One", "secondary"], [PackedInt64Array([4, 5]), line.call(Vector2(260, 0), Vector2(260, 220)), "Two", "secondary"],
+		[PackedInt64Array([5, 6]), line.call(Vector2(260, 220), Vector2(0, 220)), "Three", "secondary"], [PackedInt64Array([6, 7]), line.call(Vector2(0, 220), Vector2(0, -300)), "Four", "secondary"]]
+	var place := {"name": "TEST", "region": "america", "sloping": true, "bare_land": true, "open": true, "ids": PackedInt64Array([1, 2, 3, 4, 5, 6, 7]), "start": Vector2(-300, 0),
+		"overs": [[line.call(Vector2(130, -160), Vector2(130, 120)), 1]]}
+	var maker := CityMaker.new(place, ways, [], {}, func(_p: Vector2) -> float: return 10.0)
+	while not maker.work(50.0):
+		pass
+	check(maker.problem == "" and not maker.out.is_empty(), "a race with bridges gets built (%s)" % maker.problem)
+	if maker.out.is_empty():
+		return
+	var track := Track.from_data(JSON.parse_string(JSON.stringify(maker.out)))
+	var over := 0.0
+	var under := 0.0
+	for i in track.size():
+		var p := track.centers[i]
+		if Vector2(p.x, p.z).length() < 8.0:
+			if absf(track.right_at(track.dists[i]).x) < 0.5:
+				over = p.y
+			else:
+				under = p.y
+	check(over - under > 6.0, "it passes over itself with room below (%.1f m)" % (over - under))
+	check(track.off_street(Vector2(0, 40), over) > 10.0 and track.off_street(Vector2(0, 40), under) < 0.0, "nobody drives off the bridge onto the street below")
+	var decks: Array = track.real["ground"]["streets"].filter(func(s: Dictionary) -> bool: return s.has("deck") and not s["race"])
+	check(decks.size() == 1 and (decks[0]["tall"] as Array).max() > 16.0, "a freeway crosses above it")
+	var kart := KartSim.new()
+	kart.place(track, 0.0)
+	var bot := AutoDriver.new()
+	for i in 60 * 70:
+		kart.step(bot.drive(kart, track), track, 1.0 / 60)
+		if kart.hit.dist > track.finish:
+			break
+	check(kart.hit.dist > track.finish, "and it can be driven to the end")
+
+
 func _heights_of(folder: String) -> Image:
 	var image := Image.new()
 	image.load_png_from_buffer(FileAccess.get_file_as_bytes(folder + "ankara_height.png"))

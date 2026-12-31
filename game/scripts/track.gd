@@ -45,6 +45,11 @@ class Area:
 	var long := 0.0
 	var half := 0.0
 	var verge := 0.0
+	var tall := Vector2(NAN, NAN)    ## heights of both ends, where the race has bridges
+
+	## Whether something this high up can be on it, and not on a bridge over it or below it.
+	func reaches(y: float) -> bool:
+		return is_nan(tall.x) or y > minf(tall.x, tall.y) - 3.5 and y < maxf(tall.x, tall.y) + 3.5
 
 
 class Hit:
@@ -92,6 +97,8 @@ static func from_data(data: Dictionary) -> Track:
 		area.way = run / area.long
 		area.half = a[4]
 		area.verge = a[5]
+		if a.size() > 7:
+			area.tall = Vector2(a[6], a[7])
 		track.areas.append(area)
 	for c: Array in track.real.get("cuts", []):
 		track.cuts.append(PackedVector2Array([Vector2(c[0], c[1]), Vector2(c[2], c[3]), Vector2(c[4], c[5])]))
@@ -184,6 +191,9 @@ func _nearby(at: Vector2) -> Array:
 		paved.append(maxf(ends, side))
 		walled.append(maxf(ends, side - a.verge))
 		least = least.min(Vector2(paved[-1], walled[-1]))
+	# With bridges, what's nearest may be on another level, so more of them stay.
+	if not areas.is_empty() and not is_nan(areas[0].tall.x):
+		slack += 24.0
 	var streets: Array[Area] = []
 	for i in areas.size():
 		if paved[i] <= least.x + slack or walled[i] <= least.y + slack:
@@ -197,16 +207,18 @@ func _nearby(at: Vector2) -> Array:
 
 
 ## How far off the pavement a spot is, or below zero on it. Only for races on real streets.
-func off_street(at: Vector2) -> float:
+func off_street(at: Vector2, y := NAN) -> float:
 	var best := INF
 	for a: Area in _nearby(at)[0]:
+		if not is_nan(y) and not a.reaches(y):
+			continue
 		var u := (at - a.from).dot(a.way)
 		best = minf(best, maxf(maxf(-u, u - a.long), absf((at - a.from).cross(a.way)) - a.half))
 	return best
 
 
 ## How to get back within the walls, for something this wide: the way out through the nearest wall, times how far past it.
-func past_wall(at: Vector2, room: float) -> Vector2:
+func past_wall(at: Vector2, room: float, y := NAN) -> Vector2:
 	var near := _nearby(at)
 	for c: PackedVector2Array in near[1]:
 		var deep := (at - c[0]).dot(c[2]) + room
@@ -217,6 +229,8 @@ func past_wall(at: Vector2, room: float) -> Vector2:
 	var best := INF
 	var out := Vector2.ZERO
 	for a: Area in near[0]:
+		if not is_nan(y) and not a.reaches(y):
+			continue
 		var u := (at - a.from).dot(a.way)
 		var across := Vector2(-a.way.y, a.way.x)
 		var v := (at - a.from).dot(across)
@@ -225,6 +239,8 @@ func past_wall(at: Vector2, room: float) -> Vector2:
 		if maxf(ends, sides) < best:
 			best = maxf(ends, sides)
 			out = across * signf(v) if sides > ends else a.way * (1.0 if u > a.long - u else -1.0)
+	if best == INF and not is_nan(y):
+		return past_wall(at, room)     # on no level at all: any road is better than none
 	return out * (best + room) if best > -room else Vector2.ZERO
 
 

@@ -20,6 +20,8 @@ var _from := Vector2i.ZERO
 var _cols := 0
 var _pixel := 1.0
 var _links: Array = []      ## short streets the map does not have
+var _bridges := []          ## [line, level] of bridges that cross over the race
+var _over := {}             ## the pieces of road they're made of
 var _added := {}            ## spots added to streets where former bridges cross them
 
 
@@ -38,6 +40,7 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	var same := c._joined()
 	var way := c._no_detours(route["ids"], same)
 	var streets := c._streets(same, way)
+	place["overs"] = c._bridges
 	streets.append_array(c._links)
 	for id in way:
 		if id < net.spots.size():
@@ -64,7 +67,8 @@ static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
 	var off := 0.0
 	for i in line.size() - int(not route["loop"]):
 		if route["kinds"][i] != RoadNet.GROUND:
-			off += line[i].distance_to(line[(i + 1) % line.size()])
+			# Bridges have more to look at than tunnels.
+			off += line[i].distance_to(line[(i + 1) % line.size()]) * (0.4 if RoadNet.is_bridge(route["kinds"][i]) else 1.0)
 	if off > route["length"] * 0.2:
 		return false
 	var homes := {}
@@ -320,6 +324,7 @@ func _streets(same: Dictionary, route: PackedInt32Array) -> Array:
 		var b: int = same.get(route[(i + 1) % route.size()], route[(i + 1) % route.size()])
 		raced[Vector2i(mini(a, b), maxi(a, b))] = true
 	var short := _short_spans(same)
+	_find_bridges(same, raced, short)
 	var some: Array[Array] = []     # [a, b, name, kind, was above or below the ground]
 	var dug := {}
 	var open := {}     # spots that streets on the ground lead to
@@ -345,6 +350,11 @@ func _streets(same: Dictionary, route: PackedInt32Array) -> Array:
 				some.append([a, b, "", "tunnel", false])
 			dug[key] = true
 			continue
+		if on_race and _is_deck(i, short):
+			some.append([a, b, "", "deck", false])
+			continue
+		if _over.has(i):
+			continue
 		some.append([a, b, _name_of(names, p, q), CLASS.get(_net.wides[i], "residential"), _net.kinds[i] != RoadNet.GROUND])
 	# Where a former bridge crosses a street, both get a new spot.
 	var squares := {}
@@ -362,7 +372,7 @@ func _streets(same: Dictionary, route: PackedInt32Array) -> Array:
 		for x in range(floori(minf(a.x, b.x) / 50.0), floori(maxf(a.x, b.x) / 50.0) + 1):
 			for y in range(floori(minf(a.y, b.y) / 50.0), floori(maxf(a.y, b.y) / 50.0) + 1):
 				for j: int in squares.get(Vector2i(x, y), []):
-					if tried.has(j) or some[j][3] == "tunnel" or some[j][4] and j <= i or some[j][0] in [some[i][0], some[i][1]] or some[j][1] in [some[i][0], some[i][1]]:
+					if tried.has(j) or some[j][3] in ["tunnel", "deck"] or some[j][4] and j <= i or some[j][0] in [some[i][0], some[i][1]] or some[j][1] in [some[i][0], some[i][1]]:
 						continue
 					tried[j] = true
 					var hit: Variant = Geometry2D.segment_intersects_segment(a, b, _net.spots[some[j][0]], _net.spots[some[j][1]])
@@ -386,6 +396,90 @@ func _streets(same: Dictionary, route: PackedInt32Array) -> Array:
 		points.append(_net.spots[s[1]])
 		out.append([ids, points, s[2], s[3]])
 	return out
+
+
+## A bridge the race keeps: a freeway's, or a long one. Short ones in town are just more street.
+func _is_deck(i: int, short: Dictionary) -> bool:
+	return RoadNet.is_bridge(_net.kinds[i]) and (_net.wides[i] >= RoadNet.FREEWAY or not short.has(i))
+
+
+## Finds bridges over the race, each followed both ways until there's room for its ramps.
+func _find_bridges(same: Dictionary, raced: Dictionary, short: Dictionary) -> void:
+	const RAMP := 150.0
+	var at := {}
+	var race := {}
+	var spots := {}
+	for i in _net.kinds.size():
+		var a: int = same.get(_net.edges[i * 2], _net.edges[i * 2])
+		var b: int = same.get(_net.edges[i * 2 + 1], _net.edges[i * 2 + 1])
+		if a == b or not (_close(_net.spots[a], true) or _close(_net.spots[b], true)):
+			continue
+		if raced.has(Vector2i(mini(a, b), maxi(a, b))):
+			spots[a] = true
+			spots[b] = true
+			CityGround._into(race, Rect2(_net.spots[a], Vector2.ZERO).expand(_net.spots[b]), 50.0, i)
+		else:
+			for n in [a, b]:
+				at.get_or_add(n, []).append(i)
+	var ends := func(i: int) -> Array: return [same.get(_net.edges[i * 2], _net.edges[i * 2]), same.get(_net.edges[i * 2 + 1], _net.edges[i * 2 + 1])]
+	var used := {}
+	for i in _net.kinds.size():
+		if used.has(i) or not RoadNet.is_bridge(_net.kinds[i]):
+			continue
+		var two: Array = ends.call(i)
+		if two[0] == two[1] or raced.has(Vector2i(mini(two[0], two[1]), maxi(two[0], two[1]))) or spots.has(two[0]) or spots.has(two[1]):
+			continue
+		var a := _net.spots[two[0]]
+		var b := _net.spots[two[1]]
+		var crosses := false
+		var box := Rect2(a, Vector2.ZERO).expand(b)
+		for x in range(floori(box.position.x / 50.0), floori(box.end.x / 50.0) + 1):
+			for y in range(floori(box.position.y / 50.0), floori(box.end.y / 50.0) + 1):
+				for j: int in race.get(Vector2i(x, y), []):
+					var other: Array = ends.call(j)
+					# In town, a short bridge between ordinary streets is a crossing. Freeways never have those.
+					var real := not short.has(i) or _net.wides[i] >= RoadNet.FREEWAY or _net.wides[j] >= RoadNet.FREEWAY
+					var under := RoadNet.is_bridge(_net.kinds[j]) and _is_deck(j, short) and _net.kinds[j] >= _net.kinds[i]
+					if real and not under and Geometry2D.segment_intersects_segment(a, b, _net.spots[other[0]], _net.spots[other[1]]) != null:
+						crosses = true
+		if not crosses:
+			continue
+		used[i] = true
+		var ids := [two[0], two[1]]
+		var pieces := [i]
+		for way in 2:
+			ids.reverse()
+			pieces.reverse()
+			var long := 0.0
+			while long < RAMP and not spots.has(ids[-1]):
+				var here := _net.spots[ids[-1]]
+				var ahead := (here - _net.spots[ids[-2]]).normalized()
+				var best := 0.75
+				var next := -1
+				var to := -1
+				for e: int in at.get(ids[-1], []):
+					if used.has(e) or RoadNet.is_tunnel(_net.kinds[e]):
+						continue
+					var pair: Array = ends.call(e)
+					var far: int = pair[1] if pair[0] == ids[-1] else pair[0]
+					var straight := ahead.dot((_net.spots[far] - here).normalized()) + (0.1 if _net.wides[e] == _net.wides[i] else 0.0)
+					if straight > best and not ids.has(far):
+						best = straight
+						next = e
+						to = far
+				if next < 0:
+					break
+				used[next] = true
+				pieces.append(next)
+				ids.append(to)
+				long += here.distance_to(_net.spots[to])
+		var line := PackedVector2Array()
+		for n: int in ids:
+			line.append(_net.spots[n])
+		_bridges.append([line, _net.kinds[i]])
+		for e: int in pieces:
+			if RoadNet.is_bridge(_net.kinds[e]):
+				_over[e] = true
 
 
 ## The spots that were added on the way from one to the next.
