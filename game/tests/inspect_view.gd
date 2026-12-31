@@ -99,7 +99,7 @@ func _look(id: String, m: Node, folder: String) -> void:
 		for y in 90:
 			for x in 160:
 				var c := seen.get_pixel(x, y)
-				if c.r > 0.9 and c.g < 0.1 and c.b < 0.1:
+				if c.r > 0.98 and c.g < 0.02 and c.b < 0.02:     # not the flowers of flame trees
 					backs += 1
 				elif c.b > 0.9 and c.r < 0.1 and c.g < 0.1 and y > 62:
 					gaps += 1
