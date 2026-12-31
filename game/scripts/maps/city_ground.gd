@@ -467,7 +467,9 @@ func _ground(p: Vector2) -> float:
 					all += weight
 				y = sum / all
 			if race_i >= 0:
-				race_y = _rise_at(race_i, p)
+				race_y = _race_height(from, race_i, race_d, p)
+				if best_i == race_i:
+					y = race_y
 		if best <= MARGIN or pass_nr == 1:
 			break
 		from = _wide.get(Vector2i((p / (HASH * 4.0)).floor()))
@@ -485,6 +487,50 @@ func _ground(p: Vector2) -> float:
 	if best > REACH:
 		return bare
 	return lerpf(y, bare, (best - 1.0) / (REACH - 1.0))
+
+
+## The race's height beside its middle. In a bend on a slope, the nearest piece of it changes suddenly, and its height would
+## jump there. So the pieces about as near share the say, each as if it went straight on.
+func _race_height(from: PackedInt32Array, nearest: int, least: float, p: Vector2) -> float:
+	const SHARE := 10.0
+	var way := _seg_way[nearest].normalized()
+	var sum := 0.0
+	var all := 0.0
+	for i: int in from:
+		if _seg_kind[i] != 1:
+			continue
+		var ab := _seg_way[i]
+		var t := (p - _seg_a[i]).dot(ab) / _seg_square[i]
+		var d := p.distance_to(_seg_a[i] + ab * clampf(t, 0.0, 1.0)) - _seg_row[i]
+		var weight := least + SHARE - d
+		var long := sqrt(_seg_square[i])
+		if i != nearest and (weight <= 0.0 or absf(ab.dot(way)) < 0.5 * long or not _follows(i, nearest, p)):
+			continue
+		weight = maxf(weight, 0.01) ** 2
+		var s := streets[_seg_street[i]]
+		var run := _seg_from[i] + t * long
+		var past := run - clampf(run, 0.0, s.long)
+		run -= past
+		var y := s.rise(run)
+		if past != 0.0:
+			var back := clampf(run - signf(past), 0.0, s.long)
+			y += (y - s.rise(back)) * minf(absf(past), 6.0)
+		sum += weight * y
+		all += weight
+	return sum / all
+
+
+## Whether two pieces near a point are one stretch of road, not two parts of the race that pass each other.
+func _follows(i: int, k: int, p: Vector2) -> bool:
+	const FAR := 45.0
+	if _seg_street[i] == _seg_street[k]:
+		return absf(_seg_from[i] - _seg_from[k]) < FAR
+	var one := streets[_seg_street[i]].line
+	var two := streets[_seg_street[k]].line
+	for a: Vector2 in [one[0], one[-1]]:
+		if a.distance_squared_to(p) < FAR * FAR and (a.distance_squared_to(two[0]) < 0.01 or a.distance_squared_to(two[-1]) < 0.01):
+			return true
+	return false
 
 
 func _rise_at(i: int, p: Vector2) -> float:

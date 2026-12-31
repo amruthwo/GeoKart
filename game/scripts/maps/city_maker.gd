@@ -2353,7 +2353,13 @@ func _stroke(tint: int, wide: float, c: Chain, s: float, off: float, t: float, o
 		if v > minf(s, t) + 0.05 and v < maxf(s, t) - 0.05:
 			at.append(v)
 	at.append(t)
-	if not c.race:
+	if absf(t - s) < 0.01 and absf(off2 - off) > 3.0 and (s < c.level.x or s > c.long - c.level.y):
+		# Across a crossing the surface isn't always even, so long stripes follow it in pieces.
+		var many := ceili(absf(off2 - off) / 2.5)
+		for k in many:
+			_stroke(tint, wide, c, s, lerpf(off, off2, float(k) / many), t, lerpf(off, off2, (k + 1.0) / many))
+		return
+	if not c.race or c.level.x + c.level.y > 0.0:
 		# Near its ends a side street may run over the race, so there its paint is laid in short pieces.
 		var fine := PackedFloat32Array([at[0]])
 		for i in at.size() - 1:
@@ -2370,7 +2376,7 @@ func _stroke(tint: int, wide: float, c: Chain, s: float, off: float, t: float, o
 		var p := c.at(at[i]) + c.side(at[i]) * lerpf(off, off2, fa)
 		var q := c.at(at[i + 1]) + c.side(at[i + 1]) * lerpf(off, off2, fb)
 		if c.race:
-			_paint.append([tint, wide, _r(p.x), _r(c.rise(at[i])), _r(p.y), _r(q.x), _r(c.rise(at[i + 1])), _r(q.y)])
+			_paint.append([tint, wide, _r(p.x), _r(_paint_height(c, at[i], p)), _r(p.y), _r(q.x), _r(_paint_height(c, at[i + 1], q)), _r(q.y)])
 		elif not ground.on_race(p, 0.3) and not ground.on_race(q, 0.3) and not ground.on_race((p + q) / 2.0, 0.3):
 			_paint.append([tint, wide, _r(p.x), _r(_paint_height(c, at[i], p)), _r(p.y), _r(q.x), _r(_paint_height(c, at[i + 1], q)), _r(q.y)])
 
