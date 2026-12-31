@@ -317,6 +317,8 @@ func _ready() -> void:
 	LowerScreen.on = bool(saved.get_value("video", "lower", true))
 	LowerScreen.shared(get_tree()).page.game = self
 	Curtain.built()
+	if Cups.playing:
+		StreetStore.prepare(get_tree(), Cups.coming(Cups.run["cup"]))
 	if _net.racing:
 		_join_grid()
 		return

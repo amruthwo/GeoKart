@@ -576,12 +576,18 @@ static func _luck(seed: int, spot: int) -> float:
 
 ## A railing: a top rail with bars under it.
 func _rail(st: Surfaces, wall: Array, x: float, wide: float, y: float, far: float, tone: Color, gap := 0.24) -> void:
-	var at: Callable = wall[5]
 	_ledge(st, wall, x, wide, y + 0.85, 0.06, far - 0.06, far, tone)
 	var bars := maxi(int(wide / gap), 2)
+	var d: Vector3 = wall[4]
+	var foot: Vector3 = wall[6] + wall[3] * (far - 0.03) + Vector3(0, y, 0)
+	var thick := d * 0.05
+	var up := Vector3(0, 0.85, 0)
+	st.set_color(Color(tone.r, tone.g, tone.b, 0.5))
+	st.set_normal(wall[3])
+	st.set_uv2(Vector2(10, st.mark))
 	for j in bars + 1:
-		var l := x + (wide - 0.05) * j / bars
-		_quad(st, at.call(l, y, far - 0.03), at.call(l + 0.05, y, far - 0.03), at.call(l + 0.05, y + 0.85, far - 0.03), at.call(l, y + 0.85, far - 0.03), wall[3], tone)
+		var a := foot + d * (x + (wide - 0.05) * j / bars)
+		st.quad(a, a + thick, a + thick + up, a + up, Vector2.ZERO, Vector2(0.05, 0), Vector2(0.05, 0.85), Vector2(0, 0.85))
 
 
 ## Everything that sticks out of a wall, as listed for this region in Walls.PARTS.

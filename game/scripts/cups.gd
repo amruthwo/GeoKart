@@ -149,6 +149,15 @@ static func track() -> String:
 	return all()[run["cup"]]["tracks"][run["race"]][0]
 
 
+## The track to get ready while another is being driven or a cup's page is open: this cup's next one, or "".
+static func coming(cup: int) -> String:
+	var tracks: Array = all()[cup]["tracks"]
+	if run.is_empty() or run["cup"] != cup:
+		return tracks[0][0]
+	var next: int = run["race"] + int(playing)
+	return tracks[next][0] if next < tracks.size() else ""
+
+
 static func last_race() -> bool:
 	return run["race"] == 3
 

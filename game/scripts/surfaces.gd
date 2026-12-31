@@ -13,6 +13,7 @@ var _normals := PackedVector3Array()
 var _colors := PackedColorArray()
 var _uvs := PackedVector2Array()
 var _uv2s := PackedVector2Array()
+var _order := PackedInt32Array()     ## the corners of each triangle
 var _normal := Vector3.ZERO
 var _color := Color.WHITE
 var _uv := Vector2.ZERO
@@ -36,6 +37,7 @@ func set_uv2(to: Vector2) -> void:
 
 
 func add_vertex(at: Vector3) -> void:
+	_order.append(_points.size())
 	_points.append(at)
 	_normals.append(_normal)
 	_colors.append(_color)
@@ -43,38 +45,59 @@ func add_vertex(at: Vector3) -> void:
 	_uv2s.append(_uv2)
 
 
-## One triangle with the color, normal and second UV set before.
+## One triangle with the color, normal and second UV set before. Everything is written out one by one, here and below:
+## loops and short lists take half as long again.
 func tri(a: Vector3, b: Vector3, c: Vector3, uv_a: Vector2, uv_b: Vector2, uv_c: Vector2) -> void:
+	var k := _points.size()
+	_order.append(k)
+	_order.append(k + 1)
+	_order.append(k + 2)
 	_points.append(a)
 	_points.append(b)
 	_points.append(c)
 	_uvs.append(uv_a)
 	_uvs.append(uv_b)
 	_uvs.append(uv_c)
-	for i in 3:
-		_normals.append(_normal)
-		_colors.append(_color)
-		_uv2s.append(_uv2)
+	_normals.append(_normal)
+	_normals.append(_normal)
+	_normals.append(_normal)
+	_colors.append(_color)
+	_colors.append(_color)
+	_colors.append(_color)
+	_uv2s.append(_uv2)
+	_uv2s.append(_uv2)
+	_uv2s.append(_uv2)
 
 
 ## Two triangles, a b c and a c d.
 func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, uv_a: Vector2, uv_b: Vector2, uv_c: Vector2, uv_d: Vector2) -> void:
+	var k := _points.size()
+	_order.append(k)
+	_order.append(k + 1)
+	_order.append(k + 2)
+	_order.append(k)
+	_order.append(k + 2)
+	_order.append(k + 3)
 	_points.append(a)
 	_points.append(b)
-	_points.append(c)
-	_points.append(a)
 	_points.append(c)
 	_points.append(d)
 	_uvs.append(uv_a)
 	_uvs.append(uv_b)
 	_uvs.append(uv_c)
-	_uvs.append(uv_a)
-	_uvs.append(uv_c)
 	_uvs.append(uv_d)
-	for i in 6:
-		_normals.append(_normal)
-		_colors.append(_color)
-		_uv2s.append(_uv2)
+	_normals.append(_normal)
+	_normals.append(_normal)
+	_normals.append(_normal)
+	_normals.append(_normal)
+	_colors.append(_color)
+	_colors.append(_color)
+	_colors.append(_color)
+	_colors.append(_color)
+	_uv2s.append(_uv2)
+	_uv2s.append(_uv2)
+	_uv2s.append(_uv2)
+	_uv2s.append(_uv2)
 
 
 func commit(material: Material) -> ArrayMesh:
@@ -88,6 +111,7 @@ func commit(material: Material) -> ArrayMesh:
 	all[Mesh.ARRAY_COLOR] = _colors
 	all[Mesh.ARRAY_TEX_UV] = _uvs
 	all[Mesh.ARRAY_TEX_UV2] = _uv2s
+	all[Mesh.ARRAY_INDEX] = _order
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
 	mesh.surface_set_material(0, material)
 	return mesh

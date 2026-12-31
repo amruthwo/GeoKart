@@ -12,7 +12,6 @@ const PAINT_WHITE := Color(0.82, 0.82, 0.8)
 const PAINT_YELLOW := Color(0.9, 0.58, 0.05)
 const PAINT_BLUE := Color(0.12, 0.33, 0.68)
 const RAIL := 0.95
-const SQUARE := 100.0    ## streets are drawn in squares this large
 
 const RAILS := Color(0.3, 0.31, 0.33)
 
@@ -163,74 +162,28 @@ var _streets: CityGround
 
 ## A real neighbourhood: streets built here from their middle lines and widths, or taken as they were built last time.
 func _grow_streets() -> void:
-	_streets = CityGround.unpack(track.real["ground"])
 	var store := StreetStore.new(track.real["ground"])
+	_streets = store.take_over()
 	var parts := store.recall()
 	if parts.is_empty():
-		_streets.begin()
+		if _streets == null:
+			_streets = CityGround.unpack(track.real["ground"])
+			_streets.begin()
 		_streets.work_all()
-		parts = _cut_squares()
+		parts = StreetStore.cut(_streets)
 		store.keep(parts, _streets.spots[CityGround.WATER])
+	if _streets == null:
+		_streets = CityGround.unpack(track.real["ground"])
 	var paint := _street_paint()
 	for part: Array in parts:
-		part[1].surface_set_material(0, paint)
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part[1])
+		mesh.surface_set_material(0, paint)
 		var node := MeshInstance3D.new()
-		node.mesh = part[1]
+		node.mesh = mesh
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 	_lay_surface(CityGround.WATER, store.water)
-
-
-## The finished streets as [square, mesh], so what's behind or too far away isn't drawn, and near ground hides what's behind it.
-func _cut_squares() -> Array:
-	const TONES: Array[Color] = [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
-	var squares := {}
-	for kind in CityGround.WATER:
-		var spots: PackedVector3Array = _streets.spots[kind]
-		var known := _streets.ups[kind] if kind < _streets.ups.size() else PackedVector3Array()
-		var run_key := Vector2i.MAX
-		var from := 0
-		for i in range(0, spots.size() + 1, 3):
-			var key := Vector2i.MAX
-			if i < spots.size():
-				key = Vector2i(floori(spots[i].x / SQUARE), floori(spots[i].z / SQUARE))
-			if key == run_key:
-				continue
-			if i > from:
-				if not squares.has(run_key):
-					squares[run_key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedVector2Array()]
-				var into: Array = squares[run_key]
-				into[0].append_array(spots.slice(from, i))
-				var ups := known.slice(from, i)
-				var rest := PackedVector3Array()
-				# Down stands for no direction of its own: real.gdshader works out which way the triangle faces.
-				rest.resize(i - from - ups.size())
-				rest.fill(Vector3.DOWN)
-				into[1].append_array(ups)
-				into[1].append_array(rest)
-				var tones := PackedColorArray()
-				tones.resize(i - from)
-				tones.fill(TONES[kind])
-				into[2].append_array(tones)
-			run_key = key
-			from = i
-	var out := []
-	for key: Vector2i in squares:
-		var into: Array = squares[key]
-		into[3].resize(into[0].size())
-		into[3].fill(Vector2(0, 2))
-		var all := []
-		all.resize(Mesh.ARRAY_MAX)
-		all[Mesh.ARRAY_VERTEX] = into[0]
-		all[Mesh.ARRAY_NORMAL] = into[1]
-		all[Mesh.ARRAY_COLOR] = into[2]
-		all[Mesh.ARRAY_TEX_UV] = into[3]
-		var tool := SurfaceTool.new()
-		tool.create_from_arrays(all)
-		tool.index()     # most corners belong to several triangles
-		tool.optimize_indices_for_cache()
-		out.append([key, tool.commit()])
-	return out
 
 
 func _headroom(a: Vector3, b: Vector3) -> bool:

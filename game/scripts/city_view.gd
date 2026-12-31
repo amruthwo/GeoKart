@@ -173,10 +173,10 @@ func _add_building(st: Surfaces, b: Dictionary) -> void:
 		var run := a.distance_to(c)
 		var dir := (c - a) / maxf(run, 0.001)
 		var normal := Vector3(dir.y, 0, -dir.x) * signf(area)
-		for v: Array in [[a, 0, 0], [c, run, 0], [c, run, 1], [a, 0, 0], [c, run, 1], [a, 0, 1]]:
-			st.set_normal(normal)
-			st.set_uv(Vector2(along + v[1], v[2] * tall))
-			st.add_vertex(Vector3(v[0].x, b["y"] + v[2] * tall, v[0].y))
+		var low: float = b["y"]
+		st.set_normal(normal)
+		st.quad(Vector3(a.x, low, a.y), Vector3(c.x, low, c.y), Vector3(c.x, low + tall, c.y), Vector3(a.x, low + tall, a.y),
+			Vector2(along, 0), Vector2(along + run, 0), Vector2(along + run, tall), Vector2(along, tall))
 		along += run
 	st.set_uv2(Vector2(tall, 1))
 	st.set_normal(Vector3.UP)

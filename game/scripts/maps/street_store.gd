@@ -3,6 +3,15 @@ class_name StreetStore
 ## streets are built or to the engine gives them another name, so old ones are never used.
 
 const FOLDER := "user://streets"
+const SQUARE := 100.0    ## streets are drawn in squares this large
+
+# The city being built ahead of time, on a thread of its own.
+static var _task := -1
+static var _asked := ""              ## its track
+static var _ahead_path := ""         ## where it will be kept, once that's known
+static var _ahead: CityGround
+static var _quit := false
+static var _watching := false
 
 var water := PackedVector3Array()
 var _path := ""
@@ -18,7 +27,7 @@ func _init(ground: Dictionary) -> void:
 	_path = "%s/%s.bin" % [FOLDER, ("%s %s %s" % [ground.hash(), made, Engine.get_version_info()["string"]]).md5_text()]
 
 
-## [square, mesh] for each part, or nothing when this city hasn't been kept.
+## [square, lists for a mesh] for each part, or nothing when this city hasn't been kept.
 func recall() -> Array:
 	if _path == "" or not FileAccess.file_exists(_path):
 		return []
@@ -26,12 +35,59 @@ func recall() -> Array:
 	var kept: Variant = file.get_var() if file else null
 	if not kept is Dictionary or not kept.has("done"):
 		return []
-	var out := []
-	for part: Array in kept["parts"]:
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part[1])
-		out.append([part[0], mesh])
 	water = kept["water"]
+	return kept["parts"]
+
+
+## The finished streets as [square, lists for a mesh], so what's behind or too far away isn't drawn, and near ground hides what's behind it.
+static func cut(ground: CityGround) -> Array:
+	const TONES: Array[Color] = [RealView.ASPHALT, RealView.WALK, RealView.CURB, RealView.GRASS, Color(0.3, 0.29, 0.27)]
+	var squares := {}
+	for kind in CityGround.WATER:
+		var spots: PackedVector3Array = ground.spots[kind]
+		var known := ground.ups[kind] if kind < ground.ups.size() else PackedVector3Array()
+		var run_key := Vector2i.MAX
+		var from := 0
+		for i in range(0, spots.size() + 1, 3):
+			var key := Vector2i.MAX
+			if i < spots.size():
+				key = Vector2i(floori(spots[i].x / SQUARE), floori(spots[i].z / SQUARE))
+			if key == run_key:
+				continue
+			if i > from:
+				if not squares.has(run_key):
+					squares[run_key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedVector2Array()]
+				var into: Array = squares[run_key]
+				into[0].append_array(spots.slice(from, i))
+				var ups := known.slice(from, i)
+				var rest := PackedVector3Array()
+				# Down stands for no direction of its own: real.gdshader works out which way the triangle faces.
+				rest.resize(i - from - ups.size())
+				rest.fill(Vector3.DOWN)
+				into[1].append_array(ups)
+				into[1].append_array(rest)
+				var tones := PackedColorArray()
+				tones.resize(i - from)
+				tones.fill(TONES[kind])
+				into[2].append_array(tones)
+			run_key = key
+			from = i
+	var out := []
+	for key: Vector2i in squares:
+		var into: Array = squares[key]
+		into[3].resize(into[0].size())
+		into[3].fill(Vector2(0, 2))
+		var all := []
+		all.resize(Mesh.ARRAY_MAX)
+		all[Mesh.ARRAY_VERTEX] = into[0]
+		all[Mesh.ARRAY_NORMAL] = into[1]
+		all[Mesh.ARRAY_COLOR] = into[2]
+		all[Mesh.ARRAY_TEX_UV] = into[3]
+		var tool := SurfaceTool.new()
+		tool.create_from_arrays(all)
+		tool.index()     # most corners belong to several triangles
+		tool.optimize_indices_for_cache()
+		out.append([key, tool.commit_to_arrays()])
 	return out
 
 
@@ -45,7 +101,7 @@ func keep(parts: Array, sea: PackedVector3Array) -> void:
 	var file := FileAccess.open_compressed(_path + ".part", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
 	if file == null:
 		return
-	file.store_var({"parts": parts.map(func(p: Array) -> Array: return [p[0], p[1].surface_get_arrays(0)]), "water": sea, "done": true})
+	file.store_var({"parts": parts, "water": sea, "done": true})
 	var fine := file.get_error() == OK
 	file.close()
 	if fine:
@@ -61,3 +117,57 @@ func _make_room() -> void:
 	files.sort_custom(func(a: String, b: String) -> bool: return FileAccess.get_modified_time(a) < FileAccess.get_modified_time(b))
 	while files.size() >= most:
 		DirAccess.remove_absolute(files.pop_front())
+
+
+# --- Ahead of time
+## Builds and keeps a built-in track's streets while the player does something else, so it loads quickly later.
+static func prepare(tree: SceneTree, id: String) -> void:
+	if id == _asked or not OS.has_feature("threads") or DisplayServer.get_name() == "headless" or OS.get_processor_count() < 4 or not Track.comes_with(id):
+		return
+	stop()
+	if not _watching:
+		_watching = true
+		tree.root.tree_exiting.connect(stop)
+	_asked = id
+	_task = WorkerThreadPool.add_task(_build_ahead.bind(id), false, "streets of the next city")
+
+
+static func _build_ahead(id: String) -> void:
+	var data: Variant = JSON.parse_string(Track.read("res://tracks/%s.json" % id))
+	if _quit or not data is Dictionary or not data.get("real", {}).has("ground"):
+		return
+	var store := StreetStore.new(data["real"]["ground"])
+	if FileAccess.file_exists(store._path):
+		return
+	var ground := CityGround.unpack(data["real"]["ground"])
+	_ahead_path = store._path
+	_ahead = ground
+	ground.begin()
+	while not _quit and not ground.work(30.0):
+		pass
+	if _quit:
+		return
+	store.keep(cut(ground), ground.spots[CityGround.WATER])
+	_ahead = null
+
+
+## Ends the work ahead, wherever it is.
+static func stop() -> void:
+	if _task < 0:
+		return
+	_quit = true
+	if _ahead:
+		_ahead.halted = true
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_quit = false
+	_task = -1
+	_asked = ""
+
+
+## A city is about to load. Whatever is being built ahead stops, and if it's this one, what's done is used.
+func take_over() -> CityGround:
+	stop()
+	var ground := _ahead if _ahead_path == _path and _ahead and _ahead.begun else null
+	_ahead = null
+	_ahead_path = ""
+	return ground

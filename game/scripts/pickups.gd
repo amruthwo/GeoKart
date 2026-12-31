@@ -63,10 +63,14 @@ func _warn(want: float, side: float, from: float, to: float) -> void:
 		# Nobody can dodge something and take a corner at the same time.
 		if track.right_at(spot - 10.0).angle_to(track.right_at(spot + 40.0)) > 0.45:
 			continue
+		var here := _edge(spot, side)
+		var there := _edge(spot, -side)
+		if here + there < 13.0:
+			continue
 		for s: float in [side, -side]:
-			var edge := _edge(spot, s)
+			var edge := here if s == side else there
 			# Room to pass, and not in the middle of a crossing.
-			if edge < 5.0 or edge > 11.0 or edge + _edge(spot, -s) < 13.0:
+			if edge < 5.0 or edge > 11.0:
 				continue
 			var off := s * (edge - HAZARD_REACH - 0.8)
 			if _in_sight(spot, off):
@@ -76,8 +80,10 @@ func _warn(want: float, side: float, from: float, to: float) -> void:
 
 func _edge(dist: float, side: float) -> float:
 	var wide := 0.0
+	var middle := track.surface_at(dist, 0.0)
+	var way := track.right_at(dist)
 	while wide < 14.0:
-		var at := track.surface_at(dist, side * wide)
+		var at := middle + way * (side * wide)
 		if track.off_street(Vector2(at.x, at.z)) > 0.0:
 			break
 		wide += 0.25

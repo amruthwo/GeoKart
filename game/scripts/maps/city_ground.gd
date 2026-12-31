@@ -104,12 +104,19 @@ var _seg_a := PackedVector2Array()
 var _seg_b := PackedVector2Array()
 var _seg_from := PackedFloat32Array()
 var _seg_street := PackedInt32Array()
+# The same facts about each segment's street, which are looked up hundreds of thousands of times.
+var _seg_way := PackedVector2Array()
+var _seg_square := PackedFloat64Array()   ## its length squared
+var _seg_row := PackedFloat64Array()
+var _seg_kind := PackedByteArray()        ## 1 for the race, 2 for tunnels
 var _near := {}
 var _wide := {}
 var _discs := {}           ## crossings by square: [middle, half, row]
 var _strips := {}          ## strips by tile: [road shape, row shape]
 var _queue: Array[Rect2] = []
 var _next := 0
+var begun := false         ## the strips are laid, and the rest can stop and go on at any time
+var halted := false        ## set from outside, to give up before the strips are laid
 var _known := {}
 
 
@@ -165,6 +172,21 @@ func index() -> void:
 			var box := Rect2(s.line[i], Vector2.ZERO).expand(s.line[i + 1])
 			_into(_near, box.grow(s.row + MARGIN + 1.0), HASH, n)
 			_into(_wide, box.grow(s.row + REACH), HASH * 4.0, n)
+
+
+## Written down once the streets are complete, because tunnels and the race are only marked after they're added.
+func _note_segments() -> void:
+	_seg_way.clear()
+	_seg_square.clear()
+	_seg_row.clear()
+	_seg_kind.clear()
+	for i in _seg_a.size():
+		var s := streets[_seg_street[i]]
+		var way := _seg_b[i] - _seg_a[i]
+		_seg_way.append(way)
+		_seg_square.append(maxf(way.length_squared(), 0.000001))
+		_seg_row.append(s.row)
+		_seg_kind.append(2 if s.tunnel else 1 if s.race else 0)
 
 
 ## Everything needed to build the surface again, small enough to keep in a track.
@@ -245,7 +267,10 @@ static func _line(v: Array) -> PackedVector2Array:
 
 ## Lays the straight stretches and lines up the tiles, for work().
 func begin() -> void:
+	_note_segments()
 	for s in streets:
+		if halted:
+			return
 		_lay_strip(s)
 	var found := {}
 	for i in route.size():
@@ -267,6 +292,7 @@ func begin() -> void:
 				tiles[mid + Vector2i(x, y)] = true
 	for t: Vector2i in tiles:
 		_queue.append(Rect2(Vector2(t) * TILE, Vector2(TILE, TILE)))
+	begun = true
 
 
 ## Works for about this long, and says whether it's done.
@@ -306,7 +332,7 @@ func work_all() -> void:
 func _helper(tiles: Array[Rect2]) -> CityGround:
 	var g := CityGround.new()
 	for what: String in ["streets", "parks", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
-			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_near", "_wide", "_discs", "_wet", "_strips"]:
+			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_near", "_wide", "_discs", "_wet", "_strips"]:
 		g.set(what, get(what))
 	g._queue = tiles
 	return g
@@ -339,6 +365,8 @@ func ground(p: Vector2) -> float:
 
 
 func _ground(p: Vector2) -> float:
+	if _seg_way.size() != _seg_a.size():
+		_note_segments()
 	var best := 1e9
 	var y := 0.0
 	var race_d := 1e9
@@ -357,11 +385,10 @@ func _ground(p: Vector2) -> float:
 			var race_i := -1
 			for i: int in from:
 				var a := _seg_a[i]
-				var ab := _seg_b[i] - a
-				var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.000001), 0.0, 1.0)
-				var s := streets[_seg_street[i]]
-				var d := p.distance_to(a + ab * t) - s.row
-				if s.tunnel:
+				var ab := _seg_way[i]
+				var d := p.distance_to(a + ab * clampf((p - a).dot(ab) / _seg_square[i], 0.0, 1.0)) - _seg_row[i]
+				var kind := _seg_kind[i]
+				if kind == 2:
 					if d < -0.3 and d < under:
 						under = d
 						under_y = _rise_at(i, p)
@@ -369,14 +396,23 @@ func _ground(p: Vector2) -> float:
 				if d < best:
 					best = d
 					best_i = i
-				if blend > 0.0 and s.race and d < race_d:
-					race_d = d
-					race_i = i
-				if not inside.is_empty() and _seg_street[inside[-1]] == _seg_street[i]:
-					between = maxf(between, 0.0 if d >= 0.0 or i > latest + 1 else p.distance_to(a) - s.row)
+				if blend <= 0.0:
+					continue
+				if kind == 1:
+					if d < race_d:
+						race_d = d
+						race_i = i
+					if inside.is_empty():
+						continue
+				elif d >= 0.0 and inside.is_empty():
+					continue
+				var street := _seg_street[i]
+				var last := _seg_street[inside[-1]] if not inside.is_empty() else -1
+				if last == street:
+					between = maxf(between, 0.0 if d >= 0.0 or i > latest + 1 else p.distance_to(a) - _seg_row[i])
 				latest = i
-				if d < 0.0 and blend > 0.0 and not s.race:
-					if inside.is_empty() or _seg_street[inside[-1]] != _seg_street[i]:
+				if d < 0.0 and kind == 0:
+					if last != street:
 						inside.append(i)
 						depths.append(d)
 						apart.append(1.0)

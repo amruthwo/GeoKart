@@ -399,6 +399,8 @@ func _trial() -> void:
 func _cup() -> void:
 	_add("BACK", Rect2(40, 28, 130, 58), PURPLE, back)
 	cup = clampi(cup, 0, Cups.all().size() - 1)
+	if not Cups.playing:
+		StreetStore.prepare(get_tree(), Cups.coming(cup))
 	var c := Cups.all()[cup]
 	if c.has("mine"):
 		var drop := _add("DELETE CUP", Rect2(194, 28, 190, 58), RED, Callable(), 28)
