@@ -6,6 +6,7 @@ extends RefCounted
 ## The first version of these rules was tools/make_real_city.py.
 
 const TIGHTEST := 16.0     ## a street's own bends are never tighter than this, in meters
+const SWEEPING := 24.0     ## and where no houses are around, not even corners are tighter than this
 const STRAIGHT_LEVEL := 1.5     ## how much of a side street belongs to a level crossing
 const LEAN_LEVEL := 7.0         ## the same where streets slope through their crossings
 const FOOT := 8.0               ## how long the bend at the bottom of a slope is
@@ -89,6 +90,7 @@ var _lap_dots := PackedVector2Array()
 var _walls := Squares.new(12.0)     ## edges of buildings
 var _found := {}
 var _land_rows := 0
+var _yards := {}                ## where houses stand, by squares
 var _turns := {}                ## crossing -> [place in the route, u, v, angle, radius, reach]
 var _tall := {}
 var _path := PackedVector2Array()
@@ -687,13 +689,27 @@ func _keep_zigzags(whole: CityGround.Street, pts: PackedVector2Array) -> PackedV
 
 ## A bend within a street that's tighter than the street is wide folds its inner sidewalk. Eases only those bends.
 func _open_bends(pts: PackedVector2Array) -> PackedVector2Array:
-	for turn in 60:
+	var wide := Array(pts).any(_free_around)
+	var least := PackedFloat32Array()
+	for turn in 400:
+		if turn == 0 or wide and turn % 10 == 0:
+			if turn > 0:
+				# The points gather where the road bends: spread them out again.
+				var even := CityGround.Street.new()
+				even.set_line(pts)
+				var n := maxi(int(even.long / 4.0), 4)
+				pts = PackedVector2Array()
+				for k in n + 1:
+					pts.append(even.at(even.long * k / n))
+			least.clear()
+			for p in pts:
+				least.append(SWEEPING if _free_around(p) else TIGHTEST)
 		var soft := {}
 		for k in range(2, pts.size() - 2):
 			var one := pts[k] - pts[k - 2]
 			var two := pts[k + 2] - pts[k]
 			var bend := absf(one.angle_to(two))
-			if bend > 0.01 and (one.length() + two.length()) / 2.0 / bend < TIGHTEST:
+			if bend > 0.01 and (one.length() + two.length()) / 2.0 / bend < (least[k] if turn < 60 or least[k] > TIGHTEST else 0.0):
 				for m in range(maxi(k - 4, 1), mini(k + 5, pts.size() - 1)):
 					soft[m] = true
 		if soft.is_empty():
@@ -705,11 +721,31 @@ func _open_bends(pts: PackedVector2Array) -> PackedVector2Array:
 	return pts
 
 
+## Whether hardly any houses stand close by, so that the road can swing wide.
+func _free_around(p: Vector2) -> bool:
+	const FAR := 55.0
+	if _yards.is_empty():
+		for h: Array in _houses:
+			var c := Vector2i((h[0][0] / FAR).floor())
+			_yards.get_or_add(c, []).append(h[0][0])
+		_yards[Vector2i(1 << 30, 0)] = []
+	var many := 0
+	var mid := Vector2i((p / FAR).floor())
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			for q: Vector2 in _yards.get(mid + Vector2i(x, y), []):
+				many += int(q.distance_to(p) < FAR)
+	return many < 4
+
+
 func _smooth_route(_n: int) -> void:
 	var first := PackedInt32Array()
 	for i in range(int(_open), _route.size()):
 		var bend := absf(_bend(i)[2])
 		if bend > deg_to_rad(28.0) and (_route[i - 1][0].name != _route[i][0].name or bend > deg_to_rad(50.0)):
+			# Out in the open a corner is just another bend.
+			if _open and _free_around(_spot[_start_of(i)]):
+				continue
 			first.append(i)
 	first = _calm_turns(first)
 	if first.is_empty() or _open:
@@ -1014,9 +1050,9 @@ func _find_turns(_n: int) -> void:
 		var o: Chain = _route[j][0]
 		var bend := _bend(j)
 		var angle: float = bend[2]
-		if absf(angle) <= deg_to_rad(28.0):
-			continue
 		var n := c.b if _route[i][1] else c.a
+		if absf(angle) <= deg_to_rad(28.0) or _open and _free_around(_spot[n]):
+			continue
 		var size := _reach(angle, (c.half + o.half) / 2.0)
 		var radius := size.x
 		var reach := size.y
