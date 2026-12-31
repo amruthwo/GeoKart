@@ -38,7 +38,10 @@ func _init(source: Track) -> void:
 					spot = at + ahead
 			var best := track.line_at(spot)
 			var off := -signf(best) * 4.0 if absf(best) > 1.5 else -side * (2.6 + 1.6 * (group % 3))
-			hazards.append(Vector3(spot, off + signf(off) * _spare(spot, signf(off)), 0.0))
+			if track.areas.is_empty():
+				hazards.append(Vector3(spot, off, 0.0))
+			else:
+				_warn(spot, signf(off), at + 30.0, minf(at + 160.0, last))
 		at += GROUP_SPACING
 		group += 1
 	waits.resize(coins.size())
@@ -48,17 +51,48 @@ func _init(source: Track) -> void:
 		hazard_dists.append(spot.x)
 
 
-## Real streets can be wider than other tracks. Hazards keep the same distance to the edge there.
-func _spare(dist: float, side: float) -> float:
-	if track.areas.is_empty():
-		return 0.0
-	var spare := 0.0
-	while spare < 3.0:
-		var at := track.surface_at(dist, side * (7.75 + spare))
+const SIGHT := 70.0    ## on real streets, hazards are in view from this far away
+
+## Real streets have blind corners and hilltops, and all kinds of widths. A hazard goes to the nearest spot that can
+## be seen in time, close to the curb. Without one, there's no hazard.
+func _warn(want: float, side: float, from: float, to: float) -> void:
+	for k in 27:
+		var spot := want + ceilf(k / 2.0) * 5.0 * (1.0 if k % 2 else -1.0)
+		if spot < from or spot > to:
+			continue
+		# Nobody can dodge something and take a corner at the same time.
+		if track.right_at(spot - 10.0).angle_to(track.right_at(spot + 40.0)) > 0.45:
+			continue
+		for s: float in [side, -side]:
+			var edge := _edge(spot, s)
+			# Room to pass, and not in the middle of a crossing.
+			if edge < 5.0 or edge > 11.0 or edge + _edge(spot, -s) < 13.0:
+				continue
+			var off := s * (edge - HAZARD_REACH - 0.8)
+			if _in_sight(spot, off):
+				hazards.append(Vector3(spot, off, 0.0))
+				return
+
+
+func _edge(dist: float, side: float) -> float:
+	var wide := 0.0
+	while wide < 14.0:
+		var at := track.surface_at(dist, side * wide)
 		if track.off_street(Vector2(at.x, at.z)) > 0.0:
 			break
-		spare += 0.25
-	return spare
+		wide += 0.25
+	return wide
+
+
+func _in_sight(dist: float, off: float) -> bool:
+	var top := track.surface_at(dist, off) + Vector3.UP * 0.5
+	for back in range(20, int(SIGHT) + 1, 5):
+		var eye := track.surface_at(dist - back, 0.0) + Vector3.UP * 2.2
+		for k in range(1, 12):
+			var line := eye.lerp(top, k / 12.0)
+			if track.surface_at(dist - back * (1.0 - k / 12.0), 0.0).y > line.y or track.off_street(Vector2(line.x, line.z)) > 0.5:
+				return false
+	return true
 
 
 func place(spot: Vector3) -> Vector3:

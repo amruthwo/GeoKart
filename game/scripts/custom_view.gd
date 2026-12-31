@@ -24,7 +24,6 @@ func build(source: Track) -> void:
 	_kit = Region.kit(source.city.get("region", "europe"))
 	_kit.merge(Lands.of(source.city).get("kit", {}), true)
 	var region: String = source.city.get("region", "europe")
-	_together = true
 	_facade = _kit.get("facade", "parts")
 	if _facade == "facade" and source.city.get("look", "") != "night":
 		_facade = "parts"   # casino lights are for the night

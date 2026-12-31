@@ -1243,7 +1243,7 @@ func _follow_race(_n: int) -> void:
 
 
 ## Two side streets close together at different heights would lie over each other. The one that leads to the race stays,
-## the other gets as narrow as the room beside it, or goes.
+## the other gets as narrow as the room beside it. If that's less than half of it, it goes.
 func _part_stacked(_n: int) -> void:
 	var sides: Array[Chain] = _chains.filter(func(c: Chain) -> bool: return not c.race)
 	var joined := {}
@@ -1267,7 +1267,7 @@ func _part_stacked(_n: int) -> void:
 				if d < room and absf(o.rise(o.runs[i] + q.distance_to(o.line[i])) - c.rise(s)) > 0.6:
 					room = d
 			s += 3.0
-		if room < 3.0:
+		if room < maxf(c.row / 2.0, 3.0):
 			gone[c] = true
 			continue
 		if room < c.row:

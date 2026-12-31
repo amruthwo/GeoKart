@@ -29,6 +29,7 @@ func _run() -> void:
 		await RenderingServer.frame_post_draw
 		var im := root.get_texture().get_image(); im.convert(Image.FORMAT_RGB8)
 		if a.size() > 2: im.save_png(a[2] + "/v%d.png" % v)
+		var zoom := root.get_visible_rect().size / Vector2(im.get_size())     # the window is stretched
 		var b := im.get_data(); var w := im.get_width(); var h := im.get_height(); var n := 0
 		for y in range(4, h - 4):
 			for x in range(4, w - 4):
@@ -37,7 +38,7 @@ func _run() -> void:
 					# Nothing but sky a little above it: that's the horizon, not a gap.
 					if y < 24 or b[i - 60 * w] < 128 or b[i - 30 * w] < 128: continue
 					n += 1
-					var o := cam.project_ray_origin(Vector2(x, y)); var r := cam.project_ray_normal(Vector2(x, y))
+					var o := cam.project_ray_origin(Vector2(x, y) * zoom); var r := cam.project_ray_normal(Vector2(x, y) * zoom)
 					var p := o + r * ((cam.position.y - 2.6 - o.y) / r.y) if r.y < -0.001 else o + r * 999.0
 					var far := p.distance_to(o)
 					near += int(far < 30.0); mid += int(far >= 30.0 and far < 100.0)

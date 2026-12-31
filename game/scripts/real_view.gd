@@ -168,6 +168,7 @@ func _grow_streets() -> void:
 	_streets.work_all()
 	# In squares, so what's behind or too far away isn't drawn, and near ground hides what's behind it.
 	var squares := {}
+	var faces := {}
 	for kind in _streets.spots.size():
 		var spots: PackedVector3Array = _streets.spots[kind]
 		if kind == CityGround.WATER:
@@ -187,17 +188,24 @@ func _grow_streets() -> void:
 				if not squares[run_key].has(kind):
 					squares[run_key][kind] = PackedVector3Array()
 				squares[run_key][kind].append_array(spots.slice(from, i))
+				if kind < _streets.ups.size():
+					# Corners without a direction of their own get that of their triangle.
+					var ups := _streets.ups[kind].slice(from, i)
+					ups.resize(i - from)
+					if not faces.has(run_key):
+						faces[run_key] = [PackedVector3Array(), PackedVector3Array()]
+					faces[run_key][kind].append_array(ups)
 			run_key = key
 			from = i
-	for parts: Dictionary in squares.values():
+	for key: Vector2i in squares:
 		_dirty()
-		for kind: int in parts:
-			_add_surface(kind, parts[kind])
+		for kind: int in squares[key]:
+			_add_surface(kind, squares[key][kind], faces[key][kind] if kind < _streets.ups.size() else PackedVector3Array())
 		_finish()
 
 
 func _headroom(a: Vector3, b: Vector3) -> bool:
-	return _streets == null or minf(a.y - _streets.ground_shared(Vector2(a.x, a.z)), b.y - _streets.ground_shared(Vector2(b.x, b.z))) > 1.75
+	return _streets == null or minf(a.y - _streets.ground(Vector2(a.x, a.z)), b.y - _streets.ground(Vector2(b.x, b.z))) > 1.75
 
 
 ## The same as triangles made by tools/make_real_city.py.
@@ -225,7 +233,7 @@ func _lay_surface(kind: int, spots: PackedVector3Array) -> void:
 		_finish()
 
 
-func _add_surface(kind: int, spots: PackedVector3Array) -> void:
+func _add_surface(kind: int, spots: PackedVector3Array, ups := PackedVector3Array()) -> void:
 	const TONES := [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
 	_tool.set_color(TONES[kind])
 	_tool.set_uv(Vector2(0, 1))
@@ -235,6 +243,8 @@ func _add_surface(kind: int, spots: PackedVector3Array) -> void:
 			continue     # no area: it faces nowhere, which some graphics chips show as black boxes
 		_tool.set_normal(up if up.y >= 0.0 else -up)
 		for k in 3:
+			if not ups.is_empty() and ups[i + k] != Vector3.ZERO:
+				_tool.set_normal(ups[i + k])
 			_tool.add_vertex(spots[i + k])
 
 

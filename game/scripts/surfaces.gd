@@ -3,7 +3,7 @@ class_name Surfaces
 ## many thousands of small faces on a city's buildings.
 extends RefCounted
 
-# What the building being drawn needs to remember. It's kept here so several blocks can be built at once.
+# What the building being drawn needs to remember.
 var mark := 2.0       ## for the wall shaders: 2 for plain parts, 3 for lit signs, 4 for roof tiles
 var home := 0.0       ## 1000 while drawing a home, which tells the regional walls to leave out the shops
 var winding := 1.0    ## which way round the current building's outline runs

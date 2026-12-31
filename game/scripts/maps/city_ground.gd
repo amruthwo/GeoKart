@@ -14,6 +14,8 @@ const ROUND := 3.4         ## corners between streets are rounded this much
 const STEP := 3.0          ## long edges are split, so the surface can bend
 const KEEP := 0.1          ## sidewalks lie this much higher than the road
 const HASH := 12.0
+const SKIRT := 0.3         ## open ground hangs down this far where it meets a street
+const RIM := 0.03
 const LAP := 0.015         ## tiles reach this far into each other, or pinholes show between them
 const REACH := 30.0        ## the ground eases from the streets' height into the land's over this distance
 
@@ -60,6 +62,17 @@ class Street:
 		var i := clampi(runs.bsearch(s) - 1, 0, line.size() - 2)
 		return line[i].lerp(line[i + 1], (s - runs[i]) / maxf(runs[i + 1] - runs[i], 0.0001))
 
+	## Which way the surface faces, evened out over a few meters. The strips are cut wherever something changes, and lit
+	## as flat pieces they'd show as stripes across every climb.
+	func up_at(s: float) -> Vector3:
+		var from := maxf(s - 2.5, 0.0)
+		var to := minf(s + 2.5, long)
+		var way := side(s).orthogonal()
+		if way.dot(at(to) - at(from)) < 0.0:
+			way = -way
+		var climb := (rise(to) - rise(from)) / maxf(to - from, 0.1)
+		return Vector3(-way.x * climb, 1.0, -way.y * climb).normalized()
+
 	func side(s: float) -> Vector2:
 		var d := at(minf(s + 0.5, long)) - at(maxf(s - 0.5, 0.0))
 		return Vector2(-d.y, d.x).normalized()
@@ -80,6 +93,7 @@ var waters: Array = []      ## [shape without holes, height]
 var _wet := {}              ## the same by tile
 
 var spots: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+var ups: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()]   ## which way the first corners of the roads and sidewalks face: those of the strips
 var _tile := Rect2()        ## the one being laid
 var splits := 0            ## tiles that had to be split because of a hole
 var cut_tiles := 0
@@ -319,11 +333,6 @@ func ground(p: Vector2) -> float:
 	return out
 
 
-## The same without remembering it, for when several threads are asking.
-func ground_shared(p: Vector2) -> float:
-	return _ground(Vector2(Vector2i(roundi(p.x * 50.0), roundi(p.y * 50.0))) / 50.0)
-
-
 func _ground(p: Vector2) -> float:
 	var best := 1e9
 	var y := 0.0
@@ -400,8 +409,12 @@ func _lay_strip(s: Street) -> void:
 		var h := s.half
 		var r := s.row
 		_quad(ROAD, _up(a - na * h, ya), _up(a + na * h, ya), _up(b + nb * h, yb), _up(b - nb * h, yb))
+		var ua := s.up_at(stops[i])
+		var ub := s.up_at(stops[i + 1])
+		ups[ROAD].append_array([ua, ua, ub, ua, ub, ub])
 		for m: float in [-1.0, 1.0]:
 			_quad(WALK, _up(a + na * h * m, ya + KEEP), _up(a + na * r * m, ya + KEEP), _up(b + nb * r * m, yb + KEEP), _up(b + nb * h * m, yb + KEEP))
+			ups[WALK].append_array([ua, ua, ub, ua, ub, ub])
 			_curb(a + na * h * m, b + nb * h * m, ya, yb, na * m, nb * m)
 			_hold(a + na * r * m, b + nb * r * m, ya, yb, (na + nb) * m * 0.03)
 	for e in 2:
@@ -771,7 +784,26 @@ func _fill(kind: int, shape: PackedVector2Array, up: float, again := true) -> vo
 	var into := spots[kind]
 	for i in order:
 		into.append(tall[i])
+	if kind == GRASS or kind == YARD:
+		# A skirt where it meets a street. The two have their corners at different places, so on slopes and bends
+		# their edges drift a few centimeters apart, and this is what shows through. It starts a little higher than
+		# the ground: sidewalks lie higher too, and from this side one could look in under their edge.
+		var low := Vector3(0, SKIRT, 0)
+		var rim := Vector3(0, RIM, 0)
+		for i in ring.size():
+			var k := (i + 1) % ring.size()
+			if not _on_side(ring[i], ring[k]):
+				into.append_array([tall[i] + rim, tall[k] + rim, tall[k] - low, tall[i] + rim, tall[k] - low, tall[i] - low])
 	spots[kind] = into
+
+
+## Whether an edge runs along the side of the tile.
+func _on_side(a: Vector2, b: Vector2) -> bool:
+	for axis in 2:
+		for side: float in [_tile.position[axis], _tile.end[axis]]:
+			if absf(a[axis] - side) < 0.003 and absf(b[axis] - side) < 0.003:
+				return true
+	return false
 
 
 ## Whether the ground isn't straight between the two spots a step before and after this one.
