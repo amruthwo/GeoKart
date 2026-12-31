@@ -213,7 +213,7 @@ const PLACES: Array[Array] = [
 	["fukuokatower", 33.59325, 130.35147, 16.2, 16.2, 234.0, "skytower", {"wide": 32.0, "tall": 150.0, "color": Color(0.56, 0.68, 0.78), "sides": 3, "spire": 84.0, "seen": 1200}],
 	["sapporotower", 43.06111, 141.35639, 16.1, 16.1, 147.0, "lattice", {"tall": 147.0, "wide": 30.0, "color": Color(0.8, 0.27, 0.2), "cabin": 0.62, "seen": 1200}],
 	["toji", 34.98056, 135.74778, 11.2, 14.4, 45.0, "pagoda", {"tiers": 5, "wide": 16.0, "base": 1, "color": Color(0.5, 0.33, 0.24), "roof": SLATE, "face": 180}],
-	["sydneyopera", -33.85681, 151.21514, 53.0, 88.0, 66.0, "sails", {"face": 10, "seen": 900}],
+	["sydneyopera", -33.85681, 151.21514, 53.0, 88.0, 66.0, "sails", {"face": 10, "seen": 1200}],
 	["sydneytower", -33.8704, 151.2089, 16.3, 16.3, 309.0, "tvtower", {"tall": 309.0, "wide": 14.0, "color": Color(0.75, 0.66, 0.4), "shaft": 0.86, "ball": GOLD, "pods": [[0.83, 32.0, 32.0]], "seen": 1500}],
 	["eurekatower", -37.82167, 144.96444, 22.2, 17.2, 297.0, "skytower", {"wide": 44.0, "deep": 34.0, "tall": 297.0, "color": GLASS, "glass": GOLD, "steps": [[1.0, 0.86], [0.8, 1.0]], "seen": 1500}],
 	["mcg", -37.82, 144.98333, 112.8, 131.9, 42.0, "bowl", {"wide": 230.0, "long": 270.0, "tall": 42.0, "color": GREY}],
