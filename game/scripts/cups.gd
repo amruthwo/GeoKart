@@ -10,7 +10,7 @@ const MEDAL_NAMES: Array[String] = ["GOLD", "SILVER", "BRONZE"]
 ## Each track is [file, name, laps, where it is].
 const LIST: Array[Dictionary] = [
 	{"name": "ROAD TRIP", "color": Color(0.95, 0.25, 0.4), "tracks": [["las_vegas", "LAS VEGAS", 3, "NEVADA"], ["grandcanyon", "GRAND CANYON", 1, "ARIZONA"], ["bigsur", "BIG SUR", 1, "CALIFORNIA"], ["san_francisco", "SAN FRANCISCO", 4, "CALIFORNIA"]]},
-	{"name": "CROSSROADS", "color": Color(0.1, 0.6, 0.65), "tracks": [["istanbul", "ISTANBUL", 3, "TÜRKİYE"], ["cappadocia", "CAPPADOCIA", 1, "TÜRKİYE"], ["ankara", "ANKARA", 2, "TÜRKİYE"], ["bosphorus", "TWO CONTINENTS", 1, "ISTANBUL, TÜRKİYE"]]},
+	{"name": "CROSSROADS", "color": Color(0.1, 0.6, 0.65), "tracks": [["istanbul", "ISTANBUL", 2, "TÜRKİYE"], ["cappadocia", "CAPPADOCIA", 1, "TÜRKİYE"], ["ankara", "ANKARA", 1, "TÜRKİYE"], ["bosphorus", "TWO CONTINENTS", 1, "ISTANBUL, TÜRKİYE"]]},
 	{"name": "RIVIERA", "color": Color(0.1, 0.52, 0.86), "tracks": [["portofino", "PORTOFINO", 1, "ITALY"], ["eze", "RIVIERA CORNICHE", 1, "FRANCE"], ["amalfi", "AMALFI COAST", 1, "ITALY"], ["monaco", "MONACO", 3, "MONTE CARLO"]]},
 	{"name": "NEON", "color": Color(0.7, 0.2, 0.8), "tracks": [["tokyo", "TOKYO", 3, "JAPAN"], ["seoul", "SEOUL", 1, "SOUTH KOREA"], ["singapore", "SINGAPORE", 2, "MARINA BAY"], ["hongkong", "HONG KONG", 1, "VICTORIA PEAK"]]},
 	{"name": "FRONTIER", "color": Color(0.85, 0.42, 0.12), "tracks": [["goldengate", "GOLDEN GATE", 1, "CALIFORNIA"], ["yosemite", "YOSEMITE", 1, "CALIFORNIA"], ["dragon", "DRAGON'S TAIL", 1, "TENNESSEE"], ["pikespeak", "PIKES PEAK", 1, "COLORADO"]]},

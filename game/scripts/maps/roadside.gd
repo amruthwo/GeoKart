@@ -464,6 +464,7 @@ static func make(kind: String, night: bool, wild: Array = Region.NATURE["tempera
 			var stone := Color(0.93, 0.83, 0.58)
 			for k in 6:
 				B.call(46.0 - k * 1.2, 0.9, 34.0 - k * 1.6, Vector3(0, k * 0.85 - 0.6, 0), stone.darkened(0.06 * (k % 2)))
+			B.call(47.0, 10.0, 35.0, Vector3(0, -5.8, 0), stone.darkened(0.12))
 			B.call(30.0, 13.5, 18.0, Vector3(0, 10.0, 0), stone)
 			B.call(38.0, 3.0, 27.0, Vector3(0, 18.4, 0), stone)
 			B.call(27.0, 4.0, 16.0, Vector3(0, 21.4, 0), stone.darkened(0.05))

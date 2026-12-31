@@ -47,6 +47,7 @@ const PLACES: Array[Array] = [
 	["holyrood", 55.9525, -3.1725, 33.9, 32.0, 30.0, "palace", {"wide": 60.0, "deep": 56.0, "tall": 16.0, "color": STONE, "roof": SLATE, "turrets": 4, "face": 280}],
 	["scottmonument", 55.95242, -3.19328, 8.1, 8.1, 61.0, "gothicspire", {"tall": 61.0, "color": Color(0.36, 0.33, 0.3), "seen": 900}],
 	["nelsonmonument", 55.95433, -3.18258, 6.4, 6.4, 39.0, "roundtower", {"tall": 32.0, "wide": 8.0, "color": GREY, "seen": 1100}],
+	["ankaracastle", 39.9409, 32.8642, 78.0, 48.0, 50.0, "citadel", {"wide": 145.0, "deep": 85.0, "color": Color(0.8, 0.62, 0.45), "face": 270, "seen": 1000}],
 	["edinburghcastle", 55.94861, -3.20083, 64.6, 48.4, 40.0, "fortress", {"wide": 110.0, "deep": 80.0, "color": GREY, "seen": 1000}],
 	["dynamicearth", 55.9505, -3.1744, 38.6, 21.1, 21.0, "tent", {"wide": 60.0, "deep": 40.0}],
 	["stvitus", 50.09083, 14.40056, 27.6, 69.2, 91.0, "church", {"long": 120.0, "wide": 34.0, "tall": 34.0, "color": GREY, "roof": COPPER, "towers": 2, "top": "spire", "side": 96.0, "face": 265, "seen": 900}],
@@ -409,8 +410,8 @@ const KINDS := {
 }
 
 ## The older ones are drawn smaller than life. This is how much larger the real ones are.
-const OLDER := {"eiffel": 2.85, "bigben": 1.33, "colosseum": 2.2, "pisa": 1.2, "obelisk": 2.0, "needle": 1.9, "liberty": 1.6, "galata": 1.35, "windmill": 1.3, "anitkabir": 1.0, "maidentower": 1.0, "atakule": 1.45, "castle": 1.3}
-const TALL := {"eiffel": 335.0, "bigben": 98.0, "colosseum": 63.0, "pisa": 53.0, "obelisk": 170.0, "needle": 171.0, "liberty": 90.0, "galata": 65.0, "windmill": 14.0, "anitkabir": 23.0, "maidentower": 18.0, "atakule": 119.0, "castle": 40.0}
+const OLDER := {"eiffel": 2.85, "bigben": 1.33, "colosseum": 2.2, "pisa": 1.2, "obelisk": 2.0, "needle": 1.9, "liberty": 1.6, "galata": 1.35, "windmill": 1.3, "anitkabir": 1.5, "maidentower": 1.0, "atakule": 1.45, "castle": 1.3}
+const TALL := {"eiffel": 335.0, "bigben": 98.0, "colosseum": 63.0, "pisa": 53.0, "obelisk": 170.0, "needle": 171.0, "liberty": 90.0, "galata": 65.0, "windmill": 14.0, "anitkabir": 35.0, "maidentower": 18.0, "atakule": 119.0, "castle": 40.0}
 const SEEN := 420.0        ## how near most of them must be to the race, in meters
 
 static var _all: Array[Array] = []
@@ -1295,6 +1296,42 @@ class Bricks:
 				gable(Vector3(b[3] * d + 1.0, 7.0, b[2] * w + 1.0), at + Vector3(0, b[4] + 3.5, 0), SLATE, Vector3(0, PI / 2, 0))
 			tube(16.0, 16.0, 19.0, Vector3(w * 0.36, 6.0, d * 0.3), c, 18)      # the round battery
 		tube(0.25, 0.16, 16.0, Vector3(0, 32.0, -d * 0.16), WHITE, 5)
+
+
+	## A long ring of walls with towers close together, and a smaller one higher up inside.
+	func _citadel(o: Dictionary) -> void:
+		var c: Color = o["color"]
+		for ring: Array in [[1.0, 26, 15.0, 0.0], [0.45, 12, 27.0, -0.1]]:
+			var w: float = o["wide"] * 0.5 * ring[0]
+			var d: float = o["deep"] * 0.5 * ring[0]
+			var n: int = ring[1]
+			var tall: float = ring[2]
+			var spots := PackedVector3Array()
+			for i in n:
+				var a := i * TAU / n
+				# Rounder than a box, squarer than an egg.
+				var far := pow(pow(absf(cos(a)), 3.0) + pow(absf(sin(a)), 3.0), -1.0 / 3.0)
+				spots.append(Vector3(cos(a) * far * w, 0, sin(a) * far * d + o["deep"] * ring[3]))
+			for i in n:
+				var a := spots[i]
+				var b := spots[(i + 1) % n]
+				var high := tall + 4.0 + 1.5 * (i % 3)
+				var tone := c.darkened(0.05 * (i % 2))
+				tube(4.6, 4.0, high + 16.0, a + Vector3(0, high / 2.0 - 8.0, 0), tone, 5, Vector3(0, atan2(a.x, a.z), 0))
+				tube(4.7, 4.7, 1.8, a + Vector3(0, high, 0), tone.lightened(0.12), 5, Vector3(0, atan2(a.x, a.z), 0))
+				var turn := atan2(-(b.z - a.z), b.x - a.x)
+				var long := a.distance_to(b)
+				box(Vector3(long, tall + 16.0, 2.6), (a + b) / 2.0 + Vector3(0, tall / 2.0 - 8.0, 0), c.darkened(0.12), Vector3(0, turn, 0))
+				for k in int(long / 4.0):
+					box(Vector3(2.0, 1.6, 2.6), a.lerp(b, (k + 0.5) / int(long / 4.0)) + Vector3(0, tall + 0.7, 0), c.darkened(0.06), Vector3(0, turn, 0))
+		var top := Vector3(0, 0, -o["deep"] * 0.1)
+		box(Vector3(16, 34, 14), top + Vector3(0, 17, 0), c.lightened(0.05))
+		battlements(16.0, 14.0, 34.0, c, 2.8, top)
+		tube(0.35, 0.22, 16.0, top + Vector3(0, 42, 0), WHITE, 5)
+		var red := Color(0.89, 0.04, 0.09)
+		box(Vector3(10.5, 7.0, 0.2), top + Vector3(5.4, 46.3, 0), red, Vector3.ZERO, 0.4)
+		tube(2.0, 2.0, 0.34, top + Vector3(4.0, 46.3, 0), WHITE, 16, Vector3(PI / 2, 0, 0), 0.4)
+		tube(1.6, 1.6, 0.42, top + Vector3(4.6, 46.3, 0), red, 16, Vector3(PI / 2, 0, 0), 0.4)
 
 
 	## A white roof stretched over masts.

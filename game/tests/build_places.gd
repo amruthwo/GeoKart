@@ -1,6 +1,6 @@
 extends SceneTree
 ## Builds the tracks that ship with the game with the same map maker players use.
-## godot --headless --path game -s res://tests/build_places.gd -- <istanbul|ankara>
+## godot --headless --path game -s res://tests/build_places.gd -- <names from the lists below>
 ## The ones marked as trials are only saved with the player's own tracks, for looking at.
 
 const TRIALS := {
@@ -22,8 +22,6 @@ const TRIALS := {
 	"long": ["Long Kyoto", "day", [[34.9600, 135.7600], [35.0440, 135.7600]]],
 }
 const PLACES := {
-	"istanbul": ["Istanbul", "day", [[41.0174, 28.9728], [41.0225, 28.9742], [41.0242, 28.9738], [41.0283, 28.9733], [41.0262, 28.9668], [41.0213, 28.9612], [41.0190, 28.9660]]],
-	"ankara": ["Ankara", "day", [[39.9420, 32.8545], [39.9402, 32.8622], [39.9335, 32.8600], [39.9288, 32.8552], [39.9268, 32.8437], [39.9290, 32.8405], [39.9385, 32.8440]]],
 }
 
 

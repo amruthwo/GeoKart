@@ -90,6 +90,7 @@ var _turns := {}                ## crossing -> [place in the route, u, v, angle,
 var _tall := {}
 var _path := PackedVector2Array()
 var _run := PackedFloat32Array()
+var _views: Array[Array] = []
 var _course: Array = []
 var _boxes: Array[PackedVector2Array] = []
 var _beyond: Array[PackedVector2Array] = []
@@ -1822,6 +1823,7 @@ func _make_sights(_n: int) -> void:
 			missing.append(l[0])
 			continue
 		_stand(l[0], spot, l[2] * share, turn, share * l[3])
+		_open_view(spot, l[2] * share, l[5])
 		# The map's own plain block for it goes, wherever that stands.
 		for i in _houses.size():
 			var mid: Vector2 = _houses[i][0][0]
@@ -1848,10 +1850,11 @@ func _in_view(at: Vector2, half: Vector2, turn: float, tall: float) -> Array:
 				continue
 			hidden = not Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([near, at]), h[0]).is_empty()
 		stay = not hidden
-	if stay:
+	var sunk := far < 520.0 and tall <= 100.0 and _behind_hill(near, at) > 6.0
+	if stay and not sunk:
 		return [Vector2.INF, 1.0]
 	for s: float in [1.0, 0.85, 0.7]:
-		var d := maxf(want, far - PULL)
+		var d := maxf(want, far - (PULL + 40.0 if sunk else PULL))
 		while d < far - 10.0:
 			for off: float in [0.0, 14.0, -14.0, 28.0, -28.0]:
 				var p := near.move_toward(at, d) + (at - near).normalized().orthogonal() * off
@@ -1859,6 +1862,66 @@ func _in_view(at: Vector2, half: Vector2, turn: float, tall: float) -> Array:
 					return [p, s]
 			d += 7.0
 	return [Vector2.INF, 1.0]
+
+
+## How much of what stands there is hidden by the land in between, seen from the road.
+func _behind_hill(near: Vector2, at: Vector2) -> float:
+	var eye := ground.ground(near) + 2.5
+	var far := near.distance_to(at)
+	var steep := -INF
+	for k in range(1, 20):
+		var d := far * k / 20.0
+		if d > 12.0:
+			steep = maxf(steep, (ground.ground(near.lerp(at, k / 20.0)) - eye) / d)
+	return eye + steep * far - ground.ground(at)
+
+
+## The spot on the lap with the best look at a building: near it, and driving toward it.
+func _best_look(at: Vector2) -> Vector2:
+	var best := INF
+	var out_spot := _on_lap(at)
+	for i in _lap.size():
+		var a := _lap[i]
+		var b := _lap[(i + 1) % _lap.size()]
+		var long := a.distance_to(b)
+		for k in maxi(int(long / 15.0), 1):
+			var p := a.lerp(b, k * 15.0 / maxf(long, 15.0))
+			var d := p.distance_to(at)
+			if d < 60.0 or d > 600.0:
+				continue
+			var toward := (b - a).normalized().dot((at - p) / d)
+			if toward > 0.5 and d / (toward * toward) < best:
+				best = d / (toward * toward)
+				out_spot = p
+	return out_spot
+
+
+## Keeps houses out of the way of a famous building that isn't tall enough to look over them.
+func _open_view(at: Vector2, half: Vector2, tall: float) -> void:
+	const MOST := 16
+	if tall > 100.0:
+		return
+	var from := _best_look(at)
+	var far := from.distance_to(at)
+	if far > 600.0:
+		return
+	var eye := ground.ground(from) + 2.5
+	var top := (ground.ground(at) + tall * 0.35 - eye) / far
+	var side := (at - from).normalized().orthogonal()
+	var wide := minf(maxf(half.x, half.y), 40.0)
+	var cone := PackedVector2Array([from - side * 4.0, from + side * 4.0, at + side * wide, at - side * wide])
+	var gone := PackedInt32Array()
+	for i in _houses.size():
+		var ring: PackedVector2Array = _houses[i][0]
+		if _holy.has(i) or ring[0].distance_to(from) > far + 60.0 or Geometry2D.intersect_polygons(ring, cone).is_empty():
+			continue
+		var mid := _middle(ring)
+		if ground.ground(mid) + float(_houses[i][1]) > eye + top * mid.distance_to(from):
+			gone.append(i)
+	if gone.size() <= MOST:
+		for i in gone:
+			_holy[i] = true
+		_views.append([from, at])
 
 
 ## Whether a building of this shape would stand clear of every street.
@@ -1888,10 +1951,16 @@ func _spread(at: Vector2, half: Vector2, turn: float) -> Vector2:
 	return Vector2(low, high - low)
 
 
+## Built on hilltops, with walls that reach this far down the slopes.
+const DEEP := {"ankaracastle": 16.0, "edinburghcastle": 14.0, "saojorge": 14.0, "anitkabir": 14.0}
+
+
 func _stand(kind: String, at: Vector2, half: Vector2, turn: float, scale: float) -> void:
 	var ring := Landmarks.corners(at, half, turn)
 	var rise := _spread(at, half, turn)
 	var low := rise.x + minf(rise.y * 0.5, 2.0)      # their walls go down a little below the ground
+	if DEEP.has(kind):
+		low = maxf(low, rise.x + rise.y - 4.0 if rise.y < DEEP[kind] else rise.x + DEEP[kind] - 4.0)
 	_monuments.append([kind, _r(at.x), _r(at.y), _r(maxf(low, 0.0)), _r(turn, 0.001), _r(scale)])
 	_taken.append(ring)
 	var reach := half.length() + 150.0
@@ -2493,7 +2562,21 @@ func _free(p: Vector2, room: float) -> bool:
 	return true
 
 
+## Lines from the road to famous buildings in parks. No trees grow in them, so everyone gets to see what's there.
+func _find_views() -> void:
+	for m: Array in _monuments:
+		if Landmarks.KINDS.has(m[0]) or m[0] in ["mosque", "jewish", "hindu", "buddhist", "shinto"]:
+			continue
+		var at := Vector2(m[1], m[2])
+		var near := _on_lap(at)
+		if near.distance_to(at) < 700.0:
+			_views.append([near, at])
+
+
 func _by_sight(p: Vector2) -> bool:
+	for v: Array in _views:
+		if Geometry2D.get_closest_point_to_segment(p, v[0], v[1]).distance_to(p) < 22.0:
+			return true
 	for ring in _taken:
 		if Geometry2D.is_point_in_polygon(p, ring):
 			return true
@@ -2504,6 +2587,7 @@ func _by_sight(p: Vector2) -> bool:
 
 
 func _plant(_n: int) -> void:
+	_find_views()
 	for p: Vector2 in _extra.get("trees", []):
 		if to_lap(p) < 200.0 and _to_streets(p).x > 0.0 and not _drivable(p) and not ground.wet(p) and not _by_sight(p):
 			_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), 0])
@@ -2592,7 +2676,50 @@ func _spans() -> Array:
 	return all
 
 
+## Moves the race line away from walls, such as those of the small islands that corners bend around.
+func _keep_off_walls() -> void:
+	const ROOM := 4.5
+	var near := {}
+	for w: Array in _fences:
+		CityGround._into(near, Rect2(w[0], w[2], 0, 0).expand(Vector2(w[3], w[5])).grow(ROOM * 2.0), 8.0, w)
+	var n := _course.size()
+	var moved := PackedVector2Array()
+	moved.resize(n)
+	for turn in 8:
+		var some := false
+		for i in n:
+			var p := Vector2(_course[i][0], _course[i][2]) + moved[i]
+			var best := ROOM * 2.0
+			var at := Vector2.INF
+			for w: Array in near.get(Vector2i((p / 8.0).floor()), []):
+				if absf(w[1] - _course[i][1]) < 3.0:
+					var q := Geometry2D.get_closest_point_to_segment(p, Vector2(w[0], w[2]), Vector2(w[3], w[5]))
+					if q.distance_to(p) < best:
+						best = q.distance_to(p)
+						at = q
+			if at == Vector2.INF or best < 0.01:
+				continue
+			var inside := _drivable(p)
+			if inside and best >= ROOM:
+				continue
+			# From behind the wall, the way back is through it.
+			moved[i] += (p - at) / best * ((ROOM - best) if inside else -(best + ROOM)) * 0.7
+			some = true
+		if not some:
+			break
+		# The points before and after come along, so the line bends instead of kinking.
+		var soft := moved.duplicate()
+		for i in n:
+			soft[i] = moved[i].lerp((moved[(i - 1 + n) % n] + moved[(i + 1) % n]) / 2.0, 0.4)
+		moved = soft
+	for i in n:
+		if moved[i].length() > 0.05:
+			_course[i][0] = _r(_course[i][0] + moved[i].x)
+			_course[i][2] = _r(_course[i][2] + moved[i].y)
+
+
 func _finish(_n: int) -> void:
+	_keep_off_walls()
 	var box := Rect2(_lap[0], Vector2.ZERO)
 	for p in _lap:
 		box = box.expand(p)
