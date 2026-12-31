@@ -302,7 +302,7 @@ func set_way(value: Way) -> void:
 	# Places already marked still count when going between A to B and stops.
 	var keep: Array[Array] = []
 	if value != Way.DRAW and way != Way.DRAW:
-		keep = _stops.duplicate() if value == Way.STOPS or _stops.size() < 3 else [_stops[0], _stops[-1]] as Array[Array]
+		keep.assign(_stops if value == Way.STOPS or _stops.size() < 3 else [_stops[0], _stops[-1]])
 	way = value
 	canvas.drawing = way == Way.DRAW
 	clear()

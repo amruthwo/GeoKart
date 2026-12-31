@@ -445,6 +445,9 @@ func _route_by_ids() -> void:
 	var i := 0
 	while i < n:
 		var r: Variant = first.get(Vector2i(ids[(from + i) % ids.size()], ids[(from + i + 1) % ids.size()]))
+		if r == null and _spot[ids[(from + i) % ids.size()]].distance_to(_spot[ids[(from + i + 1) % ids.size()]]) < 1.1:
+			i += 1      # too short to be a street
+			continue
 		if r == null:
 			problem = "This way leaves the streets on the ground."
 			return

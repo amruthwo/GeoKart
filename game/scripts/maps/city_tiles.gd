@@ -6,7 +6,7 @@ const CLASS := {120: "motorway", 110: "trunk", 100: "primary", 90: "secondary", 
 ## Cities on level ground, where the measured heights are mostly those of buildings.
 const FLAT: Array[String] = ["singapore", "kansai", "venice", "netherlands", "miami", "keys"]
 const AROUND := 260.0       ## how far from the race streets are looked at
-const LONGEST := 10000.0    ## a longer race has too many houses for small phones
+const LONGEST := 12000.0    ## a longer race has too many houses for small phones
 const FAR := 560.0          ## and houses
 
 var _net: RoadNet
@@ -321,6 +321,20 @@ func _joined() -> Dictionary:
 			var one: int = root.call(a)
 			var two: int = root.call(b)
 			if one != two:
+				same[maxi(one, two)] = mini(one, two)
+	# Two junctions closer than a step are one.
+	var ways := {}
+	for i in _net.kinds.size():
+		for k in 2:
+			var n: int = root.call(_net.edges[i * 2 + k])
+			ways.get_or_add(n, {})[Vector2i(root.call(_net.edges[i * 2 + 1 - k]), _net.kinds[i])] = true
+	for i in _net.kinds.size():
+		var a := _net.edges[i * 2]
+		var b := _net.edges[i * 2 + 1]
+		if _net.kinds[i] == RoadNet.GROUND and _net.spots[a].distance_squared_to(_net.spots[b]) < 1.5:
+			var one: int = root.call(a)
+			var two: int = root.call(b)
+			if one != two and ways.get(one, {}).size() != 2 and ways.get(two, {}).size() != 2:
 				same[maxi(one, two)] = mini(one, two)
 	for n: int in same.keys():
 		same[n] = root.call(n)
