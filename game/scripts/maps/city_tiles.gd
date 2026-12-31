@@ -31,7 +31,7 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	c._mark()
 	c._read_land()
 	var kit := Region.kit(region)
-	var place := {"name": title, "region": region, "sloping": true, "bare_land": Region.root(region) in ["america", "pacificcoast", "southwest", "mountainwest", "hawaii", "britain"], "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights()}
+	var place := {"name": title, "region": region, "sloping": true, "bare_land": Region.root(region) in ["america", "pacificcoast", "southwest", "mountainwest", "hawaii", "britain"], "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights(true), "sights": c._sights(false), "stops": c._stops()}
 	var same := c._joined()
 	var way := c._no_detours(route["ids"], same)
 	var streets := c._streets(same, way)
@@ -79,6 +79,41 @@ func _close(p: Vector2, streets := false) -> bool:
 
 
 # --- Heights
+const DRY := 1.4            ## the lowest that land lies: heights by the sea are often measured below it
+
+
+## Where the map has water, by the pixels of the elevation: 1 for water.
+func _soaked(rows: int) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(_cols * rows)
+	for key: Vector2i in _tiles:
+		var corner := Vector2((key - _net.origin) * 256 - _from)
+		var size := 256.0 / GeoTile.EXTENT
+		for f: Array in (_tiles[key] as GeoTile).layers.get("water", []):
+			if f[0] != 3 or f[1].get("class", "") == "swimming_pool":
+				continue
+			var cuts := {}
+			for ring: PackedVector2Array in f[2]:
+				for i in ring.size():
+					var a := corner + ring[i] * size
+					var b := corner + ring[(i + 1) % ring.size()] * size
+					if a.y > b.y:
+						var c := a
+						a = b
+						b = c
+					for y in range(maxi(ceili(a.y - 0.5), 0), mini(ceili(b.y - 0.5), rows)):
+						if not cuts.has(y):
+							cuts[y] = PackedFloat32Array()
+						cuts[y].append(lerpf(a.x, b.x, (y + 0.5 - a.y) / (b.y - a.y)))
+			for y: int in cuts:
+				var row: PackedFloat32Array = cuts[y]
+				row.sort()
+				for k in range(0, row.size() - 1, 2):
+					for x in range(maxi(ceili(row[k] - 0.5), 0), mini(ceili(row[k + 1] - 0.5), _cols)):
+						out[y * _cols + x] = 1
+	return out
+
+
 ## The elevation around the race, evened out a little: single measurements are off by some meters between buildings.
 func _read_land() -> void:
 	var box := Rect2(_line[0], Vector2.ZERO)
@@ -102,6 +137,10 @@ func _read_land() -> void:
 				var c := image.get_pixel(x, y)
 				if c.r8 >= 80:
 					raw[(y + corner.y) * _cols + x + corner.x] = maxf(c.r8 * 256.0 + c.g8 + c.b8 / 256.0 - 32768.0, -2.0)
+	var soaked := _soaked(rows)
+	for i in raw.size():
+		if raw[i] > -9000.0 and raw[i] < DRY and soaked[i] == 0:
+			raw[i] = DRY
 	# Beyond the tiles, the land goes on as it was at their edge.
 	for turn in 2:
 		for i in raw.size():
@@ -358,8 +397,8 @@ func _each(layer: String, type: int, what: Callable) -> void:
 func _houses() -> Array:
 	var holy := {}
 	_each("poi", 1, func(tags: Dictionary, at: PackedVector2Array) -> void:
-		if tags.get("class") == "place_of_worship" and tags.get("subclass") == "muslim":
-			CityGround._into(holy, Rect2(at[0], Vector2.ZERO), 50.0, at[0]))
+		if tags.get("class") == "place_of_worship" and tags.get("subclass", "") in ["muslim", "christian", "hindu", "buddhist", "shinto", "jewish"]:
+			CityGround._into(holy, Rect2(at[0], Vector2.ZERO), 50.0, [at[0], tags["subclass"]]))
 	var out := []
 	for key: Vector2i in _tiles:
 		var corner := Vector2(key - _net.origin) * _net.tile_size
@@ -389,11 +428,12 @@ func _houses() -> Array:
 				if Geometry2D.is_polygon_clockwise(shape):
 					shape.reverse()
 				var real := Rect2(corner + box.position * size, box.size * size)
-				var prays := false
+				var prays := ""
 				for x in range(floori(real.position.x / 50.0), floori(real.end.x / 50.0) + 1):
 					for y in range(floori(real.position.y / 50.0), floori(real.end.y / 50.0) + 1):
-						for p: Vector2 in holy.get(Vector2i(x, y), []):
-							prays = prays or Geometry2D.is_point_in_polygon(p, shape)
+						for one: Array in holy.get(Vector2i(x, y), []):
+							if prays == "" and Geometry2D.is_point_in_polygon(one[0], shape):
+								prays = one[1]
 				out.append([shape, known if absf(known - 5.0) > 0.01 else 0.0, "", prays])
 	return out
 
@@ -446,12 +486,25 @@ func _by_water(ring: PackedVector2Array) -> bool:
 
 
 ## Famous buildings nearby. Mosques come from the map itself.
-func _sights() -> Array:
+## Famous buildings around: the few that move, or all the others as [name, spot, half its size, enlarged by, front or null, height].
+func _sights(live: bool) -> Array:
 	var out := []
 	var n := float(1 << RoadNet.ZOOM)
-	for mark in Region.LANDMARKS:
+	for mark: Array in Region.LANDMARKS if live else Landmarks.all():
 		var world := Vector2((float(mark[2]) + 180.0) / 360.0, (1.0 - asinh(tan(deg_to_rad(float(mark[1])))) / PI) / 2.0) * n
 		var at := (world - Vector2(_net.origin)) * _net.tile_size
-		if mark[0] != "grandmosque" and _close(at):
+		if live and mark[0] in Region.LIVE and _close(at):
 			out.append([mark[0], at, float(mark[3]), 0.0])
+		elif not live and Array(_line).any(func(p: Vector2) -> bool: return p.distance_to(at) < mark[6]):
+			out.append([mark[0], at, Vector2(mark[3], mark[4]), mark[5], mark[7], mark[8]])
+	return out
+
+
+## Cafes and bus stops: [kind, spot].
+func _stops() -> Array:
+	var out := []
+	_each("poi", 1, func(tags: Dictionary, at: PackedVector2Array) -> void:
+		var kind: String = {"cafe": "terrace", "restaurant": "terrace", "bar": "terrace", "ice_cream": "terrace", "bus": "busstop"}.get(tags.get("class", ""), "")
+		if kind != "" and tags.get("subclass", "") != "bus_station":
+			out.append([kind, at[0]]))
 	return out

@@ -1520,11 +1520,15 @@ func _span_list() -> Array:
 func _find_sights() -> Array[Array]:
 	var out: Array[Array] = []
 	var n := float(1 << RoadNet.ZOOM)
-	for mark in Region.LANDMARKS:
+	var marks: Array = Region.LANDMARKS.duplicate()
+	marks.append_array(Landmarks.PLACES)
+	for mark: Array in marks:
 		var lat := deg_to_rad(float(mark[1]))
 		var world := Vector2((float(mark[2]) + 180.0) / 360.0, (1.0 - asinh(tan(lat)) / PI) / 2.0) * n
 		var at := (world - Vector2(_net.origin)) * _net.tile_size * SCALE
-		var size: float = mark[3]
+		var new: bool = mark.size() > 5
+		var half := Vector2(mark[3], mark[4]) * SCALE if new else Vector2.ONE * float(mark[3])
+		var size := maxf(half.x, half.y)
 		var closest := INF
 		var road := 0
 		for i in _path.size():
@@ -1534,12 +1538,48 @@ func _find_sights() -> Array[Array]:
 		closest = sqrt(closest)
 		if closest > SIGHT:
 			continue
+		if new:
+			out.append_array(_fit_sight(mark, at, half, road))
+			continue
 		if closest < SHOULDER + size + 2.0:
 			at = _path[road] + (at - _path[road]).normalized() * (SHOULDER + size + 2.0)
 			if Array(_path).any(func(p: Vector2) -> bool: return p.distance_to(at) < SHOULDER + size):
 				continue
 		out.append([mark[0], at, size, road])
 	return out
+
+
+## A building with a front of its own, moved away from the road as far as its shape needs.
+func _fit_sight(mark: Array, at: Vector2, half: Vector2, road: int) -> Array:
+	var out := _path[road] - at
+	var turn: float = Landmarks.turn(mark[7]["face"]) if mark[7].has("face") else atan2(out.x, out.y)
+	if out.length() < 0.1:
+		out = Vector2(sin(turn), cos(turn))
+	var room := half + Vector2.ONE * (SHOULDER + 2.0)
+	var free := func(spot: Vector2) -> bool:
+		return not Array(_path).any(func(p: Vector2) -> bool: return Landmarks.inside(p, spot, room, turn))
+	for k in 12:
+		var spot := at - out.normalized() * k * maxf(size_step(half), 4.0)
+		if free.call(spot):
+			return [[mark[0], spot, maxf(half.x, half.y), road, turn, half]]
+	return []
+
+
+static func size_step(half: Vector2) -> float:
+	return minf(half.x, half.y) * 0.4
+
+
+## Keeps the ground a sight stands on free of everything else.
+func _claim_sight(s: Array) -> void:
+	if s.size() < 6:
+		_claim(s[1], s[2])
+		return
+	var half: Vector2 = s[5]
+	var wide := minf(half.x, half.y)
+	var n := ceili(maxf(half.x, half.y) / wide)
+	for k in n:
+		var off := (k - (n - 1) / 2.0) * wide * 2.0 * (1.0 if n < 2 else (maxf(half.x, half.y) - wide) / (wide * (n - 1)))
+		_claim(s[1] + (Vector2(off, 0) if half.x > half.y else Vector2(0, off)).rotated(-float(s[4])), wide)
 
 
 func _famous() -> Array:
@@ -1549,8 +1589,8 @@ func _famous() -> Array:
 			_claim(s[1], s[2])
 			continue
 		var at: Vector2 = s[1]
-		_claim(at, s[2])
-		out.append([s[0], snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(_toward_road(at), 0.01), s[2]])
+		_claim_sight(s)
+		out.append([s[0], snappedf(at.x, 0.1), snappedf(_land(at), 0.1), snappedf(at.y, 0.1), snappedf(s[4] if s.size() > 5 else _toward_road(at), 0.01), s[2]])
 	return out
 
 

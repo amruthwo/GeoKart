@@ -65,9 +65,9 @@ func _run() -> void:
 	else:
 		var real: Dictionary = maker.out["real"]
 		var city: Dictionary = maker.out["city"]
-		print("CITY %d m, turns %s, pads %s, %d streets (%d named), %d barricades, %d walls, %d buildings (%d on the race), %d mosques, %d parks, %d trees, %d rails, landmarks %s, region %s" % [maker._run[-1], real["turns"], maker.out["boost_pads"], maker._chains.size(),
+		print("CITY %d m, turns %s, pads %s, %d streets (%d named), %d barricades, %d walls, %d buildings (%d on the race), monuments %s, no room for %s, %d parks, %d trees, %d rails, landmarks %s, region %s" % [maker._run[-1], real["turns"], maker.out["boost_pads"], maker._chains.size(),
 			maker._chains.filter(func(c: CityMaker.Chain) -> bool: return c.name != "").size(), real["closures"].size(), real["walls"].size(), city["buildings"].size(), city["buildings"].filter(func(b: Dictionary) -> bool: return b.has("n")).size(),
-			real.get("monuments", []).size(), real["ground"]["parks"].size(), city["trees"].size(), real["lines"].filter(func(l: Array) -> bool: return l[0] == 2).size(), city["landmarks"].map(func(l: Dictionary) -> String: return l["kind"]), city["region"]])
+			real.get("monuments", []).map(func(m: Array) -> String: return "%s %.2f" % [m[0], m[5]]), maker.missing, real["ground"]["parks"].size(), city["trees"].size(), real["lines"].filter(func(l: Array) -> bool: return l[0] == 2).size(), city["landmarks"].map(func(l: Dictionary) -> String: return l["kind"]), city["region"]])
 		var said := {}
 		for r: Array in maker._route:
 			said["%s (%s, %.1f m)" % [r[0].name, r[0].kind, r[0].row]] = true

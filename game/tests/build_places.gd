@@ -12,6 +12,9 @@ const TRIALS := {
 	"levittown": ["Levittown", "day", [[40.7230, -73.5200], [40.7290, -73.5050]]],
 	"goldengate": ["Golden Gate", "day", [[37.8068, -122.4750], [37.8330, -122.4806]]],
 	"grandcanyon": ["Grand Canyon", "day", [[36.0225, -111.8530], [36.0375, -111.8290]]],
+	"champs": ["Champs", "day", [[48.8725, 2.2985], [48.8640, 2.3235]]],
+	"wharf": ["North Beach", "day", [[37.8005, -122.4105], [37.7930, -122.4030]]],
+	"princes": ["Princes Street", "day", [[55.9505, -3.2070], [55.9535, -3.1880]]],
 	"aix": ["Aix", "day", [[43.5316, 5.4474], [43.5262, 5.4530]]],
 	"kyoto": ["Kyoto", "day", [[35.0037, 135.7690], [35.0037, 135.7788]]],
 	"far": ["Nice to Menton", "day", [[43.6960, 7.2560], [43.7750, 7.5000]]],
@@ -68,6 +71,6 @@ func _run() -> void:
 		var real: int = made["city"]["buildings"].filter(func(b: Dictionary) -> bool: return not b.has("x")).size()
 		print("  %d real buildings, %d made up, %d street squares, %d trees, map %s" % [real, made["city"]["buildings"].size() - real, m._lanes.size(), made["city"]["trees"].size(), "complete" if m._complete else "patchy"])
 		print("built %s: %d m, climb %d m, %d buildings, %d KB, landmarks %s, %.1f s" % [key, made["length"], made["climb"], made["city"]["buildings"].size(), FileAccess.get_file_as_bytes(path).size() / 1024,
-			made["city"]["props"].filter(func(p: Array) -> bool: return Region.LANDMARKS.any(func(m: Array) -> bool: return m[0] == p[0])).map(func(p: Array) -> String: return p[0]), (Time.get_ticks_msec() - began) / 1000.0])
+			made["city"]["props"].filter(func(p: Array) -> bool: return Landmarks.has(p[0])).map(func(p: Array) -> String: return p[0]), (Time.get_ticks_msec() - began) / 1000.0])
 		maker.queue_free()
 	quit()

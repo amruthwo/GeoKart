@@ -7,6 +7,7 @@ extends RefCounted
 ## which browsers need. Tiles that would hold a hole are split in two.
 
 enum { ROAD, WALK, CURB, GRASS, YARD, WATER }
+const DRY := 0.7            ## piers and shores stay above the sea, whatever was measured there
 
 const TILE := 12.0
 const MARGIN := 8.0        ## how far around a tile streets are looked at, for its rounded corners
@@ -420,9 +421,12 @@ func _ground(p: Vector2) -> float:
 			return race_y * (1.0 - t) + y * t
 	if best <= 1.0:
 		return y
+	var bare := land_at(p)
+	if bare < DRY and not land.is_empty():
+		bare = DRY
 	if best > REACH:
-		return land_at(p)
-	return lerpf(y, land_at(p), (best - 1.0) / (REACH - 1.0))
+		return bare
+	return lerpf(y, bare, (best - 1.0) / (REACH - 1.0))
 
 
 func _rise_at(i: int, p: Vector2) -> float:

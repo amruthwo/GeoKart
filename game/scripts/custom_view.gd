@@ -970,12 +970,12 @@ func _build_props() -> void:
 	for p: Array in _details.props:
 		if not spots.has(p[0]):
 			spots[p[0]] = [] as Array[Transform3D]
-		spots[p[0]].append(Transform3D(Basis(Vector3.UP, p[4]), Vector3(p[1], p[2], p[3])))
+		spots[p[0]].append(Transform3D(Basis(Vector3.UP, p[4]).scaled(Vector3.ONE * (TrackMaker.SCALE if Landmarks.full_size(p[0]) else 1.0)), Vector3(p[1], p[2], p[3])))
 	for kind: String in spots:
 		match kind:
 			"crowd": _build_crowd(spots[kind])
 			"bunting": _build_bunting(spots[kind])
-			_: _stamp(Roadside.make(kind, _dark()), spots[kind], kind != "lamp", 0.0 if Region.LANDMARKS.any(func(m: Array) -> bool: return m[0] == kind) or kind in ["stadium", "muslim", "christian"] else 300.0)
+			_: _stamp(Roadside.make(kind, _dark()), spots[kind], kind != "lamp", 0.0 if Landmarks.has(kind) or kind in ["grandmosque", "stadium", "muslim", "christian"] else 300.0)
 	if Region.root(track.city.get("region", "")) in ["anatolia", "savanna", "southwest"]:
 		var high: Array[Transform3D] = []
 		for k in 5:

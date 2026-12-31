@@ -131,7 +131,7 @@ func _thin_out(all: Array) -> Array:
 		var kind: String = p[0]
 		if kind != "bunting" and _side.covers(at):
 			return false
-		if kind in PLAIN or Region.LANDMARKS.any(func(m: Array) -> bool: return m[0] == kind):
+		if kind in PLAIN or Landmarks.has(kind) or kind == "grandmosque":
 			return true
 		if not _is_new(kind, at):
 			return false

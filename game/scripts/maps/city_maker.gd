@@ -105,6 +105,9 @@ var _cuts: Array = []
 var _closures: Array = []
 var _buildings: Array = []
 var _monuments: Array = []
+var _taken: Array[PackedVector2Array] = []   ## where they stand
+var missing: Array = []                      ## famous buildings there was no room for
+var _cafes := {}               ## cafes and bus stops by where they are
 var _fences: Array = []
 var _paint: Array = []
 var _faces: Array = []
@@ -134,7 +137,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 		["houses", _houses.size(), _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
 		["hills", 0, _find_hill], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
-		["mosques", 1, _make_monuments], ["buildings", _houses.size(), _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
+		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", _houses.size(), _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
 		["things", 0, _line_street], ["trees", 1, _plant], ["finish", 1, _finish],
 	]
@@ -1519,6 +1522,8 @@ func _pour_water() -> void:
 	var bodies: Array = _extra.get("water", [])
 	var boxes: Array[Rect2] = []
 	var level := PackedFloat32Array()
+	var shore := PackedFloat32Array()
+	var edges: Array[PackedVector2Array] = []
 	for w: Array in bodies:
 		var box := Rect2(w[0][0], Vector2.ZERO)
 		var low := INF
@@ -1530,15 +1535,30 @@ func _pour_water() -> void:
 				var p := a.lerp(b, k / maxf(int(a.distance_to(b) / 15.0), 1.0))
 				if to_lap(p) < 90.0:
 					low = minf(low, ground.ground(p))
+		if low == INF:      # away from the race: as low as its shore, once
+			for p: Vector2 in w[0]:
+				if to_lap(p) < 400.0:
+					low = minf(low, ground.land_at(p))
+			shore.append(low)
+			low = INF
+		else:
+			shore.append(INF)
 		boxes.append(box)
 		level.append(low)
+		var wide: Array[PackedVector2Array] = Geometry2D.offset_polygon(w[0], 1.5)
+		edges.append(wide[0] if not wide.is_empty() else w[0])
 	# The map's tiles cut water apart. What belongs together is level.
 	for turn in 4:
 		for i in bodies.size():
 			for k in i:
-				if level[i] != level[k] and boxes[i].grow(1.0).intersects(boxes[k]) and not Geometry2D.intersect_polygons(bodies[i][0], bodies[k][0]).is_empty():
+				if level[i] != level[k] and boxes[i].grow(1.0).intersects(boxes[k]) and not Geometry2D.intersect_polygons(edges[i], edges[k]).is_empty():
 					level[i] = minf(level[i], level[k])
 					level[k] = level[i]
+	for i in bodies.size():
+		if level[i] == INF:
+			level[i] = shore[i]
+		if level[i] < 1.6:      # the sea itself lies at -0.4
+			level[i] = 0.95
 	var squares := {}
 	for p in _lap_dots:
 		var mid := Vector2i((p / CELL).floor())
@@ -1565,7 +1585,7 @@ func _cut_water(r: Rect2, body: Array, y: float) -> void:
 		return
 	for s in some:
 		if not Geometry2D.is_polygon_clockwise(s) and _area(s) > 0.5:
-			ground.add_water(s, maxf(y, ground.land_at(r.get_center()) - 5.0) - 1.3)
+			ground.add_water(s, (y if y < 1.0 else maxf(y, ground.land_at(r.get_center()) - 5.0)) - 1.3)     # rivers run downhill, the sea is flat
 
 
 ## How far a point is from the nearest curb and from the nearest row of houses; below 0 is inside.
@@ -1760,21 +1780,143 @@ func _drivable(p: Vector2) -> bool:
 
 # --- Buildings stand back from the streets
 ## Domes and minarets instead of plain walls, as big as the real ones but clear of every street.
+## Famous buildings in their real places, a little smaller or to the side where streets need the room.
+func _make_sights(_n: int) -> void:
+	for l: Array in place.get("sights", []):
+		var at: Vector2 = l[1]
+		var turn := 0.0
+		if l[4] != null:
+			turn = Landmarks.turn(l[4])
+		else:
+			var near := _on_lap(at) - at
+			turn = atan2(near.x, near.y)
+			for h: Array in _houses:
+				if absf(h[0][0].x - at.x) < 200.0 and absf(h[0][0].y - at.y) < 200.0 and Geometry2D.is_point_in_polygon(at, h[0]):
+					turn = _box(h[0], l[2].x > l[2].y)[1]
+		var spot := Vector2.INF
+		var share := 1.0
+		for s: float in [1.0, 0.88, 0.76, 0.64, 0.52]:
+			for k in 25:
+				var p := at + (Vector2.ZERO if k == 0 else Vector2.from_angle((k - 1) % 8 * TAU / 8.0) * 9.0 * ((k - 1) / 8 + 1))
+				if _fits(p, l[2] * s, turn):
+					spot = p
+					break
+			if spot != Vector2.INF:
+				share = s
+				break
+		var nearer := _in_view(at, l[2], turn, l[5])
+		if nearer[0] != Vector2.INF:
+			spot = nearer[0]
+			share = nearer[1]
+		if spot == Vector2.INF:
+			missing.append(l[0])
+			continue
+		_stand(l[0], spot, l[2] * share, turn, share * l[3])
+		# The map's own plain block for it goes, wherever that stands.
+		for i in _houses.size():
+			var mid: Vector2 = _houses[i][0][0]
+			if absf(mid.x - at.x) < 250.0 and absf(mid.y - at.y) < 250.0 and (Geometry2D.is_point_in_polygon(at, _houses[i][0]) \
+					or float(_houses[i][1]) > maxf(l[5] * 0.6, 20.0) and _middle(_houses[i][0]).distance_to(at) < l[2].length() * 0.9 + 15.0):
+				_holy[i] = true
+
+
+## A landmark nobody sees from the race moves toward it, up to this far, and takes the place of the houses in front.
+const PULL := 160.0
+
+
+func _in_view(at: Vector2, half: Vector2, turn: float, tall: float) -> Array:
+	var near := _on_lap(at)
+	var far := near.distance_to(at)
+	var least := absf((at - near).normalized().dot(Vector2(sin(turn), cos(turn)))) * half.y + absf((at - near).normalized().dot(Vector2(cos(turn), -sin(turn)))) * half.x + 14.0
+	var want := maxf(least, tall * 0.8)
+	var stay := far < want + 12.0 or far - want > PULL + 40.0 or tall > 100.0 or tall > far * 0.4
+	if not stay and far < tall * 3.0:
+		var hidden := false
+		for h: Array in _houses:
+			var mid: Vector2 = h[0][0]
+			if hidden or absf(mid.x - at.x) > far + 60.0 or absf(mid.y - at.y) > far + 60.0 or Geometry2D.is_point_in_polygon(at, h[0]):
+				continue
+			hidden = not Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([near, at]), h[0]).is_empty()
+		stay = not hidden
+	if stay:
+		return [Vector2.INF, 1.0]
+	for s: float in [1.0, 0.85, 0.7]:
+		var d := maxf(want, far - PULL)
+		while d < far - 10.0:
+			for off: float in [0.0, 14.0, -14.0, 28.0, -28.0]:
+				var p := near.move_toward(at, d) + (at - near).normalized().orthogonal() * off
+				if not ground.wet(p) and _spread(p, half * s, turn).y < 5.0 and _fits(p, half * s, turn):
+					return [p, s]
+			d += 7.0
+	return [Vector2.INF, 1.0]
+
+
+## Whether a building of this shape would stand clear of every street.
+func _fits(at: Vector2, half: Vector2, turn: float) -> bool:
+	if to_lap(at) > SEEN + half.length() + 20.0:
+		return true
+	var nx := maxi(ceili(half.x / 4.0), 1)
+	var ny := maxi(ceili(half.y / 4.0), 1)
+	for x in range(-nx, nx + 1):
+		for y in range(-ny, ny + 1):
+			var p := at + Vector2(half.x * x / nx, half.y * y / ny).rotated(-turn)
+			if _to_streets(p).y < 0.4 or ground.on_race(p, 1.5):
+				return false
+	return _taken.all(func(ring: PackedVector2Array) -> bool: return Geometry2D.intersect_polygons(ring, Landmarks.corners(at, half, turn)).is_empty())
+
+
+## The lowest ground around a building, and how much higher the highest is.
+func _spread(at: Vector2, half: Vector2, turn: float) -> Vector2:
+	var ring := Landmarks.corners(at, half, turn)
+	var low := ground.ground(at)
+	var high := low
+	for i in 4:
+		for k in 4:
+			var h := ground.ground(ring[i].lerp(ring[(i + 1) % 4], k / 4.0))
+			low = minf(low, h)
+			high = maxf(high, h)
+	return Vector2(low, high - low)
+
+
+func _stand(kind: String, at: Vector2, half: Vector2, turn: float, scale: float) -> void:
+	var ring := Landmarks.corners(at, half, turn)
+	var rise := _spread(at, half, turn)
+	var low := rise.x + minf(rise.y * 0.5, 2.0)      # their walls go down a little below the ground
+	_monuments.append([kind, _r(at.x), _r(at.y), _r(maxf(low, 0.0)), _r(turn, 0.001), _r(scale)])
+	_taken.append(ring)
+	var reach := half.length() + 150.0
+	for i in _houses.size():
+		if absf(_houses[i][0][0].x - at.x) < reach and absf(_houses[i][0][0].y - at.y) < reach and not _holy.has(i):
+			for part in Geometry2D.intersect_polygons(ring, _houses[i][0]):
+				if _area(part) > 6.0:
+					_holy[i] = true
+
+
+## Mosques, churches and temples, where the map has them.
 func _make_monuments(_n: int) -> void:
 	var some := []
 	for i in _houses.size():
 		if _houses[i][3]:
-			some.append([_area(_houses[i][0]), i])
+			some.append([_area(_houses[i][0]), i, _houses[i][3] if _houses[i][3] is String else "muslim"])
 	some.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0])
-	var taken: Array[Rect2] = []
+	var many := 0
 	for s: Array in some:
 		var ring: PackedVector2Array = _houses[s[1]][0]
 		var mid := _middle(ring)
-		var big: bool = s[0] > 900.0
+		var big: bool = s[0] > 900.0 and s[2] == "muslim"
+		if s[0] < 90.0 or _holy.has(s[1]) or to_lap(mid) > (900.0 if big else 260.0):
+			continue
+		if s[2] != "muslim":
+			if many < 30 and _make_church(s[2], ring):
+				many += 1
+				_holy[s[1]] = true
+			continue
 		var box := Rect2(ring[0], Vector2.ZERO)
 		for p in ring:
 			box = box.expand(p)
-		if s[0] < 90.0 or to_lap(mid) > (900.0 if big else 260.0) or taken.any(func(b: Rect2) -> bool: return b.grow(1.0).intersects(box)):
+		box = box.grow(1.0)
+		var square := PackedVector2Array([box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)])
+		if _taken.any(func(r: PackedVector2Array) -> bool: return not Geometry2D.intersect_polygons(r, square).is_empty()):
 			continue
 		var wide := 34.0 if big else 15.0
 		var room := _to_streets(mid).y
@@ -1786,7 +1928,60 @@ func _make_monuments(_n: int) -> void:
 			low = minf(low, ground.ground(ring[k]))
 		_monuments.append(["grandmosque" if big else "mosque", _r(mid.x), _r(mid.y), _r(low), _r(_lie(ring), 0.001), _r(scale)])
 		_holy[s[1]] = true
-		taken.append(box)
+		_taken.append(square)
+
+
+func _make_church(faith: String, ring: PackedVector2Array) -> bool:
+	var region: String = place["region"]
+	var kind := faith
+	var half := Vector2(5.5, 7.5)
+	match faith:
+		"christian": kind = Landmarks.church(region)
+		"hindu":
+			if region in ["himalaya", "nepal", "tibet"]:
+				kind = "temple_pagoda"
+		"buddhist":
+			if region in ["himalaya", "nepal", "tibet"]:
+				kind = "stupa"
+				half = Vector2(4.0, 4.0)
+	if Landmarks.full_size(kind):
+		half = Landmarks.size(kind)
+	var box := _box(ring, half.x > half.y)
+	var scale := clampf(sqrt(minf(box[2].y / half.y, 1.8) * minf(box[2].x / half.x, 1.8)), 0.6, 1.6)
+	if box[2].x < 3.0:
+		return false
+	while scale > 0.5:
+		if _fits(box[0], half * scale, box[1]):
+			_stand(kind, box[0], half * scale, box[1], scale)
+			return true
+		scale *= 0.88
+	return false
+
+
+## The smallest box around a shape: its middle, the way it is turned with its front to the closer street, and half its size.
+func _box(ring: PackedVector2Array, broad := false) -> Array:
+	var best := INF
+	var out_b := []
+	for i in ring.size():
+		var way := ring[(i + 1) % ring.size()] - ring[i]
+		if way.length() < 1.0:
+			continue
+		var a := way.angle()
+		var box := Rect2(ring[0].rotated(-a), Vector2.ZERO)
+		for p in ring:
+			box = box.expand(p.rotated(-a))
+		if box.get_area() < best:
+			best = box.get_area()
+			# Turned so that the long side runs from front to back, or from side to side.
+			out_b = [box.get_center().rotated(a), -a, box.size / 2.0]
+			if (box.size.x > box.size.y) != broad:
+				out_b = [out_b[0], -a + PI / 2.0, Vector2(box.size.y, box.size.x) / 2.0]
+	if out_b.is_empty():
+		return [_middle(ring), 0.0, Vector2.ONE]
+	var ahead := Vector2(0, out_b[2].y + 2.0).rotated(-out_b[1])
+	if _to_streets(out_b[0] - ahead).y < _to_streets(out_b[0] + ahead).y:
+		out_b[1] += PI
+	return out_b
 
 
 ## The direction of the smallest box around a shape.
@@ -2215,12 +2410,13 @@ func _line_street(i: int) -> void:
 			if ground.on_race(p, 0.4) if not c.race else _on_pavement(p, c):
 				continue     # where streets fork or turn, one's sidewalk can lie on the other
 			var turn := (k + int(m > 0.0)) % 3
+			var thing := _stop_at(p) if c.race and turn == 2 else ""
 			if turn == 0:
 				_lamps.append([_r(p.x), _r(p.y), _r(m * side.x, 0.001), _r(m * side.y, 0.001), _r(c.rise(s))])
 			elif turn == 1 and c.row > 9.0:
 				_trees.append([_r(p.x), _r(p.y), _r(c.rise(s) + 0.1), 0])
-			elif c.race and _rng.randf() < 0.35:
-				_props.append([_furniture()[_rng.randi() % _furniture().size()], _r(p.x), _r(p.y), _r(atan2(-m * side.x, -m * side.y)), _r(c.rise(s))])
+			elif c.race and (_rng.randf() < 0.35 or thing != ""):
+				_props.append([thing if thing != "" else _furniture()[_rng.randi() % _furniture().size()], _r(p.x), _r(p.y), _r(atan2(-m * side.x, -m * side.y)), _r(c.rise(s))])
 		k += 1
 		s += 13.0
 	if c.race:
@@ -2236,6 +2432,24 @@ func _line_street(i: int) -> void:
 		s += 6.2
 
 
+## A cafe table or a bus stop, if the map has one here.
+func _stop_at(p: Vector2) -> String:
+	if _cafes.is_empty():
+		for s: Array in place.get("stops", []):
+			CityGround._into(_cafes, Rect2(s[1], Vector2.ZERO), 14.0, s)
+		_cafes[Vector2i.MAX] = []
+	var found := ""
+	var best := 13.0
+	var c := Vector2i((p / 14.0).floor())
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			for s: Array in _cafes.get(c + Vector2i(x, y), []):
+				if p.distance_to(s[1]) < best:
+					best = p.distance_to(s[1])
+					found = s[0]
+	return found
+
+
 ## What stands on sidewalks there.
 func _furniture() -> Array:
 	if _on_walks.is_empty():
@@ -2245,7 +2459,7 @@ func _furniture() -> Array:
 		else:
 			_on_walks = ["bench", "bin", "planter", "bollards"]
 			for kind: String in Region.kit(region)["things"]:
-				if kind in ["phonebox", "postbox", "vending", "bikes", "simit", "kiosk", "lantern", "flowers", "pots", "scooter", "coffee", "gelato", "chestnut", "cafe"] and kind not in _on_walks:
+				if kind in ["phonebox", "postbox", "vending", "bikes", "simit", "kiosk", "lantern", "flowers", "pots", "scooter", "coffee", "gelato", "chestnut"] and kind not in _on_walks:
 					_on_walks.append(kind)
 	return _on_walks
 
@@ -2269,9 +2483,19 @@ func _free(p: Vector2, room: float) -> bool:
 	return true
 
 
+func _by_sight(p: Vector2) -> bool:
+	for ring in _taken:
+		if Geometry2D.is_point_in_polygon(p, ring):
+			return true
+		for i in 4:
+			if Geometry2D.get_closest_point_to_segment(p, ring[i], ring[(i + 1) % 4]).distance_to(p) < 3.0:
+				return true
+	return false
+
+
 func _plant(_n: int) -> void:
 	for p: Vector2 in _extra.get("trees", []):
-		if to_lap(p) < 200.0 and _to_streets(p).x > 0.0 and not _drivable(p) and not ground.wet(p):
+		if to_lap(p) < 200.0 and _to_streets(p).x > 0.0 and not _drivable(p) and not ground.wet(p) and not _by_sight(p):
 			_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), 0])
 	for ring in ground.parks:
 		var box := Rect2(ring[0], Vector2.ZERO)
@@ -2279,7 +2503,7 @@ func _plant(_n: int) -> void:
 			box = box.expand(p)
 		for k in int(_area(ring) / 260.0 * box.get_area() / maxf(_area(ring), 1.0)):
 			var p := box.position + Vector2(_rng.randf(), _rng.randf()) * box.size
-			if Geometry2D.is_point_in_polygon(p, ring) and to_lap(p) < SEEN - 15.0 and _to_streets(p).y > 2.0 and _free(p, 2.0) and not ground.wet(p):
+			if Geometry2D.is_point_in_polygon(p, ring) and to_lap(p) < SEEN - 15.0 and _to_streets(p).y > 2.0 and _free(p, 2.0) and not ground.wet(p) and not _by_sight(p):
 				_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), [0, 0, 1][_rng.randi() % 3]])
 	# Trees in the open ground inside the blocks, or it looks like an endless parking lot.
 	if place.has("yards"):
@@ -2292,7 +2516,8 @@ func _plant(_n: int) -> void:
 		for t: Vector2i in done:
 			var p := Vector2(t) * 9.5 + Vector2(_rng.randf_range(-3.5, 3.5), _rng.randf_range(-3.5, 3.5))
 			if _rng.randf() < place["yards"] and to_lap(p) < 110.0 and _to_streets(p).y > 2.5 and not ground.wet(p) and _free(p, 3.2) \
-					and _monuments.all(func(m: Array) -> bool: return Vector2(m[1], m[2]).distance_to(p) > 24.0 * m[5] * (1.0 if m[0] == "grandmosque" else 0.5)):
+					and _monuments.all(func(m: Array) -> bool: return not m[0] in ["mosque", "grandmosque"] or Vector2(m[1], m[2]).distance_to(p) > 24.0 * m[5] * (1.0 if m[0] == "grandmosque" else 0.5)) \
+					and not _by_sight(p):
 				_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), kinds[_rng.randi() % kinds.size()]])
 	for c: Array in _closures:
 		if c[6] or _rng.randf() < 0.3:

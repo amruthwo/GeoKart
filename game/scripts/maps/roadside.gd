@@ -27,7 +27,24 @@ static func make(kind: String, night: bool, wild: Array = Region.NATURE["tempera
 		p.add_child(model)
 		T.call(2.3, 2.1, 1.4, Vector3(0, 0.0, 0), Color(0.72, 0.7, 0.66), 14)
 		return p
+	if Landmarks.full_size(kind):
+		p.free()
+		return Landmarks.make(kind, night)
 	match kind:
+		"terrace":   # one table of a cafe, small enough for a sidewalk
+			T.call(0.05, 0.05, 2.5, Vector3(0, 1.25, 0), WHITE, 6)
+			T.call(1.0, 0.05, 0.5, Vector3(0, 2.65, 0), RED, 8)
+			T.call(0.42, 0.42, 0.07, Vector3(0, 0.95, 0), WOOD)
+			for s: float in [-0.75, 0.75]:
+				B.call(0.4, 0.08, 0.4, Vector3(s, 0.6, 0), Color(0.2, 0.45, 0.4))
+				B.call(0.07, 0.6, 0.4, Vector3(s * 1.24, 0.9, 0), Color(0.2, 0.45, 0.4))
+				for z: float in [-0.15, 0.15]:
+					B.call(0.05, 0.6, 0.05, Vector3(s, 0.3, z), Color(0.2, 0.45, 0.4))
+		"busstop":
+			T.call(0.06, 0.06, 3.0, Vector3(0, 1.5, 0), Color(0.3, 0.3, 0.36), 6)
+			B.call(0.7, 0.7, 0.08, Vector3(0, 2.9, 0), Color(0.16, 0.42, 0.72))
+			B.call(0.44, 0.3, 0.1, Vector3(0, 2.94, 0), WHITE)
+			B.call(0.5, 0.7, 0.07, Vector3(0, 1.6, 0), WHITE)
 		"slot", "chips", "cards":
 			SetPieces.prop(p, kind, 1)
 		"dice":

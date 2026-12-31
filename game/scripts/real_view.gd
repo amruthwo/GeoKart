@@ -426,9 +426,13 @@ func _build_extras() -> void:
 		spots[p[0]].append(Transform3D(Basis(UP, p[3]), Vector3(p[1], 0.1 + (p[4] if p.size() > 4 else _land(p[1], p[2])), p[2])))
 	for kind: String in spots:
 		_stamp(Roadside.make(kind, _dark()), spots[kind], false, 160.0)
+	var stand := {}
 	for m: Array in track.real.get("monuments", []):
-		var one: Array[Transform3D] = [Transform3D(Basis(UP, m[4]).scaled(Vector3.ONE * float(m[5])), Vector3(m[1], m[3], m[2]))]
-		_stamp(Roadside.make(m[0], _dark()), one)
+		if not stand.has(m[0]):
+			stand[m[0]] = [] as Array[Transform3D]
+		stand[m[0]].append(Transform3D(Basis(UP, m[4]).scaled(Vector3.ONE * float(m[5])), Vector3(m[1], m[3], m[2])))
+	for kind: String in stand:
+		_stamp(Roadside.make(kind, _dark()), stand[kind])
 	# Life goes on over on the other side of the freeway.
 	for k in 14 if track.real.has("strips") else 0:
 		var car := Node3D.new()

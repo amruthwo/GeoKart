@@ -64,6 +64,20 @@ func _initialize() -> void:
 	hill.index()
 	check(absf(hill.ground(Vector2(0, 5)) - 20.0) < 0.01, "the race runs through a hill")
 	check(absf(hill.ground(Vector2(0, 12)) - 50.0) < 0.01, "and the land beside its tunnel stays where it was")
+	var names := {}
+	var modeled := 0
+	for place in Landmarks.PLACES:
+		names[place[0]] = true
+		var model := Landmarks.make(place[0], false)
+		modeled += int(model.find_children("*", "MeshInstance3D", true, false).size() > 0)
+		model.free()
+	check(names.size() == Landmarks.PLACES.size(), "every landmark has a name of its own")
+	check(modeled == names.size(), "and a model")
+	check(Landmarks.inside(Vector2(9, 0), Vector2.ZERO, Vector2(2, 10), PI / 2.0) and not Landmarks.inside(Vector2(0, 9), Vector2.ZERO, Vector2(2, 10), PI / 2.0), "a building's shape turns with it")
+	var road := TrackMaker.new()
+	road._path = PackedVector2Array(range(-40, 41).map(func(k: int) -> Vector2: return Vector2(k * 5, 0)))
+	var sight: Array = road._fit_sight(["arch", 0.0, 0.0, 20.0, 8.0, 30.0, "arch", {"face": 180}], Vector2(0, 6), Vector2(16, 6.4), 40)
+	check(sight.size() == 1 and absf(sight[0][1].y) > TrackMaker.SHOULDER + 6.4 and absf(sight[0][1].y) < 45.0, "a landmark on a custom map's road steps aside")
 	check(net.route(PackedVector2Array([middle, Vector2(-9000, -9000)]), false).has("error"), "a stop far from any street is refused")
 
 	# Drawing: trace the found way sloppily and expect mostly the same streets back.
