@@ -107,6 +107,8 @@ var _solid := Squares.new(24.0)
 var _holy := {}
 var _edge_bits: Array[PackedVector2Array] = []
 var _areas: Array = []
+var _homes := {}               ## how many houses there are, by square
+var _tilts: Array = []         ## how much the race leans at each point of the course
 var _levels := false           ## the race has bridges, maybe over itself
 var _box_tall: Array[Vector2] = []   ## how high both ends of each box are
 var _cuts: Array = []
@@ -142,10 +144,10 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 	_level = LEAN_LEVEL if _sloping else STRAIGHT_LEVEL
 	_rng.seed = 5
 	_plan = [
-		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers],
+		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["country", 1, _find_country], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers],
 		["houses", -2, _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
-		["hills", 0, _find_hill], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
+		["hills", 0, _find_hill], ["banks", 1, _bank_race], ["dig", 1, _dig_decks], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
 		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
 		["things", 0, _line_street], ["trees", 1, _plant], ["finish", 1, _finish],
@@ -1181,10 +1183,16 @@ func _lean_race() -> Dictionary:
 				m += 1
 			var first := floori(begins[k] / gap)
 			var last := ceili((begins[m % _route.size() + 1] + (lap if m >= _route.size() else 0.0)) / gap)
-			var one := land[_around(first, count)]
-			var two := land[_around(last, count)]
-			for d in range(first, last + 1):
-				land[_around(d, count)] = lerpf(one, two, float(d - first) / maxi(last - first, 1))
+			# At its ends the measured land may already drop into what it crosses.
+			var one := -INF
+			var two := -INF
+			for d in range(0, 21, 4):
+				one = maxf(one, land[_around(first - d, count)])
+				two = maxf(two, land[_around(last + d, count)])
+			for d in range(first - 20, last + 21):
+				var y := lerpf(one, two, clampf(float(d - first) / maxi(last - first, 1), 0.0, 1.0))
+				# A long one runs over land that isn't level: never into it.
+				land[_around(d, count)] = maxf(y, land[_around(d, count)] + 1.5 if d > first + 25 and d < last - 25 else y) if d >= first and d <= last else maxf(land[_around(d, count)], y - 0.1 * (first - d if d < first else d - last))
 	for at: Array in _below_decks(begins, gap):
 		for d in range(-110, 111):
 			var j: int = at[0] + d
@@ -1197,6 +1205,31 @@ func _lean_race() -> Dictionary:
 			land[k] = minf(land[k], land[_around(k - 1, count)] + STEEPEST * gap)
 		for k in range(count - 1, -1, -1):
 			land[k] = minf(land[k], land[_after(k, count)] + STEEPEST * gap)
+	# Country roads follow the hillside gently. What was measured there also holds the slopes above and below them.
+	const GENTLE := 0.15
+	var rural := PackedByteArray()
+	i = 0
+	for k in count:
+		while i < _route.size() - 1 and begins[i + 1] <= k * gap:
+			i += 1
+		var c: Chain = _route[i][0]
+		var s := k * gap - begins[i]
+		rural.append(int(not c.apart and _in_country(c.at(s if _route[i][1] else c.long - s))))
+	if rural.has(1):
+		var high := land.duplicate()
+		var low := land.duplicate()
+		for turn in 2:
+			for k in count:
+				var most := (GENTLE if rural[k] else STEEPEST) * gap
+				low[k] = minf(low[k], low[_around(k - 1, count)] + most)
+				high[k] = maxf(high[k], high[_around(k - 1, count)] - most)
+			for k in range(count - 1, -1, -1):
+				var most := (GENTLE if rural[k] else STEEPEST) * gap
+				low[k] = minf(low[k], low[_after(k, count)] + most)
+				high[k] = maxf(high[k], high[_after(k, count)] - most)
+		for k in count:
+			if rural[k]:
+				land[k] = (low[k] + high[k]) / 2.0
 	# Corners are level all the way, however short the blocks beside them are.
 	for k in _route.size():
 		if _turns.has(_start_of(k)):
@@ -1695,6 +1728,151 @@ func _shorten_straights(_n: int) -> void:
 		c.level = Vector2(from, c.long - to) if to - from > 3.0 else Vector2(c.long, c.long) / 2.0
 
 
+## The land makes way for the race's bridges, also where a hillside leans over them from one side.
+func _dig_decks(_n: int) -> void:
+	const BELOW := 1.7
+	for r: Array in _route:
+		var c: Chain = r[0]
+		if not c.deck:
+			continue
+		var reach := c.row + 20.0
+		var s := 0.0
+		while s <= c.long:
+			var p := c.at(s)
+			var top := c.rise(s) - BELOW
+			var from := Vector2i(((p - Vector2.ONE * reach - ground.land_from) / ground.land_cell).ceil())
+			var to := Vector2i(((p + Vector2.ONE * reach - ground.land_from) / ground.land_cell).floor())
+			for y in range(maxi(from.y, 0), mini(to.y, _land_rows - 1) + 1):
+				for x in range(maxi(from.x, 0), mini(to.x, ground.land_cols - 1) + 1):
+					var d := (ground.land_from + Vector2(x, y) * ground.land_cell).distance_to(p) - c.row - 11.0
+					var i := y * ground.land_cols + x
+					ground.land[i] = minf(ground.land[i], top + maxf(d, 0.0) * 0.9)
+			s += 4.0
+
+
+## Squares with hardly any houses around them are open country.
+func _find_country(_n: int) -> void:
+	const SIDE := CityGround.TILE * 4.0
+	const AROUND := 2
+	const FEW := 14
+	if place.get("paved", false):
+		return
+	var homes := _homes
+	for h: Array in _houses:
+		var c := Vector2i((h[0][0] / SIDE).floor())
+		homes[c] = homes.get(c, 0) + 1 + int(_area(h[0]) / 300.0)     # a palace counts for many
+	var done := {}
+	for q in _lap_dots:
+		var mid := Vector2i((q / SIDE).floor())
+		for x in range(-6, 7):
+			for y in range(-6, 7):
+				var c := mid + Vector2i(x, y)
+				if done.has(c):
+					continue
+				done[c] = true
+				var many := 0
+				for u in range(-AROUND, AROUND + 1):
+					for v in range(-AROUND, AROUND + 1):
+						many += homes.get(c + Vector2i(u, v), 0)
+				if many <= FEW:
+					ground.wild[c] = true
+	# A park or a wide square doesn't make a city race a country one.
+	if Array(_lap_dots).filter(_in_country).size() < _lap_dots.size() * 0.15:
+		ground.wild.clear()
+
+
+func _in_country(p: Vector2) -> bool:
+	return ground.wild.has(Vector2i((p / (CityGround.TILE * 4.0)).floor()))
+
+
+## Out in the country, bends lean toward their inside. Where other streets meet the race it's level, so they fit together.
+func _bank_race(_n: int) -> void:
+	const STEP := 2.0
+	const REACH := 4        # steps on both sides that tell how sharp the bend is
+	const EASE := 26.0
+	const PER_BEND := 8.0    # life-size bends are wider than those of the smaller tracks Track leans by itself
+	if ground.wild.is_empty():
+		return
+	var spots: Array = []       # [street, how far along it, whether it's driven from its start]
+	var at := PackedVector2Array()
+	var level := PackedByteArray()
+	for r: Array in _route:
+		var c: Chain = r[0]
+		var many := maxi(int(c.long / STEP), 2)
+		for k in many:
+			var s := c.long * k / many
+			if not r[1]:
+				s = c.long - s
+			spots.append([c, s, r[1]])
+			at.append(c.at(s))
+			var room := func(e: int) -> float: return c.level[e] if (_at[c.a if e == 0 else c.b] as Array).size() > 2 or _turns.has(c.a if e == 0 else c.b) else 0.0
+			level.append(int(c.apart or s < room.call(0) + 1.0 and room.call(0) > 0.0 or s > c.long - room.call(1) - 1.0 and room.call(1) > 0.0 or not _in_country(at[-1])))
+	var n := at.size()
+	if n < 40:
+		return
+	var bends := PackedFloat32Array()
+	for i in n:
+		var one := at[i] - at[_around(i - REACH, n)]
+		var two := at[_around(i + REACH, n)] - at[i]
+		# To the left is above zero, and there the right side goes up.
+		var bend := -one.angle_to(two) if one.length() > 0.5 and two.length() > 0.5 else 0.0
+		bends.append(clampf(bend / (REACH * STEP) * PER_BEND, -Track.MAX_BANK, Track.MAX_BANK))
+	for turn in 3:
+		var sum := 0.0
+		var soft := PackedFloat32Array()
+		for k in range(-9, 10):
+			sum += bends[_around(k, n)]
+		for i in n:
+			soft.append(sum / 19.0)
+			sum += bends[_around(i + 10, n)] - bends[_around(i - 9, n)]
+		bends = soft
+	# How far the nearest level place is, both ways.
+	var free := PackedFloat32Array()
+	for i in n:
+		free.append(0.0 if level[i] or _open and (i < 40 or i > n - 20) else 1e6)
+	for turn in 2:
+		for i in n:
+			free[i] = minf(free[i], free[_around(i - 1, n)] + STEP)
+		for i in range(n - 1, -1, -1):
+			free[i] = minf(free[i], free[_around(i + 1, n)] + STEP)
+	var done := {}
+	for i in n:
+		var c: Chain = spots[i][0]
+		var lean := bends[i] * smoothstep(0.0, EASE, free[i])
+		if not done.has(c):
+			done[c] = []
+		done[c].append([spots[i][1], lean * (1.0 if spots[i][2] else -1.0)])
+	for c: Chain in done:
+		var some: Array = done[c]
+		if some.all(func(v: Array) -> bool: return absf(v[1]) < 0.002):
+			continue
+		if some[0][0] > some[-1][0]:
+			some.reverse()
+		# Evenly spaced along the street, with its missing end like the sample before it.
+		var many := some.size()
+		c.cant.resize(many + 1)
+		for k in many + 1:
+			c.cant[k] = some[clampi(k if some[0][0] < 0.01 else k - 1, 0, many - 1)][1]
+		if some[0][0] < 0.01:
+			c.cant[many] = c.cant[many - 1] if absf(c.cant[many - 1]) > 0.01 else 0.0
+		# The inside edge stays where it was, and everything else rises.
+		var tall := PackedFloat32Array()
+		var count := maxi(int(c.long), 2)
+		for k in count + 1:
+			var s := c.long * k / count
+			tall.append(_r(c.rise(s) + absf(c.tilt(s)) * c.row))
+		c.tall = tall
+		var stops := Array(c.stops)
+		for k in int(c.long / 3.0):
+			if absf(c.tilt(k * 3.0)) > 0.002 or absf(c.tilt(k * 3.0 + 3.0)) > 0.002:
+				stops.append(_r(k * 3.0))
+		stops.sort()
+		c.stops = PackedFloat32Array()
+		for v: float in stops:
+			if c.stops.is_empty() or v - c.stops[-1] > 0.05:
+				c.stops.append(v)
+
+
 ## Where a street's surface has to bend.
 func _stops(c: Chain) -> PackedFloat32Array:
 	var a := c.level.x
@@ -1805,6 +1983,12 @@ func _pour_water() -> void:
 			for y in range(-6, 7):
 				squares[mid + Vector2i(x, y)] = 1
 	for i in bodies.size():
+		if level[i] == INF:
+			# Its whole outline is far away. Still one level for all of it: that of its lowest place here.
+			for t: Vector2i in squares:
+				var mid := (Vector2(t) + Vector2(0.5, 0.5)) * CELL
+				if boxes[i].has_point(mid) and Geometry2D.is_point_in_polygon(mid, bodies[i][0]):
+					level[i] = minf(level[i], ground.land_at(mid))
 		for t: Vector2i in squares:
 			var r := Rect2(Vector2(t) * CELL, Vector2(CELL, CELL))
 			if boxes[i].intersects(r):
@@ -1819,9 +2003,15 @@ func _cut_water(r: Rect2, body: Array, y: float, sea: bool) -> void:
 		for k in 4:
 			_cut_water(Rect2(r.position + r.size / 2.0 * Vector2(k % 2, k / 2), r.size / 2.0), body, y, sea)
 		return
+	# Along a high bank, the river is as low as in its middle.
+	var land := ground.land_at(r.get_center())
+	for k in 0 if sea or some.is_empty() or land - 5.0 <= y else 49:
+		var p := r.get_center() + Vector2(k % 7 - 3, k / 7 - 3) * CityGround.TILE * 1.5
+		if Geometry2D.is_point_in_polygon(p, body[0]):
+			land = minf(land, ground.land_at(p))
 	for s in some:
 		if not Geometry2D.is_polygon_clockwise(s) and _area(s) > 0.5:
-			ground.add_water(s, (y if sea else maxf(y, ground.land_at(r.get_center()) - 5.0)) - 1.3)     # rivers run downhill, the sea is flat
+			ground.add_water(s, (y if sea else maxf(y, land - 5.0)) - 1.3)     # rivers run downhill, the sea is flat
 
 
 ## How far a point is from the nearest curb and from the nearest row of houses; below 0 is inside.
@@ -1914,6 +2104,7 @@ func _make_course(_n: int) -> void:
 	for p in _path:
 		var best := INF
 		var tall := 0.0
+		var tilt := 0.0
 		for r: Array in _route:
 			var c: Chain = r[0]
 			for i in c.line.size() - 1:
@@ -1921,14 +2112,18 @@ func _make_course(_n: int) -> void:
 				var far := q.distance_to(p) - c.row
 				if far >= best:
 					continue
-				var y := c.rise(c.runs[i] + q.distance_to(c.line[i]))
+				var run := c.runs[i] + q.distance_to(c.line[i])
+				var lean := c.tilt(run)
+				var y := c.rise(run) + lean * c.side(run).dot(p - q)
 				# Where the race passes over itself, it stays on the level it's on.
 				if _levels and not is_nan(last):
 					far += maxf(absf(y - last) - 2.5, 0.0) * 10.0
 				if far < best:
 					best = far
 					tall = y
+					tilt = lean * (1.0 if r[1] else -1.0)
 		last = tall
+		_tilts.append(_r(tilt, 0.001))
 		_course.append([_r(p.x), _r(tall, 0.001), _r(p.y)])
 
 
@@ -2582,7 +2777,7 @@ func _stroke(tint: int, wide: float, c: Chain, s: float, off: float, t: float, o
 
 ## Within a crossing the surface is shared with other streets. Past it, a street's paint is on the street itself.
 func _paint_height(c: Chain, s: float, p: Vector2) -> float:
-	return ground.ground(p) if s < c.level.x or s > c.long - c.level.y else c.rise(s)
+	return ground.ground(p) if s < c.level.x or s > c.long - c.level.y else c.rise(s) + c.tilt(s) * c.side(s).dot(p - c.at(s))
 
 
 func _paint_street(i: int) -> void:
@@ -2635,7 +2830,10 @@ func _paint_street(i: int) -> void:
 		while q < b - 1.0:
 			_stroke(1, 0.15, c, q, 0.0, minf(q + 3.0, b), 0.0)
 			q += 7.0
-	if c.half > 6.5 and not c.apart:
+	if c.race and c.half > 4.0 and _in_country(c.at(c.long / 2.0)):
+		for off: float in [0.45 - c.half, c.half - 0.45]:
+			_stroke(0, 0.14, c, a, off, b, off)
+	elif c.half > 6.5 and not c.apart:
 		for off: float in [-c.half + 2.2, c.half - 2.2]:
 			var tint := 3 if rules["bay"] == "blue" else 0
 			if rules["bay"] != "ticks":
@@ -2751,7 +2949,7 @@ func _line_street(i: int) -> void:
 		var side := c.side(s)
 		for m: float in [-1.0, 1.0]:
 			var p := c.at(s) + side * m * (c.row - 0.55 if c.race else c.half + 0.55)
-			if ground.on_race(p, 0.4) if not c.race else _on_pavement(p, c):
+			if _in_country(p) or (ground.on_race(p, 0.4) if not c.race else _on_pavement(p, c)):
 				continue     # where streets fork or turn, one's sidewalk can lie on the other
 			var turn := (k + int(m > 0.0)) % 3
 			var thing := _stop_at(p) if c.race and turn == 2 else ""
@@ -2770,7 +2968,7 @@ func _line_street(i: int) -> void:
 		var side := c.side(s)
 		for m: float in [-1.0, 1.0]:
 			var p := c.at(s) + side * m * (c.half - 1.15)
-			if _rng.randf() < 0.6 and to_lap(p) > 17.0 and not _drivable(p) and p.distance_to(_spot[c.a]) >= 15.0 and p.distance_to(_spot[c.b]) >= 15.0:
+			if _rng.randf() < 0.6 and not _in_country(p) and to_lap(p) > 17.0 and not _drivable(p) and p.distance_to(_spot[c.a]) >= 15.0 and p.distance_to(_spot[c.b]) >= 15.0:
 				var ahead := -m if _road_rules()["left"] else m
 				_parked.append([_r(p.x), _r(p.y), _r(side.y * ahead, 0.001), _r(-side.x * ahead, 0.001), _r(c.rise(s)), _r((c.rise(s + 1.0) - c.rise(s - 1.0)) / 2.0 * ahead, 0.001)])
 		s += 6.2
@@ -2995,12 +3193,20 @@ func _finish(_n: int) -> void:
 	var cols := ceili(box.size.x / LAND_CELL)
 	var heights := []
 	var kinds := []
+	var green := not ground.wild.is_empty()
 	for y in ceili(box.size.y / LAND_CELL):
 		for x in cols:
 			var p := box.position + Vector2(x, y) * LAND_CELL
 			var h := ground.land_at(p)
 			var d := to_lap(p)
 			var kind := 3 if d < SEEN - 41.0 else 2 if h < 0.8 else 0
+			if kind == 0 and green:
+				var c := Vector2i((p / (CityGround.TILE * 4.0)).floor())
+				var many := 0
+				for u in range(-1, 2):
+					for v in range(-1, 2):
+						many += _homes.get(c + Vector2i(u, v), 0)
+				kind = int(many < 6)
 			kinds.append(kind)
 			heights.append(_sea - 5.6 if kind == 2 else _r(h - (2.2 if d < SEEN - 9.0 else 0.2), 0.1))
 	var landmarks := []
@@ -3022,6 +3228,8 @@ func _finish(_n: int) -> void:
 		city["spans"] = spans
 	var real := {"turns": turn_at, "areas": _areas, "cuts": _cuts, "ground": ground.pack(), "lines": _paint, "faces": _faces, "walls": _fences,
 		"closures": _closures, "signals": _signals, "parked": _parked, "crowds": _crowds, "lamps": _lamps, "props": _props, "arch": _r((_route[0][0] as Chain).row + 0.4, 0.1)}
+	if _tilts.any(func(t: float) -> bool: return t != 0.0):
+		real["banks"] = _tilts
 	if not _monuments.is_empty():
 		real["monuments"] = _monuments
 	out = {"name": place["name"], "open": _open, "width": 15, "verge": 2.6, "points": _course, "boost_pads": place["pads"] if place.has("pads") else _pads(), "real": real, "city": city}

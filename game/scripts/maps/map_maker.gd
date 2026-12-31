@@ -31,6 +31,7 @@ var _place := ""
 var _stops: Array[Array] = []
 var _line: Array = []          ## what was drawn, thinned out
 var _net: RoadNet
+const SCENERY := 400.0      ## meters around a city race that need a map
 var _net_keys: Array[Vector2i] = []
 var _route := {}
 var _busy := ""                ## what is being worked on
@@ -413,7 +414,7 @@ func _plan(wider := false) -> void:
 			_find_way(keys, wider))
 
 
-func _find_way(keys: Array[Vector2i], wider := true) -> void:
+func _find_way(keys: Array[Vector2i], wider := true, grown := false) -> void:
 	_busy = "route"
 	if keys != _net_keys or _net == null:
 		var parts := {}
@@ -461,6 +462,21 @@ func _find_way(keys: Array[Vector2i], wider := true) -> void:
 	# City streets are as large as life, and keep away from tunnels and corners that turn back on themselves.
 	var streets := _net.route(stops, loop, trace, true)
 	if not streets.has("error") and (streets["missed"] as Array).size() <= (found["missed"] as Array).size() and CityTiles.suits(streets, _net, _tiles_here()):
+		# Where it runs close to the edge of the map that's here, the next piece is needed, too: its streets, houses and hills.
+		var more := keys.duplicate()
+		for p: Vector2 in streets["line"]:
+			for x: float in [-SCENERY, SCENERY]:
+				for y: float in [-SCENERY, SCENERY]:
+					var key := Vector2i(((p + Vector2(x, y)) / _net.tile_size).floor()) + _net.origin
+					if not more.has(key):
+						more.append(key)
+		if not grown and more.size() > keys.size():
+			_busy = "map"
+			var ticket := _ticket
+			store.need(more, func() -> void:
+				if ticket == _ticket:
+					_find_way(more, wider, true))
+			return
 		streets["city"] = true
 		streets["plain"] = found
 		found = streets

@@ -34,6 +34,7 @@ class Street:
 	var stops := PackedFloat32Array()   ## where the surface bends
 	var ribbon := PackedVector2Array()  ## its outline up to the houses
 	var tall := PackedFloat32Array()    ## heights, evenly spaced from start to end
+	var cant := PackedFloat32Array()    ## how much it leans in bends, evenly spaced: above zero, the side that side() points to is higher
 	var race := false                   ## leads through its crossings; side streets start from its edge
 	var tunnel := false                 ## runs through the land, which goes on above it
 	var deck := false                   ## a bridge: the land and other streets go on below it
@@ -68,6 +69,13 @@ class Street:
 		return lerpf(tall[i], tall[i + 1], f - i)
 
 	## Cuts the surface about every meter where it folds, so a crest looks round. Everywhere else long pieces do.
+	func tilt(s: float) -> float:
+		if cant.is_empty():
+			return 0.0
+		var f := clampf(s / long, 0.0, 1.0) * (cant.size() - 1)
+		var i := mini(int(f), cant.size() - 2)
+		return lerpf(cant[i], cant[i + 1], f - i)
+
 	func finer() -> void:
 		var tilt := func(i: int) -> float: return (rise(stops[i + 1]) - rise(stops[i])) / maxf(stops[i + 1] - stops[i], 0.05)
 		var out := PackedFloat32Array()
@@ -97,7 +105,8 @@ class Street:
 		if way.dot(at(to) - at(from)) < 0.0:
 			way = -way
 		var climb := (rise(to) - rise(from)) / maxf(to - from, 0.1)
-		return Vector3(-way.x * climb, 1.0, -way.y * climb).normalized()
+		var out := side(s) * tilt(s)
+		return Vector3(-way.x * climb - out.x, 1.0, -way.y * climb - out.y).normalized()
 
 	func side(s: float) -> Vector2:
 		var d := at(minf(s + 0.5, long)) - at(maxf(s - 0.5, 0.0))
@@ -109,6 +118,7 @@ var blend := 0.0           ## how far from the race's edge side streets keep to 
 var route := PackedVector2Array()   ## the lap; the surface reaches this far from it:
 var seen := 135.0
 var parks: Array[PackedVector2Array] = []
+var wild := {}             ## squares of open country, where grass takes the place of paving
 var _park_bits := {}
 var land := PackedFloat32Array()
 var land_from := Vector2.ZERO
@@ -230,6 +240,8 @@ func pack() -> Dictionary:
 			some[-1]["deck"] = 1
 		if s.butt:
 			some[-1]["butt"] = s.butt
+		if not s.cant.is_empty():
+			some[-1]["cant"] = Array(s.cant).map(func(f: float) -> float: return snappedf(f, 0.001))
 	var crossings := {}
 	for square: Array in _discs.values():
 		for d: Array in square:
@@ -248,7 +260,10 @@ func pack() -> Dictionary:
 	for y in range(from.y, to.y + 1):
 		for x in range(from.x, to.x + 1):
 			heights.append(snappedf(land[y * land_cols + x], 0.1))
-	return {"streets": some, "crossings": discs, "parks": parks.map(_flat), "route": _flat(route), "seen": seen, "blend": blend,
+	var country := []
+	for c: Vector2i in wild:
+		country.append_array([c.x, c.y])
+	return {"streets": some, "wild": country, "crossings": discs, "parks": parks.map(_flat), "route": _flat(route), "seen": seen, "blend": blend,
 		"water": waters.map(func(w: Array) -> Array: return [_flat(w[0]), snappedf(w[1], 0.01)]),
 		"land": {"x": land_from.x + from.x * land_cell, "z": land_from.y + from.y * land_cell, "cell": land_cell, "cols": to.x - from.x + 1, "h": heights}}
 
@@ -263,6 +278,7 @@ static func unpack(d: Dictionary) -> CityGround:
 		s.tunnel = c.has("tunnel")
 		s.deck = c.has("deck")
 		s.butt = int(c.get("butt", 0))
+		s.cant = PackedFloat32Array(c.get("cant", []))
 		s.race = bool(c["race"])
 	for c: Array in d["crossings"]:
 		g.add_crossing(Vector2(c[0], c[1]), c[2], c[3])
@@ -270,6 +286,9 @@ static func unpack(d: Dictionary) -> CityGround:
 		g.parks.append(_line(p))
 	for w: Array in d.get("water", []):
 		g.add_water(_line(w[0]), w[1])
+	var country: Array = d.get("wild", [])
+	for i in range(0, country.size(), 2):
+		g.wild[Vector2i(country[i], country[i + 1])] = true
 	g.route = _line(d["route"])
 	g.seen = d["seen"]
 	g.blend = d["blend"]
@@ -369,7 +388,7 @@ func work_all() -> void:
 ## The same streets with some of the tiles. What's shared here is only read; what the work changes, each has its own.
 func _helper(tiles: Array[Rect2]) -> CityGround:
 	var g := CityGround.new()
-	for what: String in ["streets", "parks", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
+	for what: String in ["streets", "parks", "wild", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
 			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_seg_butt", "_near", "_wide", "_discs", "_wet", "_strips"]:
 		g.set(what, get(what))
 	g._queue = tiles
@@ -531,13 +550,14 @@ func _race_height(from: PackedInt32Array, nearest: int, least: float, p: Vector2
 		weight = maxf(weight, 0.01) ** 2
 		var s := streets[_seg_street[i]]
 		var run := _seg_from[i] + t * long
+		var lean := s.tilt(run) * clampf(ab.cross(p - _seg_a[i]) / long, -s.row, s.row)
 		var past := run - clampf(run, 0.0, s.long)
 		run -= past
 		var y := s.rise(run)
 		if past != 0.0:
 			var back := clampf(run - signf(past), 0.0, s.long)
 			y += (y - s.rise(back)) * minf(absf(past), 6.0)
-		sum += weight * y
+		sum += weight * (y + lean)
 		all += weight
 	return sum / all
 
@@ -593,16 +613,18 @@ func _lay_strip(s: Street) -> void:
 		var yb := s.rise(stops[i + 1])
 		var h := s.half
 		var r := s.row
-		_quad(ROAD, _up(a - na * h, ya), _up(a + na * h, ya), _up(b + nb * h, yb), _up(b - nb * h, yb))
+		var ta := s.tilt(stops[i])
+		var tb := s.tilt(stops[i + 1])
+		_quad(ROAD, _up(a - na * h, ya - ta * h), _up(a + na * h, ya + ta * h), _up(b + nb * h, yb + tb * h), _up(b - nb * h, yb - tb * h))
 		var ua := s.up_at(stops[i])
 		var ub := s.up_at(stops[i + 1])
 		ups[ROAD].append_array([ua, ua, ub, ua, ub, ub])
 		for m: float in [-1.0, 1.0]:
-			_quad(WALK, _up(a + na * h * m, ya + KEEP), _up(a + na * r * m, ya + KEEP), _up(b + nb * r * m, yb + KEEP), _up(b + nb * h * m, yb + KEEP))
+			_quad(WALK, _up(a + na * h * m, ya + ta * h * m + KEEP), _up(a + na * r * m, ya + ta * r * m + KEEP), _up(b + nb * r * m, yb + tb * r * m + KEEP), _up(b + nb * h * m, yb + tb * h * m + KEEP))
 			ups[WALK].append_array([ua, ua, ub, ua, ub, ub])
-			_curb(a + na * h * m, b + nb * h * m, ya, yb, na * m, nb * m)
+			_curb(a + na * h * m, b + nb * h * m, ya + ta * h * m, yb + tb * h * m, na * m, nb * m)
 			if not s.tunnel:
-				_hold(a + na * r * m, b + nb * r * m, ya, yb, (na + nb) * m * 0.03)
+				_hold(a + na * r * m, b + nb * r * m, ya + ta * r * m, yb + tb * r * m, (na + nb) * m * 0.03)
 		if s.tunnel:
 			_cover(a, b, na * r, nb * r, ya, yb, i == 0, i == stops.size() - 2)
 	for e in 0 if s.tunnel else 2:
@@ -960,7 +982,7 @@ func _fill_yard(shape: PackedVector2Array) -> void:
 		if _holed(left):
 			# An island in the water: fill it over, the water shows around its quay.
 			left = left.filter(func(s: PackedVector2Array) -> bool: return not Geometry2D.is_polygon_clockwise(s))
-	if parks.is_empty():
+	if parks.is_empty() and wild.is_empty():
 		for s in left:
 			_fill(YARD, s, 0.08)
 		return
@@ -984,8 +1006,38 @@ func _parks_near(p: Vector2) -> Array[PackedVector2Array]:
 			for bit in Geometry2D.intersect_polygons(park, _square(box)):
 				if not Geometry2D.is_polygon_clockwise(bit):
 					bits.append(bit)
+		for x in range(-1, 2) if not wild.is_empty() else []:
+			for y in range(-1, 2):
+				bits.append_array(_country(key + Vector2i(x, y), SIDE))
 		_park_bits[key] = bits
 	return _park_bits[key]
+
+
+## The part of a square that's open country, with slanted edges where it meets the town.
+func _country(at: Vector2i, size: float) -> Array[PackedVector2Array]:
+	var here: bool = wild.has(at)
+	var corner := Vector2(at) * size
+	var out: Array[PackedVector2Array] = []
+	var ring := PackedVector2Array()
+	for k in 4:
+		var one := [Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1)][k] as Vector2i
+		var two := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)][k] as Vector2i
+		var p := corner + ([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)][k] as Vector2) * size
+		var a := p - Vector2(one) * size / 2.0
+		var b := p - Vector2(two) * size / 2.0
+		var cut: bool = wild.has(at + one) != here and wild.has(at + two) != here
+		if here:
+			ring.append_array([b, a] if cut else [p])
+		elif cut:
+			var bit := PackedVector2Array([p, a, b])
+			if Geometry2D.is_polygon_clockwise(bit):
+				bit.reverse()
+			out.append(bit)
+	if here:
+		if Geometry2D.is_polygon_clockwise(ring):
+			ring.reverse()
+		out.append(ring)
+	return out
 
 
 ## Flat water, with a quay wherever it meets land or a street.

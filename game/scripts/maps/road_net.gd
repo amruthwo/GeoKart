@@ -20,6 +20,7 @@ var spots := PackedVector2Array()
 var edges := PackedInt32Array()  ## pairs of spots
 var kinds := PackedByteArray()   ## per pair: 0 on the ground, or a bridge or tunnel with its level
 var wides := PackedByteArray()   ## per pair: width in tenths of a meter
+var _only := PackedInt32Array()  ## pairs of spots on freeways that traffic only goes from the first to the second
 var _star := AStar2D.new()
 var _off_street := PackedInt32Array()   ## spots that only dirt tracks reach
 var _kind_of := {}
@@ -49,10 +50,12 @@ static func prepare(tile: GeoTile) -> Dictionary:
 	var to := PackedVector2Array()
 	var kind := PackedByteArray()
 	var wide := PackedByteArray()
+	var only := PackedByteArray()
 	var tips := {}
 	for f: Array in tile.layers.get("transportation", []):
 		var k := _kind(f[1])
 		var w := int(float(WIDE.get(f[1].get("class", ""), 6.5)) * 10.0)
+		var way := int(f[1].get("oneway", 0)) if w >= FREEWAY else 0
 		for line: PackedVector2Array in f[2]:
 			tips[line[0]] = true
 			tips[line[-1]] = true
@@ -63,6 +66,7 @@ static func prepare(tile: GeoTile) -> Dictionary:
 					to.append(cut[1])
 					kind.append(k)
 					wide.append(w)
+					only.append(1 if way > 0 else 2 if way < 0 else 0)
 	# Streets that cross or touch often share no point in the tile, so find those places.
 	const CELL := 96.0
 	var grid := {}
@@ -102,7 +106,7 @@ static func prepare(tile: GeoTile) -> Dictionary:
 						_add_cut(cuts, i, at)
 						_add_cut(cuts, j, at)
 	var ids := {}
-	var out := {"spots": PackedVector2Array(), "edges": PackedInt32Array(), "kinds": PackedByteArray(), "wides": PackedByteArray()}
+	var out := {"spots": PackedVector2Array(), "edges": PackedInt32Array(), "kinds": PackedByteArray(), "wides": PackedByteArray(), "only": PackedByteArray()}
 	for i in from.size():
 		var chain: Array = [from[i]]
 		if cuts.has(i):
@@ -120,6 +124,7 @@ static func prepare(tile: GeoTile) -> Dictionary:
 				out["edges"].append(ids[p])
 			out["kinds"].append(kind[i])
 			out["wides"].append(wide[i])
+			out["only"].append(only[i])
 	return out
 
 
@@ -181,6 +186,12 @@ static func join(tiles: Dictionary) -> RoadNet:
 				rim[cell].append(id)
 		for e: int in part["edges"]:
 			net.edges.append(first + e)
+		var only: PackedByteArray = part.get("only", PackedByteArray())
+		for i in only.size():
+			if only[i]:
+				var a: int = first + part["edges"][i * 2]
+				var b: int = first + part["edges"][i * 2 + 1]
+				net._only.append_array([a, b] if only[i] == 1 else [b, a])
 		net.kinds.append_array(part["kinds"])
 		net.wides.append_array(part["wides"])
 	for pair in bridges:
@@ -274,8 +285,35 @@ func closest(at: Vector2, reach := 400.0, group := -1) -> Array:
 ## Real city streets stay on the ground where they can: "grounded" makes tunnels and small bridges long detours,
 ## and looks for another way around long tunnels and corners too sharp to drive.
 func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array(), grounded := false) -> Dictionary:
+	if not grounded or not trace.is_empty():
+		return _find_way(stops, loop, trace, grounded, {})
+	# On freeways, along with the traffic, unless that's a very long way round.
+	var with_traffic := _untangled(stops, loop, true)
+	if _only.is_empty() or not with_traffic.has("error") and _awkward(with_traffic).is_empty() and with_traffic["missed"].is_empty() and with_traffic["length"] < 3000.0:
+		return with_traffic
+	var free := _untangled(stops, loop, false)
+	if with_traffic.has("error") or free.has("error"):
+		return free if with_traffic.has("error") else with_traffic
+	var worse: int = _awkward(with_traffic).size() + 100 * with_traffic["missed"].size() - _awkward(free).size() - 100 * free["missed"].size()
+	return free if worse > 0 or worse == 0 and with_traffic["length"] > free["length"] * 1.6 else with_traffic
+
+
+## The shortest way with the fewest places where a race can't go.
+func _untangled(stops: PackedVector2Array, loop: bool, traffic: bool) -> Dictionary:
+	var trace := PackedVector2Array()
+	var grounded := true
+	var against := _only if traffic else PackedInt32Array()
+	for i in range(0, against.size(), 2):
+		_star.disconnect_points(against[i + 1], against[i], false)
+	var best := _untangle(stops, loop, trace, grounded)
+	for i in range(0, against.size(), 2):
+		_star.connect_points(against[i + 1], against[i], false)
+	return best
+
+
+func _untangle(stops: PackedVector2Array, loop: bool, trace: PackedVector2Array, grounded: bool) -> Dictionary:
 	var best := _find_way(stops, loop, trace, grounded, {})
-	if not grounded or not trace.is_empty() or best.has("error"):
+	if best.has("error"):
 		return best
 	# Leaving out a stop is worse than any corner.
 	var score := func(way: Dictionary) -> int: return _awkward(way).size() + 100 * (way["missed"] as Array).size()

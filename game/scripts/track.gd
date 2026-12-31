@@ -170,7 +170,18 @@ func _build(points: PackedVector3Array) -> void:
 		_build_helps()
 	else:
 		helps.resize(size())
-		banks.resize(size())     # Real streets are flat.
+		banks.resize(size())     # Real streets are flat, but some lean in the country.
+		var lean: Array = real.get("banks", [])
+		if lean.size() == n:
+			var run := PackedFloat32Array([0.0])
+			for i in (n - 1 if open else n):
+				run.append(run[-1] + points[i].distance_to(points[(i + 1) % n]))
+			var k := 0
+			for i in count:
+				var d := run[-1] * i / ((count - 1) if open else count)
+				while k < run.size() - 2 and run[k + 1] <= d:
+					k += 1
+				banks[i] = lerpf(lean[k], lean[(k + 1) % n], clampf((d - run[k]) / maxf(run[k + 1] - run[k], 0.01), 0.0, 1.0))
 
 
 ## The stretches of street and slanted walls that can matter within one square of the map. A city has hundreds, and every

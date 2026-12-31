@@ -6,7 +6,7 @@ const CLASS := {120: "motorway", 110: "trunk", 100: "primary", 90: "secondary", 
 ## Cities on level ground, where the measured heights are mostly those of buildings.
 const FLAT: Array[String] = ["singapore", "kansai", "venice", "netherlands", "miami", "keys"]
 const AROUND := 260.0       ## how far from the race streets are looked at
-const LONGEST := 8000.0     ## a longer lap has too many houses for small phones
+const LONGEST := 10000.0    ## a longer race has too many houses for small phones
 const FAR := 560.0          ## and houses
 
 var _net: RoadNet
@@ -59,7 +59,8 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	return maker
 
 
-## Whether a lap runs through a city with houses along nearly all of it, on streets that a CityMaker can build.
+## Whether a CityMaker should build this race: a good part of it runs through town or on a freeway, and it's not too long,
+## hardly in tunnels, and paved. Mountain roads and coasts look better as a TrackMaker builds them.
 static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
 	if route["length"] > LONGEST:
 		return false
@@ -71,6 +72,24 @@ static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
 			off += line[i].distance_to(line[(i + 1) % line.size()]) * (0.4 if RoadNet.is_bridge(route["kinds"][i]) else 1.0)
 	if off > route["length"] * 0.2:
 		return false
+	# Dirt tracks have a builder of their own.
+	var dirt := 0.0
+	var tracks := {}
+	for e in net.wides.size():
+		if net.wides[e] == RoadNet.TRACK_WIDE:
+			tracks[Vector2i(mini(net.edges[e * 2], net.edges[e * 2 + 1]), maxi(net.edges[e * 2], net.edges[e * 2 + 1]))] = true
+	for i in line.size() - int(not route["loop"]):
+		var a: int = route["ids"][i]
+		var b: int = route["ids"][(i + 1) % line.size()]
+		if tracks.has(Vector2i(mini(a, b), maxi(a, b))):
+			dirt += line[i].distance_to(line[(i + 1) % line.size()])
+	if dirt > route["length"] * 0.1:
+		return false
+	return _town_share(route, net, tiles) > 0.2
+
+
+## How much of a race has houses around it, or is a freeway.
+static func _town_share(route: Dictionary, net: RoadNet, tiles: Dictionary) -> float:
 	var homes := {}
 	for key: Vector2i in tiles:
 		for f: Array in (tiles[key] as GeoTile).layers.get("building", []):
@@ -79,20 +98,26 @@ static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
 				if not ring.is_empty():
 					var c := Vector2i(((Vector2(key - net.origin) + ring[0] / GeoTile.EXTENT) * net.tile_size / 50.0).floor())
 					homes[c] = homes.get(c, 0) + 1
+	var fast := {}
+	for e in net.wides.size():
+		if net.wides[e] >= RoadNet.FREEWAY:
+			fast[net.edges[e * 2]] = true
+			fast[net.edges[e * 2 + 1]] = true
+	var line: PackedVector2Array = route["line"]
 	var all := 0
 	var town := 0
 	for i in line.size() - int(not route["loop"]):
-		var next := line[(i + 1) % line.size()]
-		var many := maxi(int(line[i].distance_to(next) / 25.0), 1)
+		var j := (i + 1) % line.size()
+		var many := maxi(int(line[i].distance_to(line[j]) / 25.0), 1)
 		for k in many:
-			var c := Vector2i((line[i].lerp(next, float(k) / many) / 50.0).floor())
+			var c := Vector2i((line[i].lerp(line[j], float(k) / many) / 50.0).floor())
 			var count := 0
 			for x in range(-1, 2):
 				for y in range(-1, 2):
 					count += homes.get(c + Vector2i(x, y), 0)
 			all += 1
-			town += int(count >= 4)
-	return town >= all * 0.65
+			town += int(count >= 4 or fast.has(route["ids"][i]) and fast.has(route["ids"][j]))
+	return float(town) / maxi(all, 1)
 
 
 ## Whether a finished city breaks a rule that every race must keep: no walls to drive up, and no two parts of the lap
@@ -234,23 +259,42 @@ func _read_land() -> void:
 	for i in raw.size():
 		if raw[i] > -9000.0 and raw[i] < DRY and soaked[i] == 0:
 			raw[i] = DRY
-	# Beyond the tiles, the land goes on as it was at their edge.
-	for turn in 2:
+	var beyond := PackedFloat32Array()     # 1 where nothing is known
+	beyond.resize(raw.size())
+	for i in raw.size():
+		beyond[i] = float(raw[i] < -9000.0)
+	if beyond.has(1.0):
+		# There the land goes on about as high as the nearest that's known: roughly from afar, more closely at the edge.
 		for i in raw.size():
-			if raw[i] < -9000.0 and i % _cols > 0 and raw[i - 1] > -9000.0:
-				raw[i] = raw[i - 1]
-			elif raw[i] < -9000.0 and i >= _cols and raw[i - _cols] > -9000.0:
-				raw[i] = raw[i - _cols]
-		for i in range(raw.size() - 1, -1, -1):
-			if raw[i] < -9000.0 and i % _cols < _cols - 1 and raw[i + 1] > -9000.0:
-				raw[i] = raw[i + 1]
-			elif raw[i] < -9000.0 and i + _cols < raw.size() and raw[i + _cols] > -9000.0:
-				raw[i] = raw[i + _cols]
+			if beyond[i] > 0.0:
+				raw[i] = 0.0
+		var guess := PackedFloat32Array()
+		guess.resize(raw.size())
+		guess.fill(DRY)
+		var first := true
+		for size: int in [160, 40, 10]:
+			var sum := _blurred(raw, rows, size)
+			var share := _blurred(beyond, rows, size)
+			for i in raw.size():
+				var known := 1.0 - share[i]
+				if beyond[i] > 0.0 and known > 0.02:
+					guess[i] = lerpf(guess[i], sum[i] / known, 1.0 if first else clampf(known * 5.0 - 0.1, 0.0, 1.0))
+			first = false
+		for i in raw.size():
+			if beyond[i] > 0.0:
+				raw[i] = guess[i]
 	for step: int in [1, _cols]:
 		_land = raw.duplicate()
 		for i in range(step, raw.size() - step):
 			raw[i] = (_land[i - step] + 2.0 * _land[i] + _land[i + step]) / 4.0
 	_land = raw
+
+
+func _blurred(v: PackedFloat32Array, rows: int, size: int) -> PackedFloat32Array:
+	var image := Image.create_from_data(_cols, rows, false, Image.FORMAT_RF, v.to_byte_array())
+	image.resize(maxi(_cols / size, 2), maxi(rows / size, 2), Image.INTERPOLATE_TRILINEAR)
+	image.resize(_cols, rows, Image.INTERPOLATE_BILINEAR)
+	return image.get_data().to_float32_array()
 
 
 func _tall(p: Vector2) -> float:

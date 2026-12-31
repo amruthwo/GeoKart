@@ -79,6 +79,8 @@ func _initialize() -> void:
 			var ends := Vector2(made["points"][0][0] - made["points"][-1][0], made["points"][0][2] - made["points"][-1][2]).length()
 			check(ends < 30.0 if loop else ends > 300.0, "with its ends %s" % ["together" if loop else "apart"])
 	_test_bridges()
+	_test_country()
+	_test_traffic()
 	var hill := CityGround.new()
 	hill.land_from = Vector2(-200, -200)
 	hill.land_cell = 100.0
@@ -216,6 +218,85 @@ func _initialize() -> void:
 
 
 ## Made-up houses belong only where people live and the map is missing their homes.
+## Races follow the traffic on freeways, and only towns and freeways get the city builder.
+func _test_traffic() -> void:
+	var tile := GeoTile.new()
+	var road := func(line: Array, tags: Dictionary) -> Array:
+		var fine := PackedVector2Array()      # scraps of a few points don't count as streets
+		for i in line.size() - 1:
+			for k in 20:
+				fine.append((line[i] as Vector2).lerp(line[i + 1], k / 20.0).round())
+		fine.append(line[-1])
+		return [2, tags, [fine]]
+	# Two halves of a freeway, joined at both ends. The southern one is the shorter way east, but its traffic goes west.
+	tile.layers = {"transportation": [
+		road.call([Vector2(500, 2000), Vector2(1500, 2000)], {"class": "motorway", "oneway": -1}),
+		road.call([Vector2(500, 2000), Vector2(500, 1900), Vector2(1500, 1900), Vector2(1500, 2000)], {"class": "motorway", "oneway": 1}),
+		road.call([Vector2(500, 2000), Vector2(100, 2000)], {"class": "minor"}),
+		road.call([Vector2(1500, 2000), Vector2(1900, 2000)], {"class": "minor"})]}
+	var key := Vector2i(8000, 6000)
+	var net := RoadNet.join({key: RoadNet.prepare(tile)})
+	var size := net.tile_size / GeoTile.EXTENT
+	var west := Vector2(110, 2000) * size
+	var east := Vector2(1890, 2000) * size
+	var there := net.route(PackedVector2Array([west, east]), false, PackedVector2Array(), true)
+	var back := net.route(PackedVector2Array([east, west]), false, PackedVector2Array(), true)
+	check(not there.has("error") and not back.has("error"), "a freeway can be driven both ways %s %s" % [there.get("error", ""), back.get("error", "")])
+	if there.has("error") or back.has("error"):
+		return
+	check(there["length"] > back["length"] + 100.0 * size, "each time on the half where the traffic goes that way")
+	check(CityTiles.suits(there, net, {key: tile}), "a freeway gets the city builder")
+	for f: Array in tile.layers["transportation"]:
+		f[1] = {"class": "secondary"}
+	net = RoadNet.join({key: RoadNet.prepare(tile)})
+	there = net.route(PackedVector2Array([west, east]), false, PackedVector2Array(), true)
+	check(not CityTiles.suits(there, net, {key: tile}), "a country road without houses doesn't")
+	var homes := []
+	for i in 60:
+		var at := Vector2(100 + i * 30, 2030)
+		homes.append(PackedVector2Array([at, at + Vector2(8, 0), at + Vector2(8, 8), at + Vector2(0, 8)]))
+	tile.layers["building"] = [[3, {}, homes]]
+	check(CityTiles.suits(there, net, {key: tile}), "and with houses along it, it does")
+
+
+## Country roads lean in bends, level out where streets meet, and the road that's drawn is the one that's driven on.
+func _test_country() -> void:
+	var road := PackedVector2Array()
+	var ids := PackedInt64Array()
+	for i in 121:
+		road.append(Vector2(i * 10.0, 70.0 * sin(i * 0.105)))
+		ids.append(i + 1)
+	var ways := [[ids, road, "Road", "secondary"], [PackedInt64Array([61, 900]), PackedVector2Array([road[60], road[60] + Vector2(10, -200)]), "Lane", "residential"]]
+	var place := {"name": "TEST", "region": "america", "sloping": true, "bare_land": true, "open": true, "ids": ids, "start": road[0]}
+	var maker := CityMaker.new(place, ways, [], {}, func(p: Vector2) -> float: return 20.0 + p.x * 0.05)
+	while not maker.work(50.0):
+		pass
+	check(maker.problem == "" and not maker.out.is_empty(), "a country road without houses gets built (%s)" % maker.problem)
+	if maker.out.is_empty():
+		return
+	var track := Track.from_data(JSON.parse_string(JSON.stringify(maker.out)))
+	var ground := CityGround.unpack(track.real["ground"])
+	var most := 0.0
+	var inward := true
+	var off := 0.0
+	var beside := 0.0
+	for i in range(3, track.size() - 3):
+		var bank := track.banks[i]
+		most = maxf(most, absf(bank))
+		var turn := track.rights[i - 3].signed_angle_to(track.rights[i + 3], Vector3.UP)
+		if absf(bank) > 0.03 and absf(turn) > 0.02:
+			inward = inward and bank * turn > 0.0
+		var p := track.centers[i]
+		if Vector2(p.x, p.z).distance_to(road[60]) < 12.0:
+			beside = maxf(beside, absf(bank))
+		for l: float in [-6.0, 0.0, 6.0]:
+			var at := track.surface_at(track.dists[i], l)
+			off = maxf(off, absf(ground.ground(Vector2(at.x, at.z)) - at.y))
+	check(inward and most > 0.04 and most <= Track.MAX_BANK, "its bends lean inward (%.1f degrees)" % rad_to_deg(atan(most)))
+	check(beside < 0.005, "it's level where a street joins (%.3f)" % beside)
+	check(off < 0.2, "and it looks as it drives (%.2f m)" % off)
+
+
 ## A race over a bridge, back under it, and a freeway above it all.
 func _test_bridges() -> void:
 	var line := func(from: Vector2, to: Vector2) -> PackedVector2Array: return PackedVector2Array([from, to])
