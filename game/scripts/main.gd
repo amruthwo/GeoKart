@@ -214,6 +214,7 @@ func _ready() -> void:
 	add_child(world)
 	world.build(track)
 	Weather.dim(track.weather, _night, _sun, _env)
+	Shaders.tell_light(_env)
 	add_child(_sky_life)
 	_sky_life.build(track, _night)
 	pickups = Pickups.new(track)

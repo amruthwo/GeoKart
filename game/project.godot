@@ -35,6 +35,23 @@ renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 
 [shader_globals]
+
+light_above={
+"type": "vec3",
+"value": Vector3(0.2, 0.2, 0.3)
+}
+light_below={
+"type": "vec3",
+"value": Vector3(0.2, 0.2, 0.3)
+}
+sky_above={
+"type": "vec3",
+"value": Vector3(0.1, 0.2, 0.6)
+}
+sky_below={
+"type": "vec3",
+"value": Vector3(0.1, 0.2, 0.6)
+}
 snow={
 "type": "float",
 "value": 0.0

@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode specular_disabled, ambient_light_disabled, diffuse_lambert, cull_disabled;
+#include "res://scripts/matte.gdshaderinc"
 #include "res://scripts/snow.gdshaderinc"
 // Building fronts for most of the world, put together from parts. Walls lists which parts each region uses, and
 // writes those in at DEFINES as constants, so a region only pays for its own.
@@ -385,4 +386,5 @@ void fragment() {
 	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, mix(1.0, 0.3, night));
 	EMISSION = glow * night;
 	ROUGHNESS = 0.9;
+	all_around(ALBEDO, EMISSION, NORMAL, VIEW, INV_VIEW_MATRIX, 0.028);
 }

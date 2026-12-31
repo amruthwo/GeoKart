@@ -35,13 +35,23 @@ func build(source: Track) -> void:
 
 
 # --- Drawing with real.gdshader
+var _paved: ShaderMaterial
+
+
 func _dirty() -> void:
 	_tool = SurfaceTool.new()
 	_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 
+func _street_paint() -> ShaderMaterial:
+	if _paved == null:
+		_paved = _shader("res://scripts/real.gdshader")
+		_paved.shader = Shaders.streets(track.weather == Weather.RAIN)
+	return _paved
+
+
 func _finish(shadows := false) -> void:
-	_tool.set_material(_shader("res://scripts/real.gdshader"))
+	_tool.set_material(_street_paint())
 	var node := MeshInstance3D.new()
 	node.mesh = _tool.commit()
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode specular_disabled, ambient_light_disabled, diffuse_lambert, cull_disabled;
+#include "res://scripts/matte.gdshaderinc"
 #include "res://scripts/snow.gdshaderinc"
 // Japanese fronts. Low ones are wooden townhouses or plain modern houses, taller ones are apartments with
 // balconies, tiled shop buildings, or offices with bands of glass. CustomView._japan_kind picks the same way.
@@ -148,4 +149,5 @@ void fragment() {
 	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, mix(1.0, 0.3, night));
 	EMISSION = glow * night * 0.9;
 	ROUGHNESS = 0.75;
+	all_around(ALBEDO, EMISSION, NORMAL, VIEW, INV_VIEW_MATRIX, 0.028);
 }

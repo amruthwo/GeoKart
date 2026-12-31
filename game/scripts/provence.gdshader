@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode specular_disabled, ambient_light_disabled, diffuse_lambert, cull_disabled;
+#include "res://scripts/matte.gdshaderinc"
 #include "res://scripts/snow.gdshaderinc"
 // Southern French fronts: rough plaster or stone, narrow deep-set windows, wooden shutters and very little trim.
 // UV is meters along the wall and meters up from the lowest corner. Each wall is a whole number of 2.9 m bays.
@@ -159,4 +160,5 @@ void fragment() {
 	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, mix(1.0, 0.3, night));
 	EMISSION = glow * night;
 	ROUGHNESS = 0.95;
+	all_around(ALBEDO, EMISSION, NORMAL, VIEW, INV_VIEW_MATRIX, 0.028);
 }

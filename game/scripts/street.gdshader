@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode specular_disabled, ambient_light_disabled, diffuse_lambert, cull_disabled;
+#include "res://scripts/matte.gdshaderinc"
 #include "res://scripts/snow.gdshaderinc"
 // Side streets, drawn by SideRoads. UV.x is meters from the middle, UV.y meters along, UV2.x half the width.
 // UV2.y says what this is: 0 a street in town, 1 concrete (UV.y is height), 2 a country road,
@@ -54,4 +55,5 @@ void fragment() {
 	ALBEDO = col * col * mix(1.0, 0.45, night);
 	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, mix(1.0, 0.3, night));
 	ROUGHNESS = 0.92;
+	all_around(ALBEDO, EMISSION, NORMAL, VIEW, INV_VIEW_MATRIX, 0.028);
 }

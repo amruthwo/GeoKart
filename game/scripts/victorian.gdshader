@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode specular_disabled, ambient_light_disabled, diffuse_lambert, cull_disabled;
+#include "res://scripts/matte.gdshaderinc"
 #include "res://scripts/snow.gdshaderinc"
 // Daytime building fronts. UV is meters along the wall and meters up from the lowest corner.
 // UV2.x is the wall height. UV2.y is 1 on roofs, otherwise minus the part buried by the slope.
@@ -77,4 +78,5 @@ void fragment() {
 	ALBEDO = col * col;
 	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, 1.0);
 	ROUGHNESS = 0.85;
+	all_around(ALBEDO, EMISSION, NORMAL, VIEW, INV_VIEW_MATRIX, 0.028);
 }

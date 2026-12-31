@@ -161,19 +161,33 @@ func _build_road() -> void:
 var _streets: CityGround
 
 
-## A real neighbourhood: streets built here from their middle lines and widths.
+## A real neighbourhood: streets built here from their middle lines and widths, or taken as they were built last time.
 func _grow_streets() -> void:
 	_streets = CityGround.unpack(track.real["ground"])
-	_streets.begin()
-	_streets.work_all()
-	# In squares, so what's behind or too far away isn't drawn, and near ground hides what's behind it.
+	var store := StreetStore.new(track.real["ground"])
+	var parts := store.recall()
+	if parts.is_empty():
+		_streets.begin()
+		_streets.work_all()
+		parts = _cut_squares()
+		store.keep(parts, _streets.spots[CityGround.WATER])
+	var paint := _street_paint()
+	for part: Array in parts:
+		part[1].surface_set_material(0, paint)
+		var node := MeshInstance3D.new()
+		node.mesh = part[1]
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+	_lay_surface(CityGround.WATER, store.water)
+
+
+## The finished streets as [square, mesh], so what's behind or too far away isn't drawn, and near ground hides what's behind it.
+func _cut_squares() -> Array:
+	const TONES: Array[Color] = [ASPHALT, WALK, CURB, GRASS, Color(0.3, 0.29, 0.27)]
 	var squares := {}
-	var faces := {}
-	for kind in _streets.spots.size():
+	for kind in CityGround.WATER:
 		var spots: PackedVector3Array = _streets.spots[kind]
-		if kind == CityGround.WATER:
-			_lay_surface(kind, spots)
-			continue
+		var known := _streets.ups[kind] if kind < _streets.ups.size() else PackedVector3Array()
 		var run_key := Vector2i.MAX
 		var from := 0
 		for i in range(0, spots.size() + 1, 3):
@@ -184,24 +198,39 @@ func _grow_streets() -> void:
 				continue
 			if i > from:
 				if not squares.has(run_key):
-					squares[run_key] = {}
-				if not squares[run_key].has(kind):
-					squares[run_key][kind] = PackedVector3Array()
-				squares[run_key][kind].append_array(spots.slice(from, i))
-				if kind < _streets.ups.size():
-					# Corners without a direction of their own get that of their triangle.
-					var ups := _streets.ups[kind].slice(from, i)
-					ups.resize(i - from)
-					if not faces.has(run_key):
-						faces[run_key] = [PackedVector3Array(), PackedVector3Array()]
-					faces[run_key][kind].append_array(ups)
+					squares[run_key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedVector2Array()]
+				var into: Array = squares[run_key]
+				into[0].append_array(spots.slice(from, i))
+				var ups := known.slice(from, i)
+				var rest := PackedVector3Array()
+				# Down stands for no direction of its own: real.gdshader works out which way the triangle faces.
+				rest.resize(i - from - ups.size())
+				rest.fill(Vector3.DOWN)
+				into[1].append_array(ups)
+				into[1].append_array(rest)
+				var tones := PackedColorArray()
+				tones.resize(i - from)
+				tones.fill(TONES[kind])
+				into[2].append_array(tones)
 			run_key = key
 			from = i
+	var out := []
 	for key: Vector2i in squares:
-		_dirty()
-		for kind: int in squares[key]:
-			_add_surface(kind, squares[key][kind], faces[key][kind] if kind < _streets.ups.size() else PackedVector3Array())
-		_finish()
+		var into: Array = squares[key]
+		into[3].resize(into[0].size())
+		into[3].fill(Vector2(0, 2))
+		var all := []
+		all.resize(Mesh.ARRAY_MAX)
+		all[Mesh.ARRAY_VERTEX] = into[0]
+		all[Mesh.ARRAY_NORMAL] = into[1]
+		all[Mesh.ARRAY_COLOR] = into[2]
+		all[Mesh.ARRAY_TEX_UV] = into[3]
+		var tool := SurfaceTool.new()
+		tool.create_from_arrays(all)
+		tool.index()     # most corners belong to several triangles
+		tool.optimize_indices_for_cache()
+		out.append([key, tool.commit()])
+	return out
 
 
 func _headroom(a: Vector3, b: Vector3) -> bool:

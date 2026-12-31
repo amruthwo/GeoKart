@@ -1,4 +1,6 @@
 shader_type spatial;
+render_mode specular_disabled, ambient_light_disabled, diffuse_lambert;
+#include "res://scripts/matte.gdshaderinc"
 #include "res://scripts/snow.gdshaderinc"
 // Baked models: color in the vertices, glow in UV2.x, and sway in the wind in UV2.y.
 void vertex() {
@@ -11,4 +13,5 @@ void fragment() {
 	ALBEDO = snowed(ALBEDO, NORMAL, INV_VIEW_MATRIX, 1.0);
 	EMISSION = c * UV2.x;
 	ROUGHNESS = 0.6;
+	all_around(ALBEDO, EMISSION, NORMAL, VIEW, INV_VIEW_MATRIX, 0.055);
 }

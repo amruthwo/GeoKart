@@ -15,6 +15,25 @@ static func from_code(code: String) -> Shader:
 	return _kept[code]
 
 
+## City streets. Only wet ones shine, which is slower to draw.
+static func streets(wet: bool) -> Shader:
+	var dry: Shader = load("res://scripts/real.gdshader")
+	return from_code(dry.code.replace("//WET", "#define WET")) if wet else dry
+
+
+## Tells the shaders without reflections about the light from the sky and the ground. See matte.gdshaderinc.
+static func tell_light(env: Environment) -> void:
+	var paint := env.sky.sky_material as ProceduralSkyMaterial
+	var sky := paint.sky_top_color.srgb_to_linear().lerp(paint.sky_horizon_color.srgb_to_linear(), 0.03)
+	var floor := paint.ground_bottom_color.srgb_to_linear().lerp(paint.ground_horizon_color.srgb_to_linear(), 0.05)
+	var plain := env.ambient_light_source != Environment.AMBIENT_SOURCE_SKY
+	var even := env.ambient_light_color.srgb_to_linear()
+	var all := {"light_above": (even if plain else sky) * env.ambient_light_energy, "light_below": (even if plain else floor) * env.ambient_light_energy,
+		"sky_above": sky, "sky_below": floor}
+	for what: String in all:
+		RenderingServer.global_shader_parameter_set(what, Vector3(all[what].r, all[what].g, all[what].b))
+
+
 ## Keeps the game's own shaders, and those of the plain materials under a node.
 static func keep(root: Node) -> void:
 	if not _kept.has("files"):

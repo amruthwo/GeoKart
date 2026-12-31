@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_disabled;
+render_mode specular_disabled, ambient_light_disabled, diffuse_lambert, cull_disabled;
+#include "res://scripts/matte.gdshaderinc"
 // Spectators. UV2.x says which part it is: 0 shirt, 1 skin, 2 trousers, 3 hair, 4 flag, 5 eyes and shoes.
 // UV2.y is the shoulder an arm swings from: -1 or 1, or 0 for everything else.
 varying flat vec4 who;
@@ -41,4 +42,5 @@ void fragment() {
 	}
 	ALBEDO = c * c;
 	ROUGHNESS = 0.9;
+	all_around(ALBEDO, EMISSION, NORMAL, VIEW, INV_VIEW_MATRIX, 0.028);
 }
