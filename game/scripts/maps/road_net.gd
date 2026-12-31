@@ -10,6 +10,7 @@ const TUNNEL := 10           ## bridges are 1 to 4 by level, tunnels 11 to 14
 
 const WIDE := {"motorway": 12.0, "trunk": 11.0, "primary": 10.0, "secondary": 9.0, "tertiary": 8.0, "minor": 6.5, "raceway": 11.0, "busway": 6.0, "track": 5.5}
 const TRACK_WIDE := 55       ## tenths of a meter, which only dirt tracks have
+const OFF_GROUND := 8.0
 const TRACK_COST := 3.0      ## routes keep to streets unless a stop asks for a track
 
 var origin := Vector2i.ZERO      ## tile that positions are measured from
@@ -269,7 +270,13 @@ func closest(at: Vector2, reach := 400.0, group := -1) -> Array:
 
 ## A drive through every stop in order. Returns {"line": positions, "kinds": per step} or {"error": text}.
 ## With a trace, streets near that line are strongly preferred.
-func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array()) -> Dictionary:
+## Real city streets stay on the ground where they can: "grounded" makes bridges and tunnels long detours.
+func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array(), grounded := false) -> Dictionary:
+	if grounded and trace.is_empty():
+		for e in kinds.size():
+			if kinds[e] != GROUND:
+				_star.set_point_weight_scale(edges[e * 2], OFF_GROUND)
+				_star.set_point_weight_scale(edges[e * 2 + 1], OFF_GROUND)
 	var ids := PackedInt32Array()
 	var next := spots.size()
 	var group := _shared_group(stops)
@@ -305,6 +312,11 @@ func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array())
 			for id in leg.slice(1, -1):
 				_star.set_point_weight_scale(id, 5.0)
 				used.append(id)
+			if grounded:
+				# Nor back along the other side of the same avenue: two parts of a race need room for houses between them.
+				for id in _beside(PackedInt32Array(Array(leg))):
+					_star.set_point_weight_scale(id, 5.0)
+					used.append(id)
 		path.append_array(PackedInt32Array(Array(leg.slice(0, -1))))
 		if k == legs - 1 and not loop:
 			path.append(leg[-1])
@@ -313,6 +325,11 @@ func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array())
 	if not trace.is_empty():
 		for i in spots.size():
 			_star.set_point_weight_scale(i, 1.0)
+	if grounded and trace.is_empty():
+		for e in kinds.size():
+			if kinds[e] != GROUND:
+				_star.set_point_weight_scale(edges[e * 2], 1.0)
+				_star.set_point_weight_scale(edges[e * 2 + 1], 1.0)
 	_plain_weights()
 	var result := {"error": "NO WAY THROUGH FROM HERE"}
 	if not path.is_empty():
@@ -330,6 +347,30 @@ func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array())
 		_star.remove_point(id)
 		_kind_of.erase(id)
 	return result
+
+
+## The spots of the net within 35 m of a way.
+func _beside(way: PackedInt32Array) -> PackedInt32Array:
+	const NEAR := 35.0
+	var cells := {}
+	for k in way.size() - 1:
+		var a := _star.get_point_position(way[k])
+		var b := _star.get_point_position(way[k + 1])
+		var many := maxi(ceili(a.distance_to(b) / 15.0), 1)
+		for i in many + 1:
+			var p := a.lerp(b, float(i) / many)
+			cells.get_or_add(Vector2i((p / NEAR).floor()), PackedVector2Array()).append(p)
+	var out := PackedInt32Array()
+	for i in spots.size():
+		var cell := Vector2i((spots[i] / NEAR).floor())
+		var close := false
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for p: Vector2 in cells.get(cell + Vector2i(x, y), PackedVector2Array()):
+					close = close or p.distance_squared_to(spots[i]) < NEAR * NEAR
+		if close:
+			out.append(i)
+	return out
 
 
 ## No road can be driven twice, or the race would meet itself. Whatever lies between the first time and the second

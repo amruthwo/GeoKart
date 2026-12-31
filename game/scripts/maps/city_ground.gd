@@ -323,7 +323,7 @@ func land_at(p: Vector2) -> float:
 	return lerpf(lerpf(land[i], land[i + 1], u), lerpf(land[i + land_cols], land[i + land_cols + 1], u), v)
 
 
-## The height of the ground anywhere: the nearest street's, easing into the real land away from them.
+## The height of the ground anywhere: that of the street there, or the nearest one, easing into the real land away from them.
 func ground(p: Vector2) -> float:
 	var key := Vector2i(roundi(p.x * 50.0), roundi(p.y * 50.0))
 	if _known.has(key):
@@ -339,6 +339,8 @@ func _ground(p: Vector2) -> float:
 	var race_d := 1e9
 	var race_y := 0.0
 	var from: Variant = _near.get(Vector2i((p / HASH).floor()))
+	var inside := PackedInt32Array()
+	var depths := PackedFloat32Array()
 	for pass_nr in 2:
 		if from != null:
 			var best_i := -1
@@ -355,8 +357,24 @@ func _ground(p: Vector2) -> float:
 				if blend > 0.0 and s.race and d < race_d:
 					race_d = d
 					race_i = i
+				if d < 0.0 and blend > 0.0 and not s.race:
+					if inside.is_empty() or _seg_street[inside[-1]] != _seg_street[i]:
+						inside.append(i)
+						depths.append(d)
+					elif d < depths[-1]:
+						inside[-1] = i
+						depths[-1] = d
 			if best_i >= 0:
 				y = _rise_at(best_i, p)
+			# Where side streets lie over each other, one becomes the other bit by bit.
+			if inside.size() > 1:
+				var sum := 0.0
+				var all := 0.0
+				for k in inside.size():
+					var weight := depths[k] * depths[k]
+					sum += weight * _rise_at(inside[k], p)
+					all += weight
+				y = sum / all
 			if race_i >= 0:
 				race_y = _rise_at(race_i, p)
 		if best <= MARGIN or pass_nr == 1:

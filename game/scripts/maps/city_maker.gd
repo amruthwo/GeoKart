@@ -133,7 +133,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["land frame", 1, _frame_land], ["land", -1, _keep_land],
 		["houses", _houses.size(), _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
-		["hills", 0, _find_hill], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
+		["hills", 0, _find_hill], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
 		["mosques", 1, _make_monuments], ["buildings", _houses.size(), _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
 		["things", 0, _line_street], ["trees", 1, _plant], ["finish", 1, _finish],
@@ -1214,6 +1214,23 @@ func _follow_race(_n: int) -> void:
 				on[far] = left
 				moved[far] = left * (to.y - (c.tall[-1] if c.a == n else c.tall[0]))
 				queue.append(far)
+	# Crossings just out of its reach come along part of the way, or a short street would make up the whole difference.
+	const FADE := 80.0
+	var asked := moved.duplicate()
+	for turn in 6:
+		var calm := true
+		for c in _chains:
+			if c.race or c.long >= FADE:
+				continue
+			for n: int in [c.a, c.b]:
+				var far := c.other(n)
+				var free: float = 1.0 - maxf(on.get(far, 0.0), pull.call(_spot[far], c.row).x)
+				var want: float = asked.get(far, 0.0) + free * moved.get(n, 0.0) * (1.0 - c.long / FADE)
+				if absf(want) > absf(moved.get(far, 0.0)) + 0.02:
+					moved[far] = want
+					calm = false
+		if calm:
+			break
 	for c: Chain in _chains:
 		if c.race or not (moved.has(c.a) or moved.has(c.b)):
 			continue
@@ -1229,6 +1246,11 @@ func _follow_race(_n: int) -> void:
 		for i in many + 1:
 			var s := c.long * i / many
 			var add := off[i] + gap.x * maxf(1.0 - s / ease, 0.0) + gap.y * maxf(1.0 - (c.long - s) / ease, 0.0)
+			if c.long < FADE:
+				# A short street would spring back to its old height between two ends that moved.
+				var even := lerpf(moved.get(c.a, 0.0), moved.get(c.b, 0.0), s / c.long)
+				var beside: float = smoothstep(0.6, 1.0, walks[c][i]) if walks.has(c) else 0.0
+				add = lerpf(minf(add, even) if even < 0.0 else maxf(add, even), add, beside)
 			c.tall[i] = _r(c.tall[i] + add)
 			if absf(add) > 0.03 and i % 3 == 0:
 				bends.append(s)
@@ -1279,6 +1301,41 @@ func _part_stacked(_n: int) -> void:
 	if not gone.is_empty():
 		_chains = _chains.filter(func(c: Chain) -> bool: return not gone.has(c))
 		_gather()
+
+
+## The straight part of a side street is laid at its own height. It starts where no other one at another height lies
+## under it any more: until there, the ground goes from one to the other.
+func _shorten_straights(_n: int) -> void:
+	if not _sloping:
+		return
+	var there := Squares.new(24.0)
+	for c in _chains:
+		if not c.race:
+			for i in c.line.size() - 1:
+				there.put(Rect2(c.line[i], Vector2.ZERO).expand(c.line[i + 1]).grow(c.row + 1.0), [c, i])
+	var clear := func(c: Chain, s: float) -> bool:
+		var side := c.side(s)
+		for m: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+			var p := c.at(s) + side * c.row * m
+			for other: Array in there.at(p):
+				var o: Chain = other[0]
+				if o == c:
+					continue
+				var i: int = other[1]
+				var q := Geometry2D.get_closest_point_to_segment(p, o.line[i], o.line[i + 1])
+				if q.distance_to(p) < o.row and absf(o.rise(o.runs[i] + q.distance_to(o.line[i])) - c.rise(s)) > 0.06:
+					return false
+		return true
+	for c in _chains:
+		if c.race:
+			continue
+		var from := c.level.x
+		var to := c.long - c.level.y
+		while from < to and not clear.call(c, from):
+			from += 1.5
+		while to > from and not clear.call(c, to):
+			to -= 1.5
+		c.level = Vector2(from, c.long - to) if to - from > 3.0 else Vector2(c.long, c.long) / 2.0
 
 
 ## Where a street's surface has to bend.

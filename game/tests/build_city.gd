@@ -48,7 +48,7 @@ func _run() -> void:
 	var stops := PackedVector2Array()
 	for p in world:
 		stops.append((p - Vector2(net.origin)) * net.tile_size)
-	var route := net.route(stops, true)
+	var route := net.route(stops, true, PackedVector2Array(), true)
 	if route.has("error"):
 		print("CITY ", route["error"])
 		quit(1)
