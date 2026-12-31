@@ -53,6 +53,8 @@ func _run() -> void:
 			print("FAIL ", key, " no way through: ", maker._hint)
 			continue
 		var began := Time.get_ticks_msec()
+		if maker._route["city"]:
+			maker._route = maker._route["plain"]     # these come from the plain track maker
 		maker.build()
 		if not await _until(func() -> bool: return not maker._made.is_empty() or maker._hint_until > Time.get_ticks_msec(), 70.0) or maker._made.is_empty():
 			print("FAIL ", key, " not built: ", maker._hint)

@@ -6,6 +6,7 @@ const CLASS := {120: "motorway", 110: "trunk", 100: "primary", 90: "secondary", 
 ## Cities on level ground, where the measured heights are mostly those of buildings.
 const FLAT: Array[String] = ["singapore", "kansai", "venice", "netherlands", "miami", "keys"]
 const AROUND := 260.0       ## how far from the race streets are looked at
+const LONGEST := 8000.0     ## a longer lap has too many houses for small phones
 const FAR := 560.0          ## and houses
 
 var _net: RoadNet
@@ -52,6 +53,90 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	var maker := CityMaker.new(place, streets, c._houses(), c._extras(), c._tall)
 	maker.source = c      # a Callable doesn't keep its owner alive
 	return maker
+
+
+## Whether a lap runs through a city with houses along nearly all of it, on streets that a CityMaker can build.
+static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
+	if not route["loop"] or route["length"] > LONGEST:
+		return false
+	var line: PackedVector2Array = route["line"]
+	var off := 0.0
+	for i in line.size():
+		if route["kinds"][i] != RoadNet.GROUND:
+			off += line[i].distance_to(line[(i + 1) % line.size()])
+	if off > route["length"] * 0.2:
+		return false
+	var homes := {}
+	for key: Vector2i in tiles:
+		for f: Array in (tiles[key] as GeoTile).layers.get("building", []):
+			# The map joins the houses of a block into one shape with many rings.
+			for ring: PackedVector2Array in f[2] if f[0] == 3 else []:
+				if not ring.is_empty():
+					var c := Vector2i(((Vector2(key - net.origin) + ring[0] / GeoTile.EXTENT) * net.tile_size / 50.0).floor())
+					homes[c] = homes.get(c, 0) + 1
+	var all := 0
+	var town := 0
+	for i in line.size():
+		var next := line[(i + 1) % line.size()]
+		var many := maxi(int(line[i].distance_to(next) / 25.0), 1)
+		for k in many:
+			var c := Vector2i((line[i].lerp(next, float(k) / many) / 50.0).floor())
+			var count := 0
+			for x in range(-1, 2):
+				for y in range(-1, 2):
+					count += homes.get(c + Vector2i(x, y), 0)
+			all += 1
+			town += int(count >= 4)
+	return town >= all * 0.65
+
+
+## Whether a finished city breaks a rule that every race must keep: no walls to drive up, and no two parts of the lap
+## side by side at different heights.
+static func broken(points: Array) -> bool:
+	var run := PackedFloat32Array([0.0])
+	var squares := {}
+	for i in points.size():
+		var a := Vector3(points[i][0], points[i][1], points[i][2])
+		var next: Array = points[(i + 1) % points.size()]
+		var b := Vector3(next[0], next[1], next[2])
+		var flat := Vector2(b.x - a.x, b.z - a.z).length()
+		if flat > 1.0 and absf(b.y - a.y) > flat * 0.4:
+			return true
+		run.append(run[-1] + flat)
+		var c := Vector2i(floori(a.x / 20.0), floori(a.z / 20.0))
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for k: int in squares.get(c + Vector2i(x, y), []):
+					var other: Array = points[k]
+					var tall := absf(other[1] - a.y)
+					if tall > 2.0 and tall < 6.0 and Vector2(other[0] - a.x, other[2] - a.z).length() < 17.0 and run[i] - run[k] > 60.0:
+						return true
+		if not squares.has(c):
+			squares[c] = []
+		squares[c].append(i)
+	return false
+
+
+## A finished city as a map of the player's own, with what the shelf, cards and weather want to know.
+static func as_map(maker: CityMaker, line: PackedVector2Array, net: RoadNet) -> Dictionary:
+	var made := maker.out
+	var points: Array = made["points"]
+	var long := 0.0
+	var low := INF
+	var high := -INF
+	for i in points.size():
+		var a: Array = points[i]
+		var b: Array = points[(i + 1) % points.size()]
+		long += Vector3(a[0], a[1], a[2]).distance_to(Vector3(b[0], b[1], b[2]))
+		low = minf(low, a[1])
+		high = maxf(high, a[1])
+	made.merge({"length": roundi(long), "climb": roundi(high - low), "open": false, "version": TrackMaker.VERSION, "source": TrackMaker.CREDIT})
+	var n := float(1 << RoadNet.ZOOM)
+	var at := (Vector2(net.origin) + Vector2(points[0][0], points[0][2]) / net.tile_size) / n
+	made["city"]["place"] = [snappedf(rad_to_deg(atan(sinh(PI * (1.0 - 2.0 * at.y)))), 0.001), snappedf(at.x * 360.0 - 180.0, 0.001)]
+	made["city"]["high"] = roundi((maker.source as CityTiles)._tall(line[0]))
+	made["city"]["flyovers"] = 0
+	return made
 
 
 ## Squares of 100 m near the race: 1 within reach of streets, 2 only of houses.

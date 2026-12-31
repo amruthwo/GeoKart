@@ -51,6 +51,22 @@ func _initialize() -> void:
 	var city := net.route(stops, true, PackedVector2Array(), true)
 	check(not city.has("error") and (city["missed"] as Array).size() <= (around["missed"] as Array).size(), "looking for a better way leaves out no stop")
 	check(net.route(stops, true)["line"] == around["line"], "keeping to the ground once does not change later ways")
+	var ring := []
+	for i in 60:
+		ring.append([cos(i * TAU / 60.0) * 200.0, 5.0, sin(i * TAU / 60.0) * 200.0])
+	check(not CityTiles.broken(ring), "a level lap is fine")
+	ring[20][1] = 30.0
+	check(CityTiles.broken(ring), "a lap with a wall in it is not")
+	var back := []
+	for i in 40:
+		back.append([i * 10.0, i * 0.2, 0.0])
+	for i in 40:
+		back.append([390.0 - i * 10.0, 11.0 - i * 0.2, 12.0])
+	check(CityTiles.broken(back), "nor one that comes back beside itself at another height")
+	var u := {"loop": true, "line": PackedVector2Array([Vector2(0, 0), Vector2(0, 80), Vector2(15, 80), Vector2(15, -100), Vector2(-200, -100)])}
+	check(not RoadNet._doubled(u).is_empty(), "going down one half of a street and up the other is noticed")
+	u["line"] = PackedVector2Array([Vector2(0, 0), Vector2(0, 80), Vector2(90, 80), Vector2(90, 0)])
+	check(RoadNet._doubled(u).is_empty(), "going around a block is not that")
 	var hill := CityGround.new()
 	hill.land_from = Vector2(-200, -200)
 	hill.land_cell = 100.0

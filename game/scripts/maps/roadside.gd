@@ -504,18 +504,7 @@ static func make(kind: String, night: bool, wild: Array = Region.NATURE["tempera
 			T.call(1.0, 1.0, 0.24, Vector3(2.4, 28.5, 0), WHITE, 14, Vector3(PI / 2, 0, 0), 0.4)
 			T.call(0.8, 0.8, 0.28, Vector3(2.7, 28.5, 0), Color(0.89, 0.04, 0.09), 14, Vector3(PI / 2, 0, 0), 0.4)
 		"eiffel":
-			var iron := Color(0.5, 0.36, 0.26)
-			for level: Array in [[0.0, 20.0, 24.0, 12.0], [24.0, 12.0, 26.0, 5.5], [50.0, 5.5, 60.0, 0.8]]:
-				for k in 4:
-					var a := k * PI / 2 + PI / 4
-					var way := Vector3(sin(a), 0, cos(a))
-					var from: Vector3 = way * float(level[1]) + Vector3(0, level[0], 0)
-					var to: Vector3 = way * float(level[3]) + Vector3(0, level[0] + level[2], 0)
-					var lean := atan2(float(level[1]) - float(level[3]), float(level[2]))
-					T.call(1.7 - level[0] * 0.016, 1.3 - level[0] * 0.012, from.distance_to(to), (from + to) / 2.0, iron, 5, Vector3(-cos(a) * lean, 0, sin(a) * lean))
-				B.call(level[3] * 1.75, 2.0, level[3] * 1.75, Vector3(0, level[0] + level[2], 0), iron.lightened(0.12))
-			T.call(1.6, 0.9, 52.0, Vector3(0, 78.0, 0), iron, 4)
-			T.call(0.3, 0.05, 9.0, Vector3(0, 113.0, 0), iron, 5)
+			p.add_child(Landmarks.eiffel(1.0 / Landmarks.OLDER["eiffel"]))
 		"bigben":
 			var stone := Color(0.8, 0.66, 0.42)
 			B.call(9.0, 46.0, 9.0, Vector3(0, 21.0, 0), stone)

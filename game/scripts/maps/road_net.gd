@@ -301,6 +301,7 @@ func route(stops: PackedVector2Array, loop: bool, trace := PackedVector2Array(),
 ## Where a city race can't go: tunnels longer than an archway, and corners that turn back on themselves.
 static func _awkward(way: Dictionary) -> PackedInt32Array:
 	var out := _sharp(way)
+	out.append_array(_doubled(way))
 	var line: PackedVector2Array = way["line"]
 	var inside := PackedInt32Array()
 	var long := 0.0
@@ -315,6 +316,36 @@ static func _awkward(way: Dictionary) -> PackedInt32Array:
 			long = 0.0
 	if long > 40.0:
 		out.append_array(inside)
+	return out
+
+
+## Where a way goes down one half of a wide street and straight back up the other. The two halves may be at different
+## heights, and there's no room for a race on both.
+static func _doubled(way: Dictionary) -> PackedInt32Array:
+	const APART := 26.0
+	const MOST := 220.0
+	var line: PackedVector2Array = way["line"]
+	var n := line.size()
+	var out := PackedInt32Array()
+	for i in n if way["loop"] else n - 1:
+		var a := line[i]
+		var ahead := line[(i + 1) % n] - a
+		if ahead.length() < 0.5:
+			continue
+		var middle := a + ahead * 0.5
+		var far := ahead.length() * 0.5
+		for step in range(1, n - 1):
+			var k := i + step
+			if far > MOST or not way["loop"] and k >= n - 1:
+				break
+			var p := line[k % n]
+			var q := line[(k + 1) % n]
+			far += p.distance_to(q)
+			if ahead.normalized().dot((q - p).normalized()) < -0.8 and Geometry2D.get_closest_point_to_segment(middle, p, q).distance_to(middle) < APART:
+				for m in range(i + 1, k + 1):
+					if not out.has(m % n):
+						out.append(m % n)
+				break
 	return out
 
 

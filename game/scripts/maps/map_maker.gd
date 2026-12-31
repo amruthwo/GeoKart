@@ -35,6 +35,7 @@ var _net_keys: Array[Vector2i] = []
 var _route := {}
 var _busy := ""                ## what is being worked on
 var _maker: TrackMaker
+var _city: CityMaker             ## builds instead of _maker where the lap runs through a city
 var _task := -1
 var _ticket := 0               ## so late answers to old questions are ignored
 var _card: Control
@@ -212,6 +213,8 @@ static func _stick(id: int, across: JoyAxis, down: JoyAxis) -> Vector2:
 
 
 func _process(dt: float) -> void:
+	if _city and _city.work(30.0):
+		_city_done()
 	_steer_pad(dt)
 	if OS.has_feature("web"):
 		if _card:
@@ -233,9 +236,9 @@ func _draw_top(top: Control) -> void:
 	elif _busy == "route":
 		words = "FINDING THE WAY..."
 	elif _busy == "build":
-		words = "%s %d%%" % ["BUILDING YOUR TRACK" if _redo.is_empty() else "BUILDING THE MAP" if _redo["id"] == "" else "UPDATING YOUR TRACK", int(_maker.progress * 100.0)]
+		words = "%s %d%%" % ["BUILDING YOUR TRACK" if _redo.is_empty() else "BUILDING THE MAP" if _redo["id"] == "" else "UPDATING YOUR TRACK", int((_city.share() if _city else _maker.progress) * 100.0)]
 	elif not _route.is_empty() and Time.get_ticks_msec() >= _hint_until:
-		var meters: float = _route["length"] * TrackMaker.SCALE
+		var meters: float = _route["length"] * (1.0 if _route["city"] else TrackMaker.SCALE)
 		words = "%s, ABOUT %s" % ["LOOP" if _route["loop"] else "A TO B", Units.far(meters)]
 	var wide := Ink.FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x + 44
 	if _card == null:
@@ -454,8 +457,16 @@ func _find_way(keys: Array[Vector2i], wider := true) -> void:
 		if not wider:
 			_plan(true)   # Mountain roads wander a long way off the straight line.
 		return
+	found["city"] = false
+	if loop:
+		# City streets are as large as life, and keep away from tunnels and corners that turn back on themselves.
+		var streets := _net.route(stops, loop, trace, true)
+		if not streets.has("error") and (streets["missed"] as Array).size() <= (found["missed"] as Array).size() and CityTiles.suits(streets, _net, _tiles_here()):
+			streets["city"] = true
+			streets["plain"] = found
+			found = streets
 	var most := TrackMaker.LONGEST if loop else TrackMaker.LONGEST_OPEN
-	if found["length"] * TrackMaker.SCALE > most:
+	if not found["city"] and found["length"] * TrackMaker.SCALE > most:
 		_say("THAT'S %s. KEEP %s UNDER %s" % [Units.far(found["length"] * TrackMaker.SCALE), "LOOPS" if loop else "A TO B", Units.far(most)])
 		return
 	_route = found
@@ -482,18 +493,48 @@ func build() -> void:
 	if _route.is_empty() or _busy != "":
 		return
 	_busy = "build"
-	_maker = TrackMaker.new()
+	if _route["city"]:
+		var first: Array = canvas.route[0]
+		var heights := {}
+		for key in _net_keys:
+			heights[key] = store.heights[key]
+		_city = CityTiles.ready(_redo.get("name", "") if not _redo.is_empty() else _name(), _route, _net, _tiles_here(), heights,
+			Region.at(rad_to_deg(atan(sinh(PI * (1.0 - 2.0 * first[1])))), first[0] * 360.0 - 180.0))
+	else:
+		_build_plain(_route)
+
+
+func _tiles_here() -> Dictionary:
 	var tiles := {}
-	var heights := {}
 	for key in _net_keys:
 		tiles[key] = store.tiles[Vector3i(key.x, key.y, RoadNet.ZOOM)]["tile"]
+	return tiles
+
+
+## A city that can't be raced on becomes a plain track instead.
+func _city_done() -> void:
+	var city := _city
+	_city = null
+	if city.problem != "" or CityTiles.broken(city.out["points"]):
+		_build_plain(_route["plain"])
+		return
+	var made := CityTiles.as_map(city, _route["line"], _net)
+	made["city"]["look"] = _redo.get("look", "day")
+	_built(made)
+
+
+func _build_plain(route: Dictionary) -> void:
+	_maker = TrackMaker.new()
+	var tiles := _tiles_here()
+	var heights := {}
+	for key in _net_keys:
 		heights[key] = store.heights[key]
 	var title: String = _redo.get("name", "") if not _redo.is_empty() else _name()
 	var look: String = _redo.get("look", "day")
 	var photos := store.photos.duplicate()
 	var horizon := store.horizon.duplicate()
 	_task = WorkerThreadPool.add_task(func() -> void:
-		var made := _maker.make(title, _route, _net, tiles, heights, look, photos, horizon)
+		var made := _maker.make(title, route, _net, tiles, heights, look, photos, horizon)
 		_built.call_deferred(made))
 
 
@@ -516,7 +557,8 @@ func _name() -> String:
 
 
 func _built(made: Dictionary) -> void:
-	WorkerThreadPool.wait_for_task_completion(_task)
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
 	_task = -1
 	_busy = ""
 	if made.has("error"):

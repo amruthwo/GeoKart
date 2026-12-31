@@ -21,7 +21,8 @@ const SIGHT := 420.0        ## how close famous buildings must be to show up
 const SHORTEST := 450.0
 const LONGEST := 9000.0         ## one lap
 const LONGEST_OPEN := 20000.0   ## A to B
-const VERSION := 6          ## tracks made by older versions are rebuilt when opened
+const CREDIT := "Map data (c) OpenStreetMap contributors, ODbL 1.0, by OpenFreeMap and OpenMapTiles. Elevation: Terrain Tiles."
+const VERSION := 7          ## tracks made by older versions are rebuilt when opened
 const DECK := 6.5           ## height of each bridge level
 const RAMP := 0.11          ## how steeply roads climb to bridges and dip into tunnels
 const NEARBY := 170.0       ## how far out streets are drawn
@@ -830,7 +831,7 @@ func _dress(title: String, look: String) -> Dictionary:
 	return {
 		"version": VERSION, "name": title, "open": not _loop, "width": WIDTH, "verge": VERGE, "points": points, "boost_pads": _pads(),
 		"length": int(long if _loop else long - RUN_UP - RUN_OUT), "climb": int(Array(_tall).max() - Array(_tall).min()),
-		"source": "Map data (c) OpenStreetMap contributors, ODbL 1.0, by OpenFreeMap and OpenMapTiles. Elevation: Terrain Tiles.",
+		"source": CREDIT,
 		"city": city,
 	}
 

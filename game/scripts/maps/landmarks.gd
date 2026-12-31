@@ -507,6 +507,61 @@ static func build(type: String, o: Dictionary, night: bool) -> Node3D:
 	return k.p
 
 
+## The Eiffel Tower in its real proportions, in meters times this scale.
+static func eiffel(scale: float) -> Node3D:
+	const IRON := Color(0.52, 0.38, 0.27)
+	const LACE := Color(0.62, 0.46, 0.33)
+	# Height, half the width there, and how wide each leg is.
+	const SHAPE: Array[Vector3] = [Vector3(4, 60, 25), Vector3(20, 52, 22.5), Vector3(38, 43.5, 19.5), Vector3(57, 35, 17), Vector3(76, 29, 14.5), Vector3(95, 24, 12.5), Vector3(115, 19.5, 11)]
+	const TOP: Array[Vector2] = [Vector2(115, 18.5), Vector2(135, 14.6), Vector2(157, 11.6), Vector2(181, 9.2), Vector2(207, 7.4), Vector2(235, 6.0), Vector2(274, 4.6)]
+	var k := Bricks.new()
+	for sx: int in [-1, 1]:
+		for sz: int in [-1, 1]:
+			var spot := func(at: Vector3, x: int, z: int) -> Vector3:
+				return Vector3(sx * (at.y - x * at.z), at.x, sz * (at.y - z * at.z))
+			k.box(Vector3(31, 6, 31), Vector3(sx * 48.5, 2.0, sz * 48.5), Color(0.78, 0.72, 0.62))
+			for i in SHAPE.size() - 1:
+				var a := SHAPE[i]
+				var b := SHAPE[i + 1]
+				for c: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+					k.rod(spot.call(a, c.x, c.y), spot.call(b, c.x, c.y), 1.5 - i * 0.08, IRON, 4)
+				# Crosses on the two outer sides of the leg, and a bar where the next ones begin.
+				for side: Array in [[0, 0, 1, 0], [0, 0, 0, 1]]:
+					k.rod(spot.call(a, side[0], side[1]), spot.call(b, side[2], side[3]), 0.75, LACE, 3)
+					k.rod(spot.call(a, side[2], side[3]), spot.call(b, side[0], side[1]), 0.75, LACE, 3)
+					k.rod(spot.call(b, side[0], side[1]), spot.call(b, side[2], side[3]), 0.8, IRON, 3)
+	for n in 4:
+		var turn := Basis(Vector3.UP, n * PI / 2.0)
+		# The arch under the first floor leans in with the legs.
+		var arc := func(t: float, r: float) -> Vector3:
+			var y := 14.0 + sin(t) * r
+			return turn * Vector3(cos(t) * r, y, lerpf(56.0, 35.5, (y - 12.0) / 45.0))
+		for i in 12:
+			var from := PI * i / 12.0
+			var to := PI * (i + 1) / 12.0
+			k.rod(arc.call(from, 35.0), arc.call(to, 35.0), 1.0, LACE, 4)
+			k.rod(arc.call(from, 38.5), arc.call(to, 38.5), 0.8, IRON, 3)
+			k.rod(arc.call(from, 35.0), arc.call(to, 38.5), 0.5, LACE, 3)
+		for i in TOP.size() - 1:
+			var a := TOP[i]
+			var b := TOP[i + 1]
+			var corners: Array[Vector3] = [turn * Vector3(-a.y, a.x, a.y), turn * Vector3(a.y, a.x, a.y), turn * Vector3(-b.y, b.x, b.y), turn * Vector3(b.y, b.x, b.y)]
+			k.rod(corners[0], corners[2], 1.35 - i * 0.08, IRON, 4)
+			k.rod(corners[0], corners[3], 0.7, LACE, 3)
+			k.rod(corners[1], corners[2], 0.7, LACE, 3)
+			k.rod(corners[2], corners[3], 0.7, IRON, 3)
+	for floor: Array in [[57.0, 73.0, 5.0], [115.0, 42.0, 4.0], [276.0, 17.0, 4.0]]:
+		var wide: float = floor[1]
+		k.box(Vector3(wide, floor[2], wide), Vector3(0, floor[0], 0), IRON)
+		k.box(Vector3(wide + 2.0, 1.2, wide + 2.0), Vector3(0, floor[0] + floor[2] * 0.5, 0), LACE.lightened(0.12))
+		k.box(Vector3(wide * 0.8, 3.6, wide * 0.8), Vector3(0, floor[0] + floor[2] * 0.5 + 2.2, 0), IRON.darkened(0.2))
+	k.box(Vector3(9, 8, 9), Vector3(0, 284, 0), IRON)
+	k.dome(9.0, 6.0, Vector3(0, 288, 0), LACE)
+	k.tube(1.6, 0.4, 38.0, Vector3(0, 311, 0), IRON, 5)
+	k.p.scale = Vector3.ONE * scale
+	return k.p
+
+
 ## Puts models together from simple shapes.
 class Bricks:
 	var p := Node3D.new()
@@ -536,6 +591,19 @@ class Bricks:
 		var way := (b - a).normalized()
 		var basis := Basis(Quaternion(Vector3.UP, way)) if way.y > -0.999 else Basis(Vector3.RIGHT, PI)
 		SetPieces.tube(p, thick, thick, a.distance_to(b), (a + b) / 2.0, SetPieces.paint(c, 0.12), basis.get_euler(), sides)
+
+	## A beam with nothing at its ends, for lattices of hundreds.
+	func rod(a: Vector3, b: Vector3, thick: float, c: Color, sides := 3) -> void:
+		var mesh := CylinderMesh.new()
+		mesh.bottom_radius = thick
+		mesh.top_radius = thick
+		mesh.height = a.distance_to(b)
+		mesh.radial_segments = sides
+		mesh.rings = 0
+		mesh.cap_top = false
+		mesh.cap_bottom = false
+		mesh.material = SetPieces.paint(c, 0.12)
+		SetPieces.add(p, mesh, (a + b) / 2.0, Basis(Quaternion(Vector3.UP, (b - a).normalized())).get_euler())
 
 	## A flat strip from one point to another.
 	func slab(a: Vector3, b: Vector3, wide: float, thick: float, c: Color) -> void:

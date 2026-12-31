@@ -68,13 +68,14 @@ static func on_map(data: Dictionary) -> Array[Array]:
 	var place: Array = data["city"]["place"]
 	var start := Vector2((place[1] + 180.0) / 360.0 * n, (1.0 - asinh(tan(deg_to_rad(place[0]))) / PI) / 2.0 * n)
 	var first: Array = data["points"][0]
+	var small := 1.0 if data.has("real") else TrackMaker.SCALE     # cities are as large as life
 	var corner := Vector2.ZERO
 	var wide := RoadNet.size_at(start.y)
 	for again in 2:
-		corner = (start - Vector2(first[0], first[2]) / TrackMaker.SCALE / wide).round()
+		corner = (start - Vector2(first[0], first[2]) / small / wide).round()
 		wide = RoadNet.size_at(corner.y + 0.5)
 	for p: Array in data["points"]:
-		out.append([(corner.x + p[0] / TrackMaker.SCALE / wide) / n, (corner.y + p[2] / TrackMaker.SCALE / wide) / n])
+		out.append([(corner.x + p[0] / small / wide) / n, (corner.y + p[2] / small / wide) / n])
 	return out
 
 
