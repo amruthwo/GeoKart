@@ -436,6 +436,75 @@ func _build_extras() -> void:
 	_build_horizon()
 	_build_birds()
 	_build_tunnels()
+	_build_great()
+
+
+## The famous bridges the race crosses: [from, to, color, how tall, whether it's an arch].
+func _build_great() -> void:
+	for g: Array in track.real.get("great", []):
+		var paint := Color(g[2][0], g[2][1], g[2][2])
+		if int(g[4]):
+			_build_steel_arch(g[0], g[1], paint)
+		else:
+			_suspend(g[0], g[1], paint, float(g[3]) * 1.25)
+
+
+## An arch of steel lattice on both sides, the road hanging from it, between four stone towers. Like Sydney's.
+func _build_steel_arch(from: float, to: float, paint: Color) -> void:
+	const PANELS := 28
+	var x := track.half_width + track.verge + 2.2
+	var bars: Array[Transform3D] = []
+	var bar := func(a: Vector3, b: Vector3, thick: float) -> void:
+		var way := (b - a).normalized()
+		bars.append(Transform3D(Basis.looking_at(b - a, Vector3.UP if absf(way.y) < 0.98 else Vector3.RIGHT).scaled_local(Vector3(thick, thick, a.distance_to(b))), (a + b) / 2.0))
+	var low := func(u: float) -> float: return lerpf(64.0, -38.0, u * u)     # u is -1 at one end and 1 at the other
+	var high := func(u: float) -> float: return lerpf(82.0, 18.0, u * u)
+	var rows := []
+	# The steel is straight and level where the road beneath isn't quite.
+	var a := track.point_at(from)
+	var b := track.point_at(to)
+	for i in PANELS + 1:
+		var u := 2.0 * i / PANELS - 1.0
+		var d := lerpf(from, to, float(i) / PANELS)
+		var road := track.point_at(d)
+		var right := track.right_at(d)
+		right.y = 0.0
+		right = right.normalized()
+		var level := lerpf(a.y, b.y, float(i) / PANELS)
+		var row := []
+		for side: float in [-1.0, 1.0]:
+			var p := road + right * side * x
+			row.append([Vector3(p.x, level + low.call(u), p.z), Vector3(p.x, level + high.call(u), p.z), Vector3(p.x, road.y - 0.5, p.z)])
+		rows.append(row)
+	for i in PANELS + 1:
+		for side in 2:
+			var here: Array = rows[i][side]
+			bar.call(here[0], here[1], 0.9)
+			if here[0].y > here[2].y + 1.0:
+				bar.call(here[2], here[0], 0.35)
+			if i < PANELS:
+				var next: Array = rows[i + 1][side]
+				bar.call(here[0], next[0], 1.7)
+				bar.call(here[1], next[1], 1.5)
+				bar.call(here[0 if i < PANELS / 2 else 1], next[1 if i < PANELS / 2 else 0], 0.7)
+		for k in 2:
+			if rows[i][0][k].y > rows[i][0][2].y + 9.0:
+				bar.call(rows[i][0][k], rows[i][1][k], 0.8)
+				if i < PANELS and rows[i + 1][0][k].y > rows[i + 1][0][2].y + 9.0:
+					bar.call(rows[i][0][k], rows[i + 1][1][k], 0.5)
+	var steel := BoxMesh.new()
+	steel.material = _flat_material(paint, 0.1)
+	_multimesh(steel, bars, Vector3.ZERO)
+	var stone := _flat_material(Color(0.72, 0.66, 0.56), 0.1)
+	for d: float in [from - 7.0, to + 7.0]:
+		var node := Node3D.new()
+		node.transform = Transform3D(_facing(track.right_at(d).cross(Vector3.UP) * Vector3(1, 0, 1)), track.point_at(d))
+		add_child(node)
+		for side: float in [-1.0, 1.0]:
+			_box(node, Vector3(8.0, 60.0, 12.0), Vector3(side * (x + 4.5), -22.0, 0), stone)
+			_box(node, Vector3(6.6, 30.0, 10.0), Vector3(side * (x + 4.5), 21.0, 0), stone)
+			_box(node, Vector3(7.4, 1.6, 10.8), Vector3(side * (x + 4.5), 34.0, 0), stone)
+			_box(node, Vector3(5.0, 3.0, 8.0), Vector3(side * (x + 4.5), 36.0, 0), stone)
 
 
 ## Walls, roof and lamps where the race runs through tunnels. The city's streets bring everything else.

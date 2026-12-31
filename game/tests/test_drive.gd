@@ -499,7 +499,7 @@ func _test_arrows() -> void:
 
 
 func _test_banking() -> void:
-	for name: String in ["test_loop", "las_vegas", "havana"]:
+	for name: String in ["test_loop", "las_vegas", "eze"]:
 		var track := Track.load_file("res://tracks/%s.json" % name)
 		var steepest := 0.0
 		var right_way := true

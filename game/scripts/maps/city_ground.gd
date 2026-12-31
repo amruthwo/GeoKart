@@ -118,6 +118,7 @@ var blend := 0.0           ## how far from the race's edge side streets keep to 
 var route := PackedVector2Array()   ## the lap; the surface reaches this far from it:
 var seen := 135.0
 var parks: Array[PackedVector2Array] = []
+var arches := []           ## [middle, how close]: steel arches carry the bridges here, so they need no pillars
 var wild := {}             ## squares of open country, where grass takes the place of paving
 var _park_bits := {}
 var land := PackedFloat32Array()
@@ -263,7 +264,7 @@ func pack() -> Dictionary:
 	var country := []
 	for c: Vector2i in wild:
 		country.append_array([c.x, c.y])
-	return {"streets": some, "wild": country, "crossings": discs, "parks": parks.map(_flat), "route": _flat(route), "seen": seen, "blend": blend,
+	return {"streets": some, "arches": arches.map(func(a: Array) -> Array: return [a[0].x, a[0].y, a[1]]), "wild": country, "crossings": discs, "parks": parks.map(_flat), "route": _flat(route), "seen": seen, "blend": blend,
 		"water": waters.map(func(w: Array) -> Array: return [_flat(w[0]), snappedf(w[1], 0.01)]),
 		"land": {"x": land_from.x + from.x * land_cell, "z": land_from.y + from.y * land_cell, "cell": land_cell, "cols": to.x - from.x + 1, "h": heights}}
 
@@ -286,6 +287,8 @@ static func unpack(d: Dictionary) -> CityGround:
 		g.parks.append(_line(p))
 	for w: Array in d.get("water", []):
 		g.add_water(_line(w[0]), w[1])
+	for a: Array in d.get("arches", []):
+		g.arches.append([Vector2(a[0], a[1]), a[2]])
 	var country: Array = d.get("wild", [])
 	for i in range(0, country.size(), 2):
 		g.wild[Vector2i(country[i], country[i + 1])] = true
@@ -388,7 +391,7 @@ func work_all() -> void:
 ## The same streets with some of the tiles. What's shared here is only read; what the work changes, each has its own.
 func _helper(tiles: Array[Rect2]) -> CityGround:
 	var g := CityGround.new()
-	for what: String in ["streets", "parks", "wild", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
+	for what: String in ["streets", "parks", "arches", "wild", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
 			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_seg_butt", "_near", "_wide", "_discs", "_wet", "_strips"]:
 		g.set(what, get(what))
 	g._queue = tiles
@@ -720,7 +723,7 @@ func _lay_deck(s: Street) -> void:
 				var y: float = [ya, yb][e]
 				_quad(CURB, _up(at - n * r, y), _up(at + n * r, y), _up(at + n * r, ground(at + n * r) - 0.3), _up(at - n * r, ground(at - n * r) - 0.3))
 		if stops[i + 1] >= next_pillar and not solid[i]:
-			var clear := true
+			var clear := not arches.any(func(a: Array) -> bool: return b.distance_to(a[0]) < a[1])
 			for m: float in [-0.55, 0.55]:
 				var p := b + nb * r * m
 				clear = clear and not _on_street(p) and not _on_street(p + nb.orthogonal() * 1.5) and not _on_street(p - nb.orthogonal() * 1.5)

@@ -81,6 +81,7 @@ func _initialize() -> void:
 	_test_bridges()
 	_test_country()
 	_test_traffic()
+	_test_famous()
 	var hill := CityGround.new()
 	hill.land_from = Vector2(-200, -200)
 	hill.land_cell = 100.0
@@ -218,6 +219,16 @@ func _initialize() -> void:
 
 
 ## Made-up houses belong only where people live and the map is missing their homes.
+## The five A to B cities of the cups, with what makes them famous.
+func _test_famous() -> void:
+	for name: String in ["rio", "hongkong", "seoul", "sydney", "havana"]:
+		var track := Track.load_file("res://tracks/%s.json" % name)
+		check(track.open and not track.real.is_empty() and not track.real.get("great", []).is_empty() == (name == "sydney"), "%s runs from A to B on real streets" % name)
+	var rio := Track.load_file("res://tracks/rio.json")
+	var up := (rio.real["monuments"] as Array).filter(func(m: Array) -> bool: return m[0] == "redeemer")
+	check(up.size() == 1 and up[0][3] > rio.centers[-1].y + 20.0, "the statue in Rio stands high above the finish")
+
+
 ## Races follow the traffic on freeways, and only towns and freeways get the city builder.
 func _test_traffic() -> void:
 	var tile := GeoTile.new()

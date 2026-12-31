@@ -36,7 +36,7 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	c._mark()
 	c._read_land()
 	var kit := Region.kit(region)
-	var place := {"name": title, "region": region, "sloping": true, "flat": region in FLAT, "bare_land": Region.root(region) in ["america", "pacificcoast", "southwest", "mountainwest", "hawaii", "britain"], "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights(true), "sights": c._sights(false), "stops": c._stops()}
+	var place := {"name": title, "region": region, "sloping": true, "flat": region in FLAT, "bare_land": Region.root(region) in ["america", "pacificcoast", "southwest", "mountainwest", "hawaii", "britain"], "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights(true), "sights": c._sights(false), "stops": c._stops(), "great": c._great()}
 	var same := c._joined()
 	var way := c._no_detours(route["ids"], same)
 	var streets := c._streets(same, way)
@@ -738,6 +738,18 @@ func _sights(live: bool) -> Array:
 			out.append([mark[0], at, float(mark[3]), 0.0])
 		elif not live and Array(_line).any(func(p: Vector2) -> bool: return p.distance_to(at) < mark[6]):
 			out.append([mark[0], at, Vector2(mark[3], mark[4]), mark[5], mark[7], mark[8]])
+	return out
+
+
+## Famous bridges around: [middle, color, how tall, whether it's an arch].
+func _great() -> Array:
+	var out := []
+	var n := float(1 << RoadNet.ZOOM)
+	for b: Array in Region.BRIDGES:
+		var world := Vector2((float(b[1]) + 180.0) / 360.0, (1.0 - asinh(tan(deg_to_rad(float(b[0])))) / PI) / 2.0) * n
+		var at := (world - Vector2(_net.origin)) * _net.tile_size
+		if b[4] > 1.0 and Array(_line).any(func(p: Vector2) -> bool: return p.distance_to(at) < 500.0):
+			out.append([at, b[3], b[4], b.size() > 5])
 	return out
 
 

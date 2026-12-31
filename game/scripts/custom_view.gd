@@ -1256,10 +1256,13 @@ func _build_suspension(from: float, to: float) -> void:
 	var place: Array = track.city.get("place", [0.0, 0.0])
 	var off := (track.point_at((from + to) / 2.0) - track.centers[0]) / TrackMaker.SCALE / 111320.0
 	var famous := Region.bridge(place[0] - off.z, place[1] + off.x / cos(deg_to_rad(place[0])))
-	if famous[1] < 1.0:
-		return
-	var steel := _flat_material(famous[0], 0.1)
-	var tall: float = famous[1]
+	if famous[1] >= 1.0:
+		_suspend(from, to, famous[0], famous[1])
+
+
+## Towers and cables along this piece of road.
+func _suspend(from: float, to: float, paint: Color, tall: float) -> void:
+	var steel := _flat_material(paint, 0.1)
 	var x := track.half_width + track.verge + 0.9
 	var towers := [lerpf(from, to, 0.22), lerpf(from, to, 0.78)]
 	for dist: float in towers:

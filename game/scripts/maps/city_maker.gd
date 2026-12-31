@@ -144,7 +144,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 	_level = LEAN_LEVEL if _sloping else STRAIGHT_LEVEL
 	_rng.seed = 5
 	_plan = [
-		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["country", 1, _find_country], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers],
+		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["country", 1, _find_country], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers], ["peaks", 1, _raise_peaks],
 		["houses", -2, _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
 		["hills", 0, _find_hill], ["banks", 1, _bank_race], ["dig", 1, _dig_decks], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
@@ -786,6 +786,25 @@ func _frame_land(_n: int) -> void:
 func _keep_land(y: int) -> void:
 	for x in ground.land_cols:
 		ground.land.append(_land.call(ground.land_from + Vector2(x, y) * 10.0))
+
+
+## Gives those summits back.
+func _raise_peaks(_n: int) -> void:
+	for l: Array in place.get("sights", []):
+		if not PEAKS.has(l[0]):
+			continue
+		var at: Vector2 = l[1]
+		var reach: float = PEAKS[l[0]]
+		var top := -INF
+		for turn in [0, 1]:
+			for y in _land_rows:
+				for x in ground.land_cols:
+					var d := (ground.land_from + Vector2(x, y) * ground.land_cell).distance_to(at)
+					var i := y * ground.land_cols + x
+					if turn == 0 and d < reach:
+						top = maxf(top, ground.land[i])
+					elif turn == 1 and d < reach * 2.0:
+						ground.land[i] = maxf(ground.land[i], top - maxf(d - 16.0, 0.0) * 1.1)
 
 
 ## In much of the world, heights were measured from above, roofs and all: downtown looks like a hill. Where the land bulges
@@ -2304,7 +2323,8 @@ func _in_view(at: Vector2, half: Vector2, turn: float, tall: float) -> Array:
 		while d < far - 10.0:
 			for off: float in [0.0, 14.0, -14.0, 28.0, -28.0]:
 				var p := near.move_toward(at, d) + (at - near).normalized().orthogonal() * off
-				if not ground.wet(p) and _spread(p, half * s, turn).y < 5.0 and _fits(p, half * s, turn):
+				# What stands on a hill stays up there.
+				if not ground.wet(p) and ground.land_at(p) > ground.land_at(at) - 12.0 and _spread(p, half * s, turn).y < 5.0 and _fits(p, half * s, turn):
 					return [p, s]
 			d += 7.0
 	return [Vector2.INF, 1.0]
@@ -2399,6 +2419,8 @@ func _spread(at: Vector2, half: Vector2, turn: float) -> Vector2:
 
 ## Built on hilltops, with walls that reach this far down the slopes.
 const DEEP := {"ankaracastle": 16.0, "edinburghcastle": 14.0, "saojorge": 14.0, "anitkabir": 14.0}
+## They stand on a sharp summit that the height data smooths away: as high as the highest land this close.
+const PEAKS := {"redeemer": 130.0}
 
 
 func _stand(kind: String, at: Vector2, half: Vector2, turn: float, scale: float) -> void:
@@ -2412,6 +2434,9 @@ func _stand(kind: String, at: Vector2, half: Vector2, turn: float, scale: float)
 	var reach := half.length() + 150.0
 	for i in _houses.size():
 		if absf(_houses[i][0][0].x - at.x) < reach and absf(_houses[i][0][0].y - at.y) < reach and not _holy.has(i):
+			if PEAKS.has(kind) and _middle(_houses[i][0]).distance_to(at) < PEAKS[kind]:
+				_holy[i] = true      # nothing beside it up there
+				continue
 			for part in Geometry2D.intersect_polygons(ring, _houses[i][0]):
 				if _area(part) > 6.0:
 					_holy[i] = true
@@ -3124,6 +3149,36 @@ func _pads(want := 2) -> Array:
 
 # --- The finished track
 ## Where the race runs through tunnels, as shares of the lap.
+func _great_bridges() -> Array:
+	const ARCH := 503.0      # Sydney's
+	var out := []
+	for g: Array in place.get("great", []):
+		var decks := func(p: Vector2) -> bool:
+			return _route.any(func(r: Array) -> bool:
+				var c: Chain = r[0]
+				return c.deck and c.at(c.project(p)).distance_to(p) < 4.0)
+		var mid := 0
+		for i in _path.size():
+			if _path[i].distance_squared_to(g[0]) < _path[mid].distance_squared_to(g[0]):
+				mid = i
+		if _path[mid].distance_to(g[0]) > 400.0 or not decks.call(_path[mid]):
+			continue
+		var from := mid
+		var to := mid
+		while from > 0 and decks.call(_path[from - 1]):
+			from -= 1
+		while to < _path.size() - 1 and decks.call(_path[to + 1]):
+			to += 1
+		var a := _run[from]
+		var b := _run[to]
+		if g[3]:
+			a = maxf(a, _run[mid] - ARCH / 2.0)
+			b = minf(b, _run[mid] + ARCH / 2.0)
+		if b - a > 170.0:
+			out.append([_r(a, 0.1), _r(b, 0.1), [_r(g[1].r), _r(g[1].g), _r(g[1].b)], g[2], int(g[3])])
+	return out
+
+
 func _spans() -> Array:
 	var all := []
 	for k in _route.size():
@@ -3223,6 +3278,22 @@ func _finish(_n: int) -> void:
 				best = i
 		turn_at.append(roundi(_run[best]))
 	turn_at.sort()
+	var great := _great_bridges()
+	for g: Array in great:
+		# Nothing stands in the way of the steel.
+		var reach := (_route[0][0] as Chain).row + 9.0
+		_buildings = _buildings.filter(func(b: Dictionary) -> bool:
+			for i in _path.size():
+				if _run[i] > g[0] - 20.0 and _run[i] < g[1] + 20.0:
+					for k in range(0, b["p"].size(), 2):
+						var a := Vector2(b["p"][k], b["p"][k + 1])
+						var q := Vector2(b["p"][(k + 2) % b["p"].size()], b["p"][(k + 3) % b["p"].size()])
+						if Geometry2D.get_closest_point_to_segment(_path[i], a, q).distance_to(_path[i]) < reach:
+							return false
+			return true)
+		if int(g[4]):
+			var mid := _path[_run.bsearch((g[0] + g[1]) / 2.0)]
+			ground.arches.append([Vector2(_r(mid.x, 0.1), _r(mid.y, 0.1)), _r((g[1] - g[0]) / 2.0, 0.1)])
 	var city := {"theme": "real", "region": place["region"], "look": "day", "sea": _r(_sea),
 		"ground": {"x": _r(box.position.x, 0.1), "z": _r(box.position.y, 0.1), "cell": LAND_CELL, "cols": cols, "h": heights, "g": kinds},
 		"buildings": _buildings, "trees": _trees, "signs": [], "props": [], "streets": [], "flowers": [], "landmarks": landmarks}
@@ -3231,6 +3302,8 @@ func _finish(_n: int) -> void:
 		city["spans"] = spans
 	var real := {"turns": turn_at, "areas": _areas, "cuts": _cuts, "ground": ground.pack(), "lines": _paint, "faces": _faces, "walls": _fences,
 		"closures": _closures, "signals": _signals, "parked": _parked, "crowds": _crowds, "lamps": _lamps, "props": _props, "arch": _r((_route[0][0] as Chain).row + 0.4, 0.1)}
+	if not great.is_empty():
+		real["great"] = great
 	if _tilts.any(func(t: float) -> bool: return t != 0.0):
 		real["banks"] = _tilts
 	if not _monuments.is_empty():

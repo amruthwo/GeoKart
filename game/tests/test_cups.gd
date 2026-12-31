@@ -155,7 +155,9 @@ func _links() -> void:
 			var held := true
 			for i in 60:
 				var at := randi_range(MapCode.PAGE.length(), link.length() - 2)
-				held = held and (MapCode.read(link.left(at) + ("A" if link[at] != "A" else "B") + link.substr(at + 1)).is_empty())
+				# The last letters can hold bits that don't matter.
+				var said := MapCode.read(link.left(at) + ("A" if link[at] != "A" else "B") + link.substr(at + 1))
+				held = held and (said.is_empty() or said.get("recipe") == back["recipe"] and said["name"] == back["name"] and said["look"] == back["look"])
 			check(held and MapCode.read(link.left(link.length() / 2)).is_empty(), "damaged ones are refused")
 		# The same map again, after it was saved.
 		var made: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tracks/monaco.json"))

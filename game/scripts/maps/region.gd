@@ -45,7 +45,7 @@ const KITS := {
 		"paint": [Color(0.94, 0.9, 0.8), Color(0.8, 0.5, 0.36), Color(0.7, 0.82, 0.86), Color(0.96, 0.8, 0.56)]},
 }
 
-## Famous bridges: where, how close in km, paint, and how tall the towers stand.
+## Famous bridges: where, how close in km, paint, how tall the towers stand, and "arch" for one without towers.
 const BRIDGES: Array[Array] = [
 	[41.0200, 28.9733, 0.4, Color(0.6, 0.63, 0.7), 0.0],    # Galata: low, no towers
 	[41.0240, 28.9650, 0.5, Color(0.6, 0.63, 0.7), 0.0],    # Atatürk: the same
@@ -53,7 +53,7 @@ const BRIDGES: Array[Array] = [
 	[40.706, -73.997, 0.8, Color(0.66, 0.56, 0.45), 30.0],  # Brooklyn
 	[41.045, 29.034, 6.0, Color(0.62, 0.66, 0.74), 40.0],   # Bosphorus
 	[38.69, -9.177, 3.0, Color(0.75, 0.18, 0.12), 44.0],    # Lisbon
-	[-33.852, 151.211, 1.0, Color(0.35, 0.37, 0.4), 32.0],  # Sydney Harbour
+	[-33.852, 151.211, 1.0, Color(0.35, 0.37, 0.4), 32.0, "arch"],  # Sydney Harbour
 ]
 
 
