@@ -67,6 +67,17 @@ func _initialize() -> void:
 	check(not RoadNet._doubled(u).is_empty(), "going down one half of a street and up the other is noticed")
 	u["line"] = PackedVector2Array([Vector2(0, 0), Vector2(0, 80), Vector2(90, 80), Vector2(90, 0)])
 	check(RoadNet._doubled(u).is_empty(), "going around a block is not that")
+	var image_of := {key: _heights_of(folder)}
+	for loop: bool in [true, false]:
+		var way := net.route(stops, loop, PackedVector2Array(), true)
+		var maker := CityTiles.ready("TEST", way, net, {key: tile}, image_of, "anatolia")
+		while not maker.work(50.0):
+			pass
+		check(maker.problem == "" and maker.out["open"] == not loop, "the city maker builds %s (%s)" % ["a lap" if loop else "A to B", maker.problem])
+		if maker.problem == "":
+			var made := CityTiles.as_map(maker, way["line"], net)
+			var ends := Vector2(made["points"][0][0] - made["points"][-1][0], made["points"][0][2] - made["points"][-1][2]).length()
+			check(ends < 30.0 if loop else ends > 300.0, "with its ends %s" % ["together" if loop else "apart"])
 	var hill := CityGround.new()
 	hill.land_from = Vector2(-200, -200)
 	hill.land_cell = 100.0
@@ -204,6 +215,13 @@ func _initialize() -> void:
 
 
 ## Made-up houses belong only where people live and the map is missing their homes.
+func _heights_of(folder: String) -> Image:
+	var image := Image.new()
+	image.load_png_from_buffer(FileAccess.get_file_as_bytes(folder + "ankara_height.png"))
+	image.convert(Image.FORMAT_RGB8)
+	return image
+
+
 func _test_land() -> void:
 	var m := TrackMaker.new()
 	var cols := 40

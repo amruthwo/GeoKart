@@ -91,6 +91,7 @@ var _tall := {}
 var _path := PackedVector2Array()
 var _run := PackedFloat32Array()
 var _views: Array[Array] = []
+var _open := false                  ## from A to B instead of a lap
 var _course: Array = []
 var _boxes: Array[PackedVector2Array] = []
 var _beyond: Array[PackedVector2Array] = []
@@ -170,6 +171,15 @@ func work(ms: float) -> bool:
 	return _step >= _plan.size() or problem != ""
 
 
+## The next one: around the lap, or staying at the end of a road from A to B.
+func _after(i: int, n: int) -> int:
+	return mini(i + 1, n - 1) if _open else (i + 1) % n
+
+
+func _around(i: int, n: int) -> int:
+	return clampi(i, 0, n - 1) if _open else posmod(i, n)
+
+
 func share() -> float:
 	return float(_step) / _plan.size()
 
@@ -186,6 +196,10 @@ func _cut_streets(_n: int) -> void:
 		for i in ids.size():
 			_spot[ids[i]] = (w[1] as PackedVector2Array)[i]
 			arms[ids[i]] = arms.get(ids[i], 0) + int(i > 0) + int(i < ids.size() - 1)
+	if place.get("open", false):
+		_open = true
+		for n: int in [place["ids"][0], place["ids"][-1]]:
+			arms[n] = 5      # a street always begins there
 	var ends := {}
 	var pieces := {}
 	var next := 0
@@ -269,14 +283,19 @@ func _find_route(_n: int) -> void:
 	# Drop pieces driven there and back.
 	var k := 0
 	while k < _route.size():
-		var j := (k + 1) % _route.size()
-		if _route.size() > 2 and _route[k][0] == _route[j][0]:
+		var j := _after(k, _route.size())
+		if j != k and _route.size() > 2 and _route[k][0] == _route[j][0]:
 			_route.remove_at(maxi(k, j))
 			_route.remove_at(mini(k, j))
 			k = maxi(k - 2, 0)
 		else:
 			k += 1
-	if _route.size() < 3:
+	# Nobody lines up or slows down in a tunnel.
+	while _open and not _route.is_empty() and (_route[0][0] as Chain).tunnel:
+		_route.remove_at(0)
+	while _open and not _route.is_empty() and (_route[-1][0] as Chain).tunnel:
+		_route.remove_at(_route.size() - 1)
+	if _route.size() < (1 if _open else 3):
 		problem = "The streets here don't make a lap."
 		return
 	for r: Array in _route:
@@ -402,12 +421,15 @@ func _route_by_ids() -> void:
 		if _at.has(ids[i]) and first.has(Vector2i(ids[i], ids[(i + 1) % n])):
 			from = i
 			break
+	if _open:
+		from = 0
+		n -= 1
 	if from < 0:
 		problem = "This way doesn't follow the streets."
 		return
 	var i := 0
 	while i < n:
-		var r: Variant = first.get(Vector2i(ids[(from + i) % n], ids[(from + i + 1) % n]))
+		var r: Variant = first.get(Vector2i(ids[(from + i) % ids.size()], ids[(from + i + 1) % ids.size()]))
 		if r == null:
 			problem = "This way leaves the streets on the ground."
 			return
@@ -467,12 +489,12 @@ func _know_lap() -> void:
 	_lap = PackedVector2Array()
 	for r: Array in _route:
 		var line := _ordered(r)
-		_lap.append_array(line.slice(0, -1))
+		_lap.append_array(line if _open and r == _route[-1] else line.slice(0, -1))
 	_lap_near = Squares.new(48.0)
 	_lap_dots = PackedVector2Array()
 	for i in _lap.size():
 		var a := _lap[i]
-		var b := _lap[(i + 1) % _lap.size()]
+		var b := _lap[_after(i, _lap.size())]
 		_lap_near.put(Rect2(a, Vector2.ZERO).expand(b).grow(SEEN), i)
 		var many := maxi(int(a.distance_to(b) / 25.0), 0)
 		for k in many + 1:
@@ -484,7 +506,7 @@ func _know_lap() -> void:
 func to_lap(p: Vector2) -> float:
 	var best := INF
 	for i: int in _lap_near.at(p):
-		best = minf(best, Geometry2D.get_closest_point_to_segment(p, _lap[i], _lap[(i + 1) % _lap.size()]).distance_squared_to(p))
+		best = minf(best, Geometry2D.get_closest_point_to_segment(p, _lap[i], _lap[_after(i, _lap.size())]).distance_squared_to(p))
 	if best < SEEN * SEEN:
 		return sqrt(best)
 	for q in _lap_dots:
@@ -496,7 +518,7 @@ func _on_lap(p: Vector2) -> Vector2:
 	var best := INF
 	var out_p := p
 	for i in _lap.size():
-		var q := Geometry2D.get_closest_point_to_segment(p, _lap[i], _lap[(i + 1) % _lap.size()])
+		var q := Geometry2D.get_closest_point_to_segment(p, _lap[i], _lap[_after(i, _lap.size())])
 		if q.distance_squared_to(p) < best:
 			best = q.distance_squared_to(p)
 			out_p = q
@@ -581,7 +603,7 @@ func _calm_turns(first: PackedInt32Array) -> PackedInt32Array:
 	while left.size() > 1:
 		var worst := 1.0
 		var at := -1
-		for t in left.size():
+		for t in left.size() - int(_open):
 			var i := left[t]
 			var j := left[(t + 1) % left.size()]
 			var long := 0.0
@@ -667,13 +689,13 @@ func _open_bends(pts: PackedVector2Array) -> PackedVector2Array:
 
 func _smooth_route(_n: int) -> void:
 	var first := PackedInt32Array()
-	for i in _route.size():
+	for i in range(int(_open), _route.size()):
 		var bend := absf(_bend(i)[2])
 		if bend > deg_to_rad(28.0) and (_route[i - 1][0].name != _route[i][0].name or bend > deg_to_rad(50.0)):
 			first.append(i)
 	first = _calm_turns(first)
-	if first.is_empty():
-		first.append(0)
+	if first.is_empty() or _open:
+		first.insert(0, 0)
 	for t in first.size():
 		var i := first[t]
 		var j := first[t + 1] if t + 1 < first.size() else first[0] + _route.size()
@@ -893,7 +915,7 @@ func _set_widths(_n: int) -> void:
 			c.row = least
 			c.half = c.row - LEAST_WALK
 		elif c.long < 30.0:
-			c.row = maxf(c.row, minf((_route[i - 1][0] as Chain).row, (_route[(i + 1) % _route.size()][0] as Chain).row))
+			c.row = maxf(c.row, minf((_route[_around(i - 1, _route.size())][0] as Chain).row, (_route[_after(i, _route.size())][0] as Chain).row))
 			c.half = c.row - LEAST_WALK
 	for c in _chains:
 		c.ribbon = _band(c.line, c.row)
@@ -949,7 +971,7 @@ func _set_level(i: int) -> void:
 
 
 func _find_turns(_n: int) -> void:
-	for i in _route.size():
+	for i in _route.size() - int(_open):
 		var j := (i + 1) % _route.size()
 		var c: Chain = _route[i][0]
 		var o: Chain = _route[j][0]
@@ -1128,30 +1150,30 @@ func _lean_race() -> Dictionary:
 		still.append(0)
 	# Tunnels go straight from one mouth to the other, whatever is above.
 	for k in _route.size():
-		if (_route[k][0] as Chain).tunnel and not (_route[k - 1][0] as Chain).tunnel:
+		if (_route[k][0] as Chain).tunnel and (_open and k == 0 or not (_route[k - 1][0] as Chain).tunnel):
 			var m := k
-			while (_route[(m + 1) % _route.size()][0] as Chain).tunnel:
+			while not (_open and m == _route.size() - 1) and (_route[(m + 1) % _route.size()][0] as Chain).tunnel:
 				m += 1
 			var first := floori(begins[k] / gap) - 2
 			var last := ceili((begins[m % _route.size() + 1] + (lap if m >= _route.size() else 0.0)) / gap) + 2
-			var one := land[posmod(first, count)]
-			var two := land[posmod(last, count)]
+			var one := land[_around(first, count)]
+			var two := land[_around(last, count)]
 			for d in range(first, last + 1):
-				land[posmod(d, count)] = lerpf(one, two, float(d - first) / (last - first))
+				land[_around(d, count)] = lerpf(one, two, float(d - first) / (last - first))
 	# No street is this steep: the heights are wrong there. Bumps lose what sticks out.
 	const STEEPEST := 0.3
 	for turn in 2:
 		for k in count:
-			land[k] = minf(land[k], land[posmod(k - 1, count)] + STEEPEST * gap)
+			land[k] = minf(land[k], land[_around(k - 1, count)] + STEEPEST * gap)
 		for k in range(count - 1, -1, -1):
-			land[k] = minf(land[k], land[(k + 1) % count] + STEEPEST * gap)
+			land[k] = minf(land[k], land[_after(k, count)] + STEEPEST * gap)
 	# Corners are level all the way, however short the blocks beside them are.
 	for k in _route.size():
 		if _turns.has(_start_of(k)):
 			var reach: float = _turns[_start_of(k)][5] + 2.0
 			for m in range(ceili((begins[k] - reach) / gap), floori((begins[k] + reach) / gap) + 1):
-				still[posmod(m, count)] = 1
-	var calm := _settle(land, still)
+				still[_around(m, count)] = 1
+	var calm := _settle(land, still, _open)
 	# Level corners squeeze the climbs between them. Where one gets too steep, the land around it evens out.
 	const MOST := 0.45
 	for turn in 12:
@@ -1159,19 +1181,19 @@ func _lean_race() -> Dictionary:
 		steep.resize(count)
 		var found := false
 		for k in count:
-			if absf(calm[(k + 10) % count] - calm[k]) > MOST * 10.0 * gap:
+			if absf(calm[_around(k + 10, count)] - calm[k]) > MOST * 10.0 * gap:
 				found = true
 				for m in range(-50, 61):
-					steep[posmod(k + m, count)] = 1
+					steep[_around(k + m, count)] = 1
 		if not found:
 			break
 		var sums := PackedFloat64Array([0.0])
 		for k in count + 81:
-			sums.append(sums[-1] + land[posmod(k - 40, count)])
+			sums.append(sums[-1] + land[_around(k - 40, count)])
 		for k in count:
 			if steep[k]:
 				land[k] = (sums[k + 81] - sums[k]) / 81.0
-		calm = _settle(land, still)
+		calm = _settle(land, still, _open)
 	var held := {}
 	for k in _route.size():
 		var c: Chain = _route[k][0]
@@ -1179,7 +1201,7 @@ func _lean_race() -> Dictionary:
 		for m in many + 1:
 			var s := c.long * m / many
 			var f := (begins[k] + (s if _route[k][1] else c.long - s)) / gap
-			c.lean.append(lerpf(calm[int(f) % count], calm[(int(f) + 1) % count], f - int(f)))
+			c.lean.append(lerpf(calm[_around(int(f), count)], calm[_around(int(f) + 1, count)], f - int(f)))
 		_tall[c.a] = c.lean[0]
 		_tall[c.b] = c.lean[-1]
 		held[c.a] = true
@@ -1189,7 +1211,7 @@ func _lean_race() -> Dictionary:
 
 ## The smoothest line that stays close to the land and is level where it must be: a beam laid over it.
 ## Goes round the lap, so it's solved with some of the lap repeated at both ends.
-static func _settle(land: PackedFloat64Array, still: PackedByteArray) -> PackedFloat64Array:
+static func _settle(land: PackedFloat64Array, still: PackedByteArray, open := false) -> PackedFloat64Array:
 	const STIFF := 50625.0
 	const FLAT := 1.0e7
 	var lap := land.size()
@@ -1202,9 +1224,9 @@ static func _settle(land: PackedFloat64Array, still: PackedByteArray) -> PackedF
 	for a: PackedFloat64Array in [d0, d1, d2, y]:
 		a.resize(n)
 	for i in n:
-		y[i] = land[posmod(i - more, lap)]
+		y[i] = land[clampi(i - more, 0, lap - 1) if open else posmod(i - more, lap)]
 		d0[i] += 1.0
-		if i < n - 1 and still[posmod(i - more, lap)]:
+		if i < n - 1 and still[clampi(i - more, 0, lap - 1) if open else posmod(i - more, lap)]:
 			d0[i] += FLAT
 			d0[i + 1] += FLAT
 			d1[i] -= FLAT
@@ -1656,7 +1678,7 @@ func _make_course(_n: int) -> void:
 	# From one turn to the next, starting after the first one.
 	var after := 0
 	for i in _route.size():
-		if _turns.has(_start_of(i)):
+		if not _open and _turns.has(_start_of(i)):
 			after = i
 			break
 	var line := PackedVector2Array()
@@ -1667,7 +1689,8 @@ func _make_course(_n: int) -> void:
 			line.append(_ordered(_route[i])[0])
 			begun = _start_of(i)
 		line.append_array(_ordered(_route[i]).slice(1))
-		var end := _start_of((i + 1) % _route.size())
+		var last := _open and step == _route.size() - 1
+		var end := -1 if last else _start_of((i + 1) % _route.size())
 		if not _turns.has(end) and step < _route.size() - 1:
 			continue
 		var leg := CityGround.Street.new()
@@ -1678,7 +1701,7 @@ func _make_course(_n: int) -> void:
 			s0 = (s0 + s1) / 2.0 - 1.0
 			s1 = s0 + 2.0
 		var n := maxi(int((s1 - s0) / 5.0), 1)
-		for k in n + int(_turns.has(end)):
+		for k in n + int(_turns.has(end) or last):
 			_path.append(leg.at(s0 + (s1 - s0) * k / n))
 		if _turns.has(end):
 			var t: Array = _turns[end]
@@ -1694,7 +1717,7 @@ func _make_course(_n: int) -> void:
 	# Ease the small kinks where real streets bend.
 	for k in 3:
 		var soft := _path.duplicate()
-		for i in _path.size():
+		for i in range(int(_open), _path.size() - int(_open)):
 			soft[i] = (_path[i - 1] + 2.0 * _path[i] + _path[(i + 1) % _path.size()]) / 4.0
 		_path = soft
 	var begin: Vector2 = place.get("start", _path[0])
@@ -1702,7 +1725,7 @@ func _make_course(_n: int) -> void:
 	var from := 0
 	var least := INF
 	var n := _path.size()
-	for i in n:
+	for i in 0 if _open else n:
 		var room := 1.0
 		for k in range(-12, 8):
 			var one := _path[(i + k + n) % n] - _path[(i + k - 1 + n) % n]
@@ -1718,7 +1741,7 @@ func _make_course(_n: int) -> void:
 	var d := 0.0
 	for i in _path.size():
 		_run.append(d)
-		d += _path[i].distance_to(_path[(i + 1) % _path.size()])
+		d += _path[i].distance_to(_path[_after(i, _path.size())])
 	_run.append(d)
 	for p in _path:
 		var best := INF
@@ -1919,7 +1942,7 @@ func _best_look(at: Vector2) -> Vector2:
 	var out_spot := _on_lap(at)
 	for i in _lap.size():
 		var a := _lap[i]
-		var b := _lap[(i + 1) % _lap.size()]
+		var b := _lap[_after(i, _lap.size())]
 		var long := a.distance_to(b)
 		for k in maxi(int(long / 15.0), 1):
 			var p := a.lerp(b, k * 15.0 / maxf(long, 15.0))
@@ -2665,7 +2688,9 @@ func _pads(want := 2) -> Array:
 	var lap := _run[-1]
 	var sharp := PackedFloat32Array()
 	for i in n:
-		var one := _path[(i - 2 + n) % n + 1 if (i - 2 + n) % n + 1 < n else 0] - _path[(i - 2 + n) % n]
+		if _open and (i < 2 or i > n - 4):
+			continue
+		var one := _path[(i - 1 + n) % n] - _path[(i - 2 + n) % n]
 		var two := _path[(i + 3) % n] - _path[(i + 2) % n]
 		if absf(one.angle_to(two)) > 0.42:
 			sharp.append(_run[i])
@@ -2677,7 +2702,7 @@ func _pads(want := 2) -> Array:
 		for v in sharp:
 			ahead = minf(ahead, fposmod(v - s, lap))
 			behind = minf(behind, fposmod(s - v, lap))
-		if ahead <= 110.0 or behind <= 25.0 or s < 30.0 or s > lap - 110.0 or _course[i][1] - _course[(i + 8) % n][1] >= 4.0:
+		if ahead <= 110.0 or behind <= 25.0 or s < (90.0 if _open else 30.0) or s > lap - (200.0 if _open else 110.0) or _course[i][1] - _course[_around(i + 8, n)][1] >= 4.0:
 			continue
 		if _at.keys().any(func(m: int) -> bool: return (_at[m] as Array).size() > 2 and _path[i].distance_to(_spot[m]) < 15.0):
 			continue
@@ -2699,11 +2724,11 @@ func _spans() -> Array:
 		if not (_route[k][0] as Chain).tunnel:
 			continue
 		var ends := []
-		for at: Vector2 in [_spot[_start_of(k)], _spot[_start_of((k + 1) % _route.size())]]:
+		for at: Vector2 in [_spot[_start_of(k)], _spot[(_route[k][0] as Chain).other(_start_of(k))]]:
 			var best := INF
 			var run := 0.0
 			for i in _path.size():
-				var next := _path[(i + 1) % _path.size()]
+				var next := _path[_after(i, _path.size())]
 				var q := Geometry2D.get_closest_point_to_segment(at, _path[i], next)
 				if q.distance_to(at) < best:
 					best = q.distance_to(at)
@@ -2747,7 +2772,7 @@ func _keep_off_walls() -> void:
 		# The points before and after come along, so the line bends instead of kinking.
 		var soft := moved.duplicate()
 		for i in n:
-			soft[i] = moved[i].lerp((moved[(i - 1 + n) % n] + moved[(i + 1) % n]) / 2.0, 0.4)
+			soft[i] = moved[i].lerp((moved[_around(i - 1, n)] + moved[_after(i, n)]) / 2.0, 0.4)
 		moved = soft
 	for i in n:
 		if moved[i].length() > 0.05:
@@ -2793,4 +2818,4 @@ func _finish(_n: int) -> void:
 		"closures": _closures, "signals": _signals, "parked": _parked, "crowds": _crowds, "lamps": _lamps, "props": _props, "arch": _r((_route[0][0] as Chain).row + 0.4, 0.1)}
 	if not _monuments.is_empty():
 		real["monuments"] = _monuments
-	out = {"name": place["name"], "width": 15, "verge": 2.6, "points": _course, "boost_pads": place["pads"] if place.has("pads") else _pads(), "real": real, "city": city}
+	out = {"name": place["name"], "open": _open, "width": 15, "verge": 2.6, "points": _course, "boost_pads": place["pads"] if place.has("pads") else _pads(), "real": real, "city": city}

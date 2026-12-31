@@ -458,13 +458,12 @@ func _find_way(keys: Array[Vector2i], wider := true) -> void:
 			_plan(true)   # Mountain roads wander a long way off the straight line.
 		return
 	found["city"] = false
-	if loop:
-		# City streets are as large as life, and keep away from tunnels and corners that turn back on themselves.
-		var streets := _net.route(stops, loop, trace, true)
-		if not streets.has("error") and (streets["missed"] as Array).size() <= (found["missed"] as Array).size() and CityTiles.suits(streets, _net, _tiles_here()):
-			streets["city"] = true
-			streets["plain"] = found
-			found = streets
+	# City streets are as large as life, and keep away from tunnels and corners that turn back on themselves.
+	var streets := _net.route(stops, loop, trace, true)
+	if not streets.has("error") and (streets["missed"] as Array).size() <= (found["missed"] as Array).size() and CityTiles.suits(streets, _net, _tiles_here()):
+		streets["city"] = true
+		streets["plain"] = found
+		found = streets
 	var most := TrackMaker.LONGEST if loop else TrackMaker.LONGEST_OPEN
 	if not found["city"] and found["length"] * TrackMaker.SCALE > most:
 		_say("THAT'S %s. KEEP %s UNDER %s" % [Units.far(found["length"] * TrackMaker.SCALE), "LOOPS" if loop else "A TO B", Units.far(most)])
@@ -515,7 +514,7 @@ func _tiles_here() -> Dictionary:
 func _city_done() -> void:
 	var city := _city
 	_city = null
-	if city.problem != "" or CityTiles.broken(city.out["points"]):
+	if city.problem != "" or CityTiles.broken(city.out["points"], city.out["open"]):
 		_build_plain(_route["plain"])
 		return
 	var made := CityTiles.as_map(city, _route["line"], _net)

@@ -46,7 +46,8 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 				if not place["ids"].is_empty():
 					place["ids"].append_array(c._between(place["ids"][-1], one))
 				place["ids"].append(one)
-	if place["ids"].size() > 1:
+	place["open"] = not route["loop"]
+	if place["ids"].size() > 1 and route["loop"]:
 		place["ids"].append_array(c._between(place["ids"][-1], place["ids"][0]))
 	if place["ids"].size() > 1 and place["ids"][0] == place["ids"][-1]:
 		place["ids"].remove_at(place["ids"].size() - 1)
@@ -57,11 +58,11 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 
 ## Whether a lap runs through a city with houses along nearly all of it, on streets that a CityMaker can build.
 static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
-	if not route["loop"] or route["length"] > LONGEST:
+	if route["length"] > LONGEST:
 		return false
 	var line: PackedVector2Array = route["line"]
 	var off := 0.0
-	for i in line.size():
+	for i in line.size() - int(not route["loop"]):
 		if route["kinds"][i] != RoadNet.GROUND:
 			off += line[i].distance_to(line[(i + 1) % line.size()])
 	if off > route["length"] * 0.2:
@@ -76,7 +77,7 @@ static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
 					homes[c] = homes.get(c, 0) + 1
 	var all := 0
 	var town := 0
-	for i in line.size():
+	for i in line.size() - int(not route["loop"]):
 		var next := line[(i + 1) % line.size()]
 		var many := maxi(int(line[i].distance_to(next) / 25.0), 1)
 		for k in many:
@@ -92,10 +93,10 @@ static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
 
 ## Whether a finished city breaks a rule that every race must keep: no walls to drive up, and no two parts of the lap
 ## side by side at different heights.
-static func broken(points: Array) -> bool:
+static func broken(points: Array, open := false) -> bool:
 	var run := PackedFloat32Array([0.0])
 	var squares := {}
-	for i in points.size():
+	for i in points.size() - int(open):
 		var a := Vector3(points[i][0], points[i][1], points[i][2])
 		var next: Array = points[(i + 1) % points.size()]
 		var b := Vector3(next[0], next[1], next[2])
@@ -124,13 +125,14 @@ static func as_map(maker: CityMaker, line: PackedVector2Array, net: RoadNet) -> 
 	var long := 0.0
 	var low := INF
 	var high := -INF
-	for i in points.size():
+	var open: bool = made.get("open", false)
+	for i in points.size() - int(open):
 		var a: Array = points[i]
 		var b: Array = points[(i + 1) % points.size()]
 		long += Vector3(a[0], a[1], a[2]).distance_to(Vector3(b[0], b[1], b[2]))
 		low = minf(low, a[1])
 		high = maxf(high, a[1])
-	made.merge({"length": roundi(long), "climb": roundi(high - low), "open": false, "version": TrackMaker.VERSION, "source": TrackMaker.CREDIT})
+	made.merge({"length": roundi(long), "climb": roundi(high - low), "open": open, "version": TrackMaker.VERSION, "source": TrackMaker.CREDIT})
 	var n := float(1 << RoadNet.ZOOM)
 	var at := (Vector2(net.origin) + Vector2(points[0][0], points[0][2]) / net.tile_size) / n
 	made["city"]["place"] = [snappedf(rad_to_deg(atan(sinh(PI * (1.0 - 2.0 * at.y)))), 0.001), snappedf(at.x * 360.0 - 180.0, 0.001)]
