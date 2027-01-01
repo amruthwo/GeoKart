@@ -88,7 +88,7 @@ Drive through a mystery box and see what falls out. The further back you are, th
 
 <h2 align="center"><img src="docs/manual/head_tour.webp" alt="The world tour" width="900"></h2>
 
-Ten cups of four races, all on real roads, plus 15 more tracks hiding under ALL TRACKS. Choose from four difficulty levels, or mix your own cup.
+Ten cups of four races, all on real roads, plus 17 more tracks hiding under ALL TRACKS. Choose from four difficulty levels, or mix your own cup.
 
 <p align="center"><img src="docs/manual/tour.webp" alt="All ten cups and their forty tracks" width="900"></p>
 

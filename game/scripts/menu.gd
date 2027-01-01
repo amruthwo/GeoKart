@@ -337,7 +337,7 @@ func _home() -> void:
 	var left := (size.x - wide * 3.0 - gap * 2.0) / 2.0
 	var tall := 300.0
 	var top := size.y - tall - 112.0
-	var cards := [["CUPS", "55 REAL ROADS, 10 TROPHIES", RED, _trophy.bind(1.0, Color(1.0, 0.8, 0.2)), open.bind(Page.CUPS)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT" if Net.can_host() else "JOIN A FRIEND'S GAME", ORANGE, _friends, open.bind(Page.MULTI)]]
+	var cards := [["CUPS", "57 REAL ROADS, 10 TROPHIES", RED, _trophy.bind(1.0, Color(1.0, 0.8, 0.2)), open.bind(Page.CUPS)], ["CUSTOM MAPS", "RACE ANYWHERE ON EARTH", BLUE, _globe, open.bind(Page.MAPS)], ["MULTIPLAYER", "SAME WI-FI OR HOTSPOT" if Net.can_host() else "JOIN A FRIEND'S GAME", ORANGE, _friends, open.bind(Page.MULTI)]]
 	for i in 3:
 		var card := _add(cards[i][0], Rect2(left + i * (wide + gap), top, wide, tall), cards[i][2], cards[i][4], 52, InkButton.Look.CARD)
 		card.value = cards[i][1]

@@ -46,7 +46,7 @@ func _initialize() -> void:
 
 ## Whatever the angle, a wall slows a kart down but doesn't turn it around.
 func _test_wall_turn() -> void:
-	for id: String in ["las_vegas", "realsf"]:
+	for id: String in ["las_vegas", "san_francisco"]:
 		var track := Track.load_file("res://tracks/%s.json" % id)
 		var worst := 0.0
 		var jump := 0.0
@@ -73,7 +73,7 @@ func _test_wall_turn() -> void:
 ## A small lip at the edge of the road slows a kart, but it slips past.
 func _test_notch() -> void:
 	var kart := KartSim.new()
-	kart.place(Track.load_file("res://tracks/realsf.json"), 300.0, 0.0)
+	kart.place(Track.load_file("res://tracks/san_francisco.json"), 300.0, 0.0)
 	var heading := Vector3(-sin(kart.travel), 0, -cos(kart.travel))
 	var side := Vector3(-heading.z, 0, heading.x)
 	kart.speed = 20.0
@@ -87,7 +87,7 @@ func _test_notch() -> void:
 
 ## Karts only look at the streets around them. That has to give the same walls as looking at all of them.
 func _test_nearby() -> void:
-	var track := Track.load_file("res://tracks/realrio.json")
+	var track := Track.load_file("res://tracks/rio.json")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var wrong := 0
