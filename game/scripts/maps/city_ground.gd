@@ -141,6 +141,9 @@ var _seg_b := PackedVector2Array()
 var _seg_from := PackedFloat32Array()
 var _seg_street := PackedInt32Array()
 # The same facts about each segment's street, which are looked up hundreds of thousands of times.
+const EASE := 5.0           ## meters from a strip's end until the crossing has a height of its own
+var _strip_ends := {}       ## where strips of the race end, by square
+var _joins := {}            ## spots where two streets of the race meet, by both
 var _seg_way := PackedVector2Array()
 var _seg_square := PackedFloat64Array()   ## its length squared
 var _seg_row := PackedFloat64Array()
@@ -228,6 +231,63 @@ func _note_segments() -> void:
 		_seg_row.append(s.row)
 		_seg_kind.append(2 if s.tunnel else 1 if s.race else 0)
 		_seg_butt.append((s.butt & 1 if _seg_from[i] <= 0.0 else 0) | (s.butt & 2 if _seg_b[i] == s.line[-1] else 0))
+	_join_race()
+	_note_ends()
+
+
+## Which streets of the race go on into each other, directly or with only tiny ones in between, and where.
+func _join_race() -> void:
+	const TINY := 45.0      # all of them together
+	_joins.clear()
+	var ends := {}
+	for i in streets.size():
+		if streets[i].race and not streets[i].tunnel:
+			for p: Vector2 in [streets[i].line[0], streets[i].line[-1]]:
+				ends.get_or_add(Vector2i((p * 10.0).round()), []).append(i)
+	for i in streets.size():
+		if not streets[i].race or streets[i].tunnel:
+			continue
+		for from: Vector2 in [streets[i].line[0], streets[i].line[-1]]:
+			var todo: Array = [[from, 0.0, i]]
+			while not todo.is_empty():
+				var here: Array = todo.pop_back()
+				for k: int in ends.get(Vector2i((here[0] * 10.0).round()), []):
+					if k == here[2] or k == i:
+						continue
+					var key := Vector2i(i, k)
+					var where: PackedVector2Array = _joins.get(key, PackedVector2Array())
+					if where.has(from):
+						continue
+					where.append(from)
+					_joins[key] = where
+					var far: float = here[1] + streets[k].long
+					if far < TINY:
+						var next := streets[k].line[-1] if streets[k].line[0].distance_squared_to(here[0]) < 0.05 else streets[k].line[0]
+						todo.append([next, far, k])
+
+
+## Where the strips of the race end and the crossings take over: street, how far along, spot, way on, side, and climb.
+func _note_ends() -> void:
+	_strip_ends.clear()
+	for s in streets:
+		if not s.race or s.apart or s.long - s.level.x - s.level.y <= 0.5:
+			continue
+		for last: bool in [false, true]:
+			var v := s.long - s.level.y if last else s.level.x
+			if v <= 0.05 or v >= s.long - 0.05:
+				continue
+			var back := clampf(v + (-1.0 if last else 1.0), 0.0, s.long)
+			var side := s.side(v)
+			var on := side.orthogonal()
+			if on.dot(s.at(v) - s.at(back)) < 0.0:
+				on = -on
+			var climb := (s.rise(v) - s.rise(back)) / maxf(absf(v - back), 0.05)
+			var spot := Rect2(s.at(v), Vector2.ZERO).grow(s.row + 3.0 + EASE)
+			var from := Vector2i((spot.position / HASH).floor())
+			var to := Vector2i((spot.end / HASH).floor())
+			for x in range(from.x, to.x + 1):
+				for y in range(from.y, to.y + 1):
+					_strip_ends.get_or_add(Vector2i(x, y), []).append([s, v, s.at(v), on, side, climb])
 
 
 ## Everything needed to build the surface again, small enough to keep in a track.
@@ -434,7 +494,7 @@ func _take_in(part: CityGround) -> void:
 func _helper(tiles: Array[Rect2]) -> CityGround:
 	var g := CityGround.new()
 	for what: String in ["streets", "parks", "arches", "wild", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
-			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_seg_butt", "_near", "_wide", "_discs", "_wet", "_strips"]:
+			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_seg_butt", "_joins", "_strip_ends", "_near", "_wide", "_discs", "_wet", "_strips"]:
 		g.set(what, get(what))
 	g._queue = tiles
 	return g
@@ -597,7 +657,6 @@ func _ground(p: Vector2) -> float:
 ## jump there. So the pieces about as near share the say, each as if it went straight on.
 func _race_height(from: PackedInt32Array, nearest: int, least: float, p: Vector2) -> float:
 	const SHARE := 10.0
-	var way := _seg_way[nearest].normalized()
 	var sum := 0.0
 	var all := 0.0
 	for i: int in from:
@@ -608,11 +667,11 @@ func _race_height(from: PackedInt32Array, nearest: int, least: float, p: Vector2
 		var d := p.distance_to(_seg_a[i] + ab * clampf(t, 0.0, 1.0)) - _seg_row[i]
 		var weight := least + SHARE - d
 		var long := sqrt(_seg_square[i])
-		if i != nearest and (weight <= 0.0 or absf(ab.dot(way)) < 0.5 * long or not _follows(i, nearest, p)):
+		if i != nearest and (weight <= 0.0 or not _follows(i, nearest, p)):
 			continue
 		weight = maxf(weight, 0.01) ** 2
 		var s := streets[_seg_street[i]]
-		var run := _seg_from[i] + t * long
+		var run := _seg_from[i] + clampf(t * long, -6.0, long + 6.0)
 		var lean := s.tilt(run) * clampf(ab.cross(p - _seg_a[i]) / long, -s.row, s.row)
 		var past := run - clampf(run, 0.0, s.long)
 		run -= past
@@ -622,6 +681,21 @@ func _race_height(from: PackedInt32Array, nearest: int, least: float, p: Vector2
 			y += (y - s.rise(back)) * minf(absf(past), 6.0)
 		sum += weight * (y + lean)
 		all += weight
+	# Where a strip ends, its own height counts alone, or a ledge stands between the two. From there it eases away.
+	var out := sum / all
+	sum = out
+	all = 1.0
+	for e: Array in _strip_ends.get(Vector2i((p / HASH).floor()), []):
+		var s: Street = e[0]
+		var off: Vector2 = p - e[2]
+		var ahead: float = off.dot(e[3])
+		var across: float = off.dot(e[4])
+		var say: float = (1.0 - smoothstep(0.0, EASE, absf(ahead))) * (1.0 - smoothstep(s.row + 0.5, s.row + 3.0, absf(across)))
+		if say <= 0.0:
+			continue
+		say /= 1.001 - say
+		sum += say * (s.rise(e[1]) + s.tilt(e[1]) * across + e[5] * ahead)
+		all += say
 	return sum / all
 
 
@@ -630,10 +704,8 @@ func _follows(i: int, k: int, p: Vector2) -> bool:
 	const FAR := 45.0
 	if _seg_street[i] == _seg_street[k]:
 		return absf(_seg_from[i] - _seg_from[k]) < FAR
-	var one := streets[_seg_street[i]].line
-	var two := streets[_seg_street[k]].line
-	for a: Vector2 in [one[0], one[-1]]:
-		if a.distance_squared_to(p) < FAR * FAR and (a.distance_squared_to(two[0]) < 0.01 or a.distance_squared_to(two[-1]) < 0.01):
+	for a: Vector2 in _joins.get(Vector2i(_seg_street[i], _seg_street[k]), PackedVector2Array()):
+		if a.distance_squared_to(p) < FAR * FAR:
 			return true
 	return false
 
@@ -697,7 +769,9 @@ func _lay_strip(s: Street) -> void:
 		if ahead.dot(s.at(v) - s.at(stops[0] if e else stops[-1])) < 0.0:
 			ahead = -ahead
 		for k in 6:
-			_hold(s.at(v) + side * s.row * (k / 3.0 - 1.0), s.at(v) + side * s.row * ((k + 1) / 3.0 - 1.0), s.rise(v), s.rise(v), ahead)
+			var l := s.row * (k / 3.0 - 1.0)
+			var r := s.row * ((k + 1) / 3.0 - 1.0)
+			_hold(s.at(v) + side * l, s.at(v) + side * r, s.rise(v) + s.tilt(v) * l, s.rise(v) + s.tilt(v) * r, ahead)     # leans like the road
 	# Tiles leave this out, all but a few centimeters, so no gap shows between the two.
 	for wide: float in [s.half, s.row]:
 		var one := PackedVector2Array()

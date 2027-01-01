@@ -2912,9 +2912,23 @@ func _dress_slopes(_n: int) -> void:
 					rock = [p, out_to, foot, top, reach]
 					break
 			rocks.append(rock)
-		# One lone bit of either kind would look like a mistake.
+		# Rail and wall don't take turns every few meters: short gaps are closed, then short bits go.
+		var run := PackedFloat32Array([0.0])
+		for k in range(1, spots.size()):
+			run.append(run[-1] + spots[k - 1].distance_to(spots[k]))
+		for kind: int in [0, 1]:
+			var from := 0
+			for k in range(1, drops.size() + 1):
+				if k < drops.size() and drops[k] == drops[from]:
+					continue
+				var inner := from > 0 and k < drops.size()
+				var long := run[mini(k, drops.size() - 1)] - run[maxi(from - 1, 0)]
+				if drops[from] == kind and (inner if kind == 0 else true) and long < (30.0 if kind == 0 else 20.0):
+					for m in range(from, k):
+						drops[m] = 1 - kind
+				from = k
 		for k in row.size():
-			if drops[k] and drops[k + 1] and (k > 0 and drops[k - 1] or k + 2 < drops.size() and drops[k + 2]):
+			if drops[k] and drops[k + 1]:
 				_guards.append(row[k])
 		var k := 0
 		while k < rocks.size():
