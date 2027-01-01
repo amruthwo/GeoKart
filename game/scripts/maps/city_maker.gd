@@ -134,6 +134,8 @@ var _on_walks: Array = []
 var _rules := {}            ## how streets are painted there, from Region.ROADS
 var _props: Array = []
 var _neon: Array = []
+var _guards: Array = []     ## guard rails, like walls
+var _rocks: Array = []      ## rock faces: rows of [foot, way out, height, how far out it ends, height there]
 
 
 ## `land` gives the height of the real land at a point.
@@ -154,7 +156,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 		["hills", 0, _find_hill], ["banks", 1, _bank_race], ["dig", 1, _dig_decks], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
 		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges], ["neon", 1, _light_up],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
-		["things", 0, _line_street], ["trees", 1, _plant], ["finish", 1, _finish],
+		["things", 0, _line_street], ["slopes", 1, _dress_slopes], ["trees", 1, _plant], ["finish", 1, _finish],
 	]
 
 
@@ -940,9 +942,12 @@ static func _domes(tall: PackedFloat32Array, cols: int) -> PackedFloat32Array:
 			line = next
 		for i in base.size():
 			base[i] = maxf(base[i], line[i])
+	# On a mountainside it's a real summit, however pointed: bulges stand on fairly level ground.
+	var low := _over(base, cols, 4, func(v: PackedFloat32Array) -> float: return Array(v).min())
+	var high := _over(base, cols, 4, func(v: PackedFloat32Array) -> float: return Array(v).max())
 	var out := PackedFloat32Array()
 	for i in tall.size():
-		out.append(tall[i] - base[i])
+		out.append((tall[i] - base[i]) * (1.0 - smoothstep(25.0, 50.0, high[i] - low[i])))
 	return out
 
 
@@ -2854,6 +2859,102 @@ static func _split(line: PackedVector2Array, longest: float, each: Callable) -> 
 		each.call(line[0].lerp(line[-1], float(k) / many), line[0].lerp(line[-1], float(k + 1) / many))
 
 
+# --- Beside drops and below hillsides
+## Out of town, a guard rail takes the place of the wall beside a drop, and rock shows where the road cuts into a hillside.
+func _dress_slopes(_n: int) -> void:
+	const DROP := 2.4
+	const RISE := 2.6
+	const REACHES: Array[float] = [12.0, 9.0, 6.5]
+	if not _sloping:
+		return
+	# The bits of wall in rows, each beginning where the last one ends.
+	var starts := {}
+	for i in _fences.size():
+		starts[Vector2(_fences[i][0], _fences[i][2])] = i
+	var led := {}
+	for w: Array in _fences:
+		if starts.has(Vector2(w[3], w[5])):
+			led[starts[Vector2(w[3], w[5])]] = true
+	var done := {}
+	for first in _fences.size():
+		if led.has(first) or done.has(first):
+			continue
+		var row: Array = []
+		var i := first
+		while i >= 0 and not done.has(i):
+			done[i] = true
+			row.append(_fences[i])
+			i = starts.get(Vector2(_fences[i][3], _fences[i][5]), -1)
+		var spots := PackedVector2Array([Vector2(row[0][0], row[0][2])])
+		for w: Array in row:
+			spots.append(Vector2(w[3], w[5]))
+		var drops := PackedByteArray()
+		var rocks: Array = []
+		for k in spots.size():
+			var way := (spots[mini(k + 1, spots.size() - 1)] - spots[maxi(k - 1, 0)]).normalized()
+			var out_to := Vector2(way.y, -way.x)
+			var p := spots[k]
+			var foot := ground.ground(p)
+			var rural := _free_around(p)
+			var far := minf(ground.ground(p + out_to * 9.0), ground.ground(p + out_to * 13.0))
+			drops.append(int(rural and far < foot - DROP))
+			var rock: Array = []
+			for reach in REACHES:
+				var end := p + out_to * reach
+				var top := ground.ground(end) - foot
+				if top < (RISE if rural else RISE * 1.7) * reach / 12.0 + 0.4:
+					continue
+				var clear := not ground.wet(end)
+				for step: float in [0.3, 0.6, 1.0]:
+					var q := p + out_to * (reach * step)
+					clear = clear and _to_streets(q).y > 0.4 and _free(q, 0.8) and not _by_sight(q)
+				if clear:
+					rock = [p, out_to, foot, top, reach]
+					break
+			rocks.append(rock)
+		# One lone bit of either kind would look like a mistake.
+		for k in row.size():
+			if drops[k] and drops[k + 1] and (k > 0 and drops[k - 1] or k + 2 < drops.size() and drops[k + 2]):
+				_guards.append(row[k])
+		var k := 0
+		while k < rocks.size():
+			var end := k
+			while end < rocks.size() and not rocks[end].is_empty():
+				end += 1
+			if end - k >= 3:
+				_cut_rock(rocks.slice(k, end))
+			k = end + 1
+
+
+## One rock face. It gets lower toward both ends, until it's gone.
+func _cut_rock(row: Array) -> void:
+	const TAPER := 11.0
+	var run := PackedFloat32Array([0.0])
+	for k in range(1, row.size()):
+		run.append(run[-1] + row[k - 1][0].distance_to(row[k][0]))
+	if run[-1] < 14.0:
+		return
+	var face: Array = []
+	for k in row.size():
+		var r: Array = row[k]
+		var full := smoothstep(0.0, 1.0, minf(run[k], run[-1] - run[k]) / TAPER)
+		var p: Vector2 = r[0]
+		var high := clampf(r[3] * 0.8, 1.6, 9.0) * full
+		# The land right behind the wall, so the rock never lies under it.
+		var behind := PackedFloat32Array()
+		for step: float in [0.35, 1.0, 1.9, 3.0]:
+			behind.append(ground.ground(p + r[1] * step) - r[2])
+		face.append_array([_r(p.x), _r(r[2]), _r(p.y), _r(r[1].x, 0.001), _r(r[1].y, 0.001), _r(high), _r(r[4]), _r(r[3])] + Array(behind).map(func(y: float) -> float: return _r(y)))
+		if k:
+			var l: Array = row[k - 1]
+			var ring := PackedVector2Array([l[0], r[0], r[0] + r[1] * r[4], l[0] + l[1] * l[4]])
+			var box := Rect2(ring[0], Vector2.ZERO)
+			for q in ring:
+				box = box.expand(q)
+			_solid.put(box.grow(4.0), ring)
+	_rocks.append(face)
+
+
 # --- Neon
 ## Signs of well-known addresses, behind the sidewalk on the nearest free spot along the race.
 func _light_up(_n: int) -> void:
@@ -3216,7 +3317,7 @@ func _by_sight(p: Vector2) -> bool:
 func _plant(_n: int) -> void:
 	_find_views()
 	for p: Vector2 in _extra.get("trees", []):
-		if to_lap(p) < 200.0 and _to_streets(p).x > 0.0 and not _drivable(p) and not ground.wet(p) and not _by_sight(p):
+		if to_lap(p) < 200.0 and _to_streets(p).x > 0.0 and not _drivable(p) and not ground.wet(p) and not _by_sight(p) and (_rocks.is_empty() or _free(p, 0.0)):
 			_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), 0])
 	for ring in ground.parks:
 		var box := Rect2(ring[0], Vector2.ZERO)
@@ -3436,7 +3537,7 @@ func _finish(_n: int) -> void:
 	var spans := _spans()
 	if not spans.is_empty():
 		city["spans"] = spans
-	var real := {"turns": turn_at, "areas": _areas, "cuts": _cuts, "ground": ground.pack(), "lines": _paint, "faces": _faces, "walls": _fences,
+	var real := {"turns": turn_at, "areas": _areas, "cuts": _cuts, "ground": ground.pack(), "lines": _paint, "faces": _faces, "walls": _fences.filter(func(w: Array) -> bool: return not _guards.has(w)), "guards": _guards, "rocks": _rocks,
 		"closures": _closures, "signals": _signals, "parked": _parked, "crowds": _crowds, "lamps": _lamps, "props": _props, "arch": _r((_route[0][0] as Chain).row + 0.4, 0.1)}
 	if not great.is_empty():
 		real["great"] = great

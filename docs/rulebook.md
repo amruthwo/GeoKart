@@ -57,7 +57,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | Corners are level. | A kart that turns on a tilted crossing leaves the ground. | World test (*bump*) |
 | The race climbs at most 38%. In the country, 15% where it can. | 40% counts as a wall. Country roads follow the hillside. | World test (*steep*) |
 | Where land bulges downtown, it's lowered by up to the height of the buildings. | Heights were measured from above, roofs included. | World test (*steep*) |
-| Then every dome under 400 m wide goes, even where no buildings are known. Ridges and real hills are longer, and stay. | Towers and groves of trees leave bulges, and the map doesn't know every tower (Dubai, Cairo). | World test (*steep*, *bump*) |
+| Then every dome under 400 m wide goes, even where no buildings are known. Ridges and real hills are longer, and stay. So does any summit on a mountainside. | Towers and groves of trees leave bulges, and the map doesn't know every tower (Dubai, Cairo). | World test (*steep*, *bump*) |
 | Side streets leave the race at the race's height and get their own slope later. | A step at the edge would look broken. | World test (*steps*) |
 | Two side streets on top of each other: the one leading to the race stays, the other gets narrower or goes. | They'd cut through each other. | World test (*heights*) |
 | In the country, bends lean toward their inside. Where a side street joins, they're level. | It's faster and more fun, and the surfaces still meet. | Tests |
@@ -87,6 +87,8 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | Rule | Why | Check |
 |---|---|---|
 | Every side street is closed with barricades, and every gap between houses with a low wall. | Nobody can leave the race. | None yet |
+| Out of town, where the land falls more than 2.4 m beside the road, a steel guardrail takes the place of the wall. Never just one lone piece. | It's what stands there in real life, and the view opens up. | None yet |
+| Where the land climbs, the road is cut into rock: up to 9 m high, in the region's color, lower toward both ends, with grass on up the hill. Only where nothing else stands. In town it takes a steeper hill. | A hillside right behind a garden wall looks made of carpet. | World test (*holes*) |
 | No hole shows anywhere along the race. | Seeing through the ground spoils everything. | World test (*holes*) |
 | Trees, lamps and signs never stand on the road. | Obvious, yet it has happened. | World test (*things*) |
 | Paint lies on the street, neither floating nor buried. | It flickers or disappears. | World test (*paint*) |

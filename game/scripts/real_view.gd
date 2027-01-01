@@ -339,6 +339,8 @@ func _build_walls() -> void:
 		for s: float in [-1.0, 1.0]:
 			_face([a + out * s - UP * 0.3, c + out * s - UP * 0.3, c + out * s + UP, a + out * s + UP], out.normalized() * s, Color(0.55, 0.5, 0.43))
 		_face([a - out + UP, c - out + UP, c + out + UP, a + out + UP], UP, CURB)
+	_build_guards()
+	_build_rocks()
 	for f: Array in track.real.get("fences", []):
 		var line := _bends(Vector3(f[0], 0.1, f[1]), Vector3(f[2], 0.1, f[3]))
 		for k in line.size() - 1:
@@ -349,6 +351,82 @@ func _build_walls() -> void:
 				_face([a + out * s, c + out * s, c + out * s + UP * 0.9, a + out * s + UP * 0.9], out.normalized() * s, Color(0.4, 0.2, 0.14))
 			_face([a - out + UP * 0.9, c - out + UP * 0.9, c + out + UP * 0.9, a + out + UP * 0.9], UP, CURB)
 	_finish(true)
+
+
+## Steel guard rails beside drops.
+func _build_guards() -> void:
+	var posts: Array[Transform3D] = []
+	for f: Array in track.real.get("guards", []):
+		var a := Vector3(f[0], f[1], f[2])
+		var c := Vector3(f[3], f[4], f[5])
+		var ahead := Vector3(c.x - a.x, 0, c.z - a.z).normalized()
+		var out := Vector3(ahead.z, 0, -ahead.x)      # away from the road
+		for part: Array in [[0.38, 0.1, 0.54, 0.0], [0.54, 0.0, 0.66, 0.1], [0.66, 0.1, 0.82, 0.0]]:
+			for s: float in [-1.0, 1.0]:
+				var thick := out * (0.05 if s > 0.0 else 0.0)
+				_face([a + out * part[1] + thick + UP * part[0], c + out * part[1] + thick + UP * part[0], c + out * part[3] + thick + UP * part[2], a + out * part[3] + thick + UP * part[2]], (out * s + UP * (0.5 if part[1] < part[3] else -0.5) * -s).normalized(), CountryView.STEEL, 0.0, 0.3)
+		_face([a + UP * 0.82, c + UP * 0.82, c + out * 0.14 + UP * 0.82, a + out * 0.14 + UP * 0.82], UP, CountryView.STEEL * 1.2, 0.0, 0.3)
+		# The side of the road, for whoever sees it from further down.
+		_face([a + out * 0.3 + UP * 0.02, c + out * 0.3 + UP * 0.02, c + out * 0.5 - UP * 1.6, a + out * 0.5 - UP * 1.6], out, EARTH)
+		var long := a.distance_to(c)
+		for k in maxi(roundi(long / 2.5), 1):
+			posts.append(Transform3D(Basis(out, UP, -ahead), a.lerp(c, (k + 0.5) / maxi(roundi(long / 2.5), 1)) + out * 0.16 + UP * 0.25))
+	if not posts.is_empty():
+		var box := BoxMesh.new()
+		box.size = Vector3(0.12, 1.1, 0.14)
+		box.material = _flat_material(CountryView.STEEL * 0.8)
+		_multimesh(box, posts, Vector3.ZERO)
+
+
+## Rock where the road cuts into a hillside: steep and uneven, with grass from its top edge on up the hill.
+func _build_rocks() -> void:
+	const WIDE := 12      # numbers for each spot along a face
+	const STEPS: Array[float] = [0.35, 1.0, 1.9, 3.0]
+	var tone: Color = Lands.of(track.city)["rock"] * 0.72
+	for f: Array in track.real.get("rocks", []):
+		# Twice as many spots as the builder knows, so the face can be rough.
+		var spots: Array = []
+		for k in f.size() / WIDE:
+			var n: Array = f.slice(k * WIDE, k * WIDE + WIDE)
+			if k:
+				var l: Array = spots[-1]
+				spots.append(range(WIDE).map(func(m: int) -> float: return (float(l[m]) + float(n[m])) / 2.0))
+			spots.append(n)
+		var rows: Array = []
+		for n: Array in spots:
+			var foot := Vector3(n[0], n[1], n[2])
+			var out := Vector3(n[3], 0, n[4]).normalized()
+			var seed := hash(Vector2i(roundi(foot.x * 3.0), roundi(foot.z * 3.0)))
+			var high: float = n[5]
+			var rough := minf(high * 0.16, 0.75)
+			var line: Array = [foot + out * 0.3 - UP * 0.4]
+			# Ledges, each a bit farther back than the one below, some of them leaning out.
+			for s in 6:
+				var share := s / 5.0
+				var back := lerpf(0.4, 2.9, pow(share, 1.4)) + ((_luck(seed, s) - 0.35) * rough * 1.5 if s else 0.0)
+				var up := high * sin(share * PI / 2.0) + ((_luck(seed, s + 9) - 0.5) * rough if s else 0.0)
+				var land := 0.0
+				for m in 3:
+					if back >= STEPS[m]:
+						land = lerpf(n[8 + m], n[9 + m], clampf((back - STEPS[m]) / (STEPS[m + 1] - STEPS[m]), 0.0, 1.0))
+				line.append(foot + out * back + UP * maxf(up, land + 0.16))
+			line.append(foot + out * float(n[6]) + UP * (float(n[7]) + 0.1 - (1.0 - clampf(high, 0.0, 1.0)) * 0.3))
+			rows.append(line)
+		for k in rows.size() - 1:
+			var toward := -Vector3(spots[k][3], 0, spots[k][4])
+			for s in 7:
+				# The long way across goes either way, or the face would look woven.
+				var turned := _luck(k, s) < 0.5
+				var threes: Array = [[rows[k][s], rows[k + 1][s], rows[k + 1][s + 1]], [rows[k][s], rows[k + 1][s + 1], rows[k][s + 1]]] if turned else [[rows[k][s], rows[k + 1][s], rows[k][s + 1]], [rows[k + 1][s], rows[k + 1][s + 1], rows[k][s + 1]]]
+				for m in 2:
+					var three: Array = threes[m]
+					var up: Vector3 = (three[1] - three[0]).cross(three[2] - three[0]).normalized()
+					if up.dot(UP * 0.3 + toward) < 0.0 if s < 6 else up.y < 0.0:
+						up = -up
+					_face(three, up, tone * (0.72 + 0.5 * _luck(hash(three[0]), s * 2 + m)) if s < 6 else GRASS, 0.0, 1.0)
+			if k % 40 == 39:
+				_finish()
+				_dirty()
 
 
 func _build_banks() -> void:
