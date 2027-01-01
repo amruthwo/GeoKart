@@ -7,6 +7,7 @@ extends RefCounted
 
 const TIGHTEST := 16.0     ## a street's own bends are never tighter than this, in meters
 const SWEEPING := 24.0     ## and where no houses are around, not even corners are tighter than this
+const STUB := 120.0        ## shorter bits of bridge at either end of a race from A to B are left out
 const STRAIGHT_LEVEL := 1.5     ## how much of a side street belongs to a level crossing
 const LEAN_LEVEL := 7.0         ## the same where streets slope through their crossings
 const FOOT := 8.0               ## how long the bend at the bottom of a slope is
@@ -132,6 +133,7 @@ var _crowds: Array = []
 var _on_walks: Array = []
 var _rules := {}            ## how streets are painted there, from Region.ROADS
 var _props: Array = []
+var _neon: Array = []
 
 
 ## `land` gives the height of the real land at a point.
@@ -150,7 +152,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 		["houses", -2, _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
 		["hills", 0, _find_hill], ["banks", 1, _bank_race], ["dig", 1, _dig_decks], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
-		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges],
+		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges], ["neon", 1, _light_up],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
 		["things", 0, _line_street], ["trees", 1, _plant], ["finish", 1, _finish],
 	]
@@ -306,6 +308,16 @@ func _find_route(_n: int) -> void:
 		_route.remove_at(0)
 	while _open and not _route.is_empty() and (_route[-1][0] as Chain).tunnel:
 		_route.remove_at(_route.size() - 1)
+	# Nor on the last bit of a bridge: it would hang there without the rest.
+	for end: int in [0, -1] if _open else []:
+		var stub := 0
+		var long := 0.0
+		while stub < _route.size() and (_route[stub if end == 0 else -1 - stub][0] as Chain).deck:
+			long += (_route[stub if end == 0 else -1 - stub][0] as Chain).long
+			stub += 1
+		if long < STUB and stub < _route.size():
+			for n in stub:
+				_route.remove_at(0 if end == 0 else _route.size() - 1)
 	if _route.size() < (1 if _open else 3):
 		problem = "The streets here don't make a lap."
 		return
@@ -884,12 +896,54 @@ func _drop_towers(_n: int) -> void:
 		var high := roofs[i] / maxf(covered[i], 0.01)
 		cut.append((tall[i] - low[i]) * 0.85 if place.get("flat", false) else clampf(tall[i] - low[i], 0.0, high * lerpf(0.3, 1.0, smoothstep(12.0, 45.0, high)) * smoothstep(0.03, 0.15, covered[i])))
 	cut = _over(cut, cols, 1, soften)
+	_lower_land(cut, cols, STEP)
+	# What still stands out as a small dome goes even where the map doesn't know how tall the buildings are.
+	for i in tall.size():
+		tall[i] -= cut[i]
+	cut = _domes(tall, cols)
+	for i in cut.size():
+		cut[i] = maxf(cut[i] - 1.0, 0.0)
+	_lower_land(cut, cols, STEP)
+
+
+## Takes a height for each square away from the land, smoothly from one to the next.
+func _lower_land(cut: PackedFloat32Array, cols: int, step: int) -> void:
+	var rows := cut.size() / cols
 	for y in _land_rows:
 		for x in ground.land_cols:
-			var f := Vector2((x + 0.5) / STEP - 0.5, (y + 0.5) / STEP - 0.5).clamp(Vector2.ZERO, Vector2(cols - 1.001, rows - 1.001))
+			var f := Vector2((x + 0.5) / step - 0.5, (y + 0.5) / step - 0.5).clamp(Vector2.ZERO, Vector2(cols - 1.001, rows - 1.001))
 			var i := int(f.y) * cols + int(f.x)
 			var u := f.x - int(f.x)
 			ground.land[y * ground.land_cols + x] -= lerpf(lerpf(cut[i], cut[i + 1], u), lerpf(cut[i + cols], cut[i + cols + 1], u), f.y - int(f.y))
+
+
+## How far each square rises above all that's around it, if it's part of a bulge less than 400 m wide in every direction.
+## Real hills are wider, and ridges go on in one direction. Tall blocks and groves of trees don't.
+static func _domes(tall: PackedFloat32Array, cols: int) -> PackedFloat32Array:
+	var rows := tall.size() / cols
+	var base := PackedFloat32Array()
+	base.resize(tall.size())
+	base.fill(-INF)
+	for way: Vector3i in [Vector3i(1, 0, 5), Vector3i(0, 1, 5), Vector3i(1, 1, 3), Vector3i(1, -1, 3)]:
+		# The lowest along a line, then the highest of those: what's left is at least as long as the line.
+		var line := tall
+		for turn in 2:
+			var next := PackedFloat32Array()
+			next.resize(line.size())
+			for y in rows:
+				for x in cols:
+					var best := line[y * cols + x]
+					for k in range(-way.z, way.z + 1):
+						var v := line[clampi(y + way.y * k, 0, rows - 1) * cols + clampi(x + way.x * k, 0, cols - 1)]
+						best = maxf(best, v) if turn else minf(best, v)
+					next[y * cols + x] = best
+			line = next
+		for i in base.size():
+			base[i] = maxf(base[i], line[i])
+	var out := PackedFloat32Array()
+	for i in tall.size():
+		out.append(tall[i] - base[i])
+	return out
 
 
 ## Every number of a grid from the ones up to "reach" beside it, first along rows, then along columns.
@@ -2800,6 +2854,52 @@ static func _split(line: PackedVector2Array, longest: float, each: Callable) -> 
 		each.call(line[0].lerp(line[-1], float(k) / many), line[0].lerp(line[-1], float(k + 1) / many))
 
 
+# --- Neon
+## Signs of well-known addresses, behind the sidewalk on the nearest free spot along the race.
+func _light_up(_n: int) -> void:
+	const REACH := 260.0
+	const LARGER := 1.5      # the houses are as large as life here
+	for mark: Array in place.get("neon", []):
+		var plain := {"pylon": 5.4, "welcome": 15.0}.get(mark[1], maxf(String(mark[0]).length() * 0.95, 8.0)) as float
+		var wide := plain * LARGER
+		var best := []
+		var least := REACH
+		for i in _path.size() - 1:
+			var s := _run[i]
+			var far := _path[i].distance_to(mark[2])
+			if far >= least or s < 60.0 or s > _run[-1] - 60.0 or _neon.any(func(o: Dictionary) -> bool: return absf(float(o["at"]) * _run[-1] - s) < 30.0):
+				continue
+			var right := (_path[i + 1] - _path[i]).normalized().orthogonal() * -1.0
+			var own := signf(right.dot(mark[2] - _path[i]))
+			for side: float in [own, -own]:
+				# On its own side of the street if there's any room at all.
+				var cost := far + (0.0 if side == own else 60.0)
+				var out_by := (_route[0][0] as Chain).row + 1.5
+				while out_by < 34.0 and cost < least:
+					var at := _path[i] + right * side * (out_by + wide * 0.5)
+					if _room_for_sign(at, right, wide):
+						best = [s, side, out_by + wide * 0.5, at]
+						least = cost
+						break
+					out_by += 2.5
+					cost += 2.0
+		if best.is_empty():
+			continue
+		_neon.append({"text": mark[0], "color": _neon.size() % 5, "style": mark[1], "at": _r(best[0] / _run[-1], 0.00001), "side": best[1], "wide": _r(plain), "size": LARGER, "out": _r(best[2]), "y": _r(ground.ground(best[3]))})
+		# Trees and houses added later keep away.
+		var ring := CityGround._square(Rect2(best[3], Vector2.ZERO).grow(wide * 0.5))
+		_solid.put(Rect2(best[3], Vector2.ZERO).grow(wide * 0.5 + 4.0), ring)
+
+
+## Whether all of a sign, turned toward the traffic, stands clear of streets, houses and water.
+func _room_for_sign(at: Vector2, right: Vector2, wide: float) -> bool:
+	for way: Vector2 in [Vector2.ZERO, right, -right, right.orthogonal(), -right.orthogonal()]:
+		var p := at + way * wide * 0.45
+		if _to_streets(p).y < 0.6 or not _free(p, 0.6) or ground.wet(p) or _drivable(p):
+			return false
+	return true
+
+
 # --- Paint
 ## A line on a street, from one spot to another along it.
 func _stroke(tint: int, wide: float, c: Chain, s: float, off: float, t: float, off2: float) -> void:
@@ -3332,7 +3432,7 @@ func _finish(_n: int) -> void:
 			ground.arches.append([Vector2(_r(mid.x, 0.1), _r(mid.y, 0.1)), _r((g[1] - g[0]) / 2.0, 0.1)])
 	var city := {"theme": "real", "region": place["region"], "look": "day", "sea": _r(_sea),
 		"ground": {"x": _r(box.position.x, 0.1), "z": _r(box.position.y, 0.1), "cell": LAND_CELL, "cols": cols, "h": heights, "g": kinds},
-		"buildings": _buildings, "trees": _trees, "signs": [], "props": [], "streets": [], "flowers": [], "landmarks": landmarks}
+		"buildings": _buildings, "trees": _trees, "signs": _neon, "props": [], "streets": [], "flowers": [], "landmarks": landmarks}
 	var spans := _spans()
 	if not spans.is_empty():
 		city["spans"] = spans

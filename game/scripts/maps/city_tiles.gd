@@ -36,7 +36,7 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	c._mark()
 	c._read_land()
 	var kit := Region.kit(region)
-	var place := {"name": title, "region": region, "sloping": true, "flat": region in FLAT, "bare_land": Region.root(region) in ["america", "pacificcoast", "southwest", "mountainwest", "hawaii", "britain"], "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights(true), "sights": c._sights(false), "stops": c._stops(), "great": c._great()}
+	var place := {"name": title, "region": region, "sloping": true, "flat": region in FLAT, "bare_land": Region.root(region) in ["america", "pacificcoast", "southwest", "mountainwest", "hawaii", "britain"], "ids": PackedInt64Array(), "start": c._line[0], "floors": kit.get("floors", [2, 4]), "yards": 0.4, "trees": [0, 0, 1], "landmarks": c._sights(true), "sights": c._sights(false), "stops": c._stops(), "great": c._great(), "neon": c._neon()}
 	var same := c._joined()
 	var way := c._no_detours(route["ids"], same)
 	var streets := c._streets(same, way)
@@ -363,13 +363,22 @@ func _no_detours(ids: PackedInt32Array, same: Dictionary) -> PackedInt32Array:
 			if far > 220.0:
 				break
 			var gap := here.distance_to(_net.spots[way[j]])
-			if j > i + 1 and gap > 0.5 and gap < 24.0 and far > gap * 4.0 + 20.0:
+			if j > i + 1 and gap > 0.5 and gap < 24.0 and far > gap * 4.0 + 20.0 and not _turns_round(way, i, j):
 				best = j
 		if best > 0:
 			_links.append([PackedInt64Array([way[i], way[best]]), PackedVector2Array([here, _net.spots[way[best]]]), "", "residential"])
 			way = way.slice(0, i + 1) + way.slice(best)
 		i += 1
 	return way
+
+
+## Whether a race that crosses over there goes back the way it came. It would have to do that in the width of a street.
+func _turns_round(way: PackedInt32Array, i: int, j: int) -> bool:
+	if i == 0 or j == way.size() - 1:
+		return false
+	var before := _net.spots[way[i]] - _net.spots[way[i - 1]]
+	var after := _net.spots[way[j + 1]] - _net.spots[way[j]]
+	return before.normalized().dot(after.normalized()) < -0.8
 
 
 ## In a city, a bridge over a canal or an archway under a house is just more street. Where something passed below it,
@@ -738,6 +747,18 @@ func _sights(live: bool) -> Array:
 			out.append([mark[0], at, float(mark[3]), 0.0])
 		elif not live and Array(_line).any(func(p: Vector2) -> bool: return p.distance_to(at) < mark[6]):
 			out.append([mark[0], at, Vector2(mark[3], mark[4]), mark[5], mark[7], mark[8]])
+	return out
+
+
+## Neon signs of well-known addresses around: [words, style, spot].
+func _neon() -> Array:
+	var out := []
+	var n := float(1 << RoadNet.ZOOM)
+	for mark: Array in Region.NEON:
+		var world := Vector2((float(mark[3]) + 180.0) / 360.0, (1.0 - asinh(tan(deg_to_rad(float(mark[2])))) / PI) / 2.0) * n
+		var at := (world - Vector2(_net.origin)) * _net.tile_size
+		if _close(at):
+			out.append([mark[0], mark[1], at])
 	return out
 
 

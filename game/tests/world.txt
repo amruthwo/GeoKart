@@ -1,0 +1,111 @@
+# The world test's routes: name, kind, way (ab: from A to B, loop: back to the start), stops as latitude,longitude.
+# Kinds: grid = planned streets, old = narrow and crooked, hill = steep, water = along or across it, fast = freeways
+# and big interchanges, edge = town into country, open = hardly any houses.
+# Keep the names and stops as they are: scores are compared with earlier ones. New routes go at the end of their kind.
+
+manhattan    grid ab   40.7484,-73.9857;40.7614,-73.9776
+brooklyn     grid ab   40.6782,-73.9442;40.6892,-73.9700
+chicago      grid loop 41.8789,-87.6359;41.8858,-87.6244;41.8757,-87.6244
+portland     grid ab   45.5152,-122.6784;45.5231,-122.6430
+minneapolis  grid ab   44.9778,-93.2650;44.9480,-93.2880
+phoenix      grid ab   33.4484,-112.0740;33.4740,-112.0480
+saltlake     grid ab   40.7608,-111.8910;40.7390,-111.8650
+houston      grid ab   29.7604,-95.3698;29.7370,-95.3900
+philadelphia grid ab   39.9526,-75.1652;39.9656,-75.1810
+toronto      grid ab   43.6532,-79.3832;43.6677,-79.3948
+montreal     grid ab   45.5017,-73.5673;45.5230,-73.5810
+barcelona    grid ab   41.3874,2.1686;41.4036,2.1744
+turin        grid ab   45.0703,7.6869;45.0550,7.6620
+mannheim     grid loop 49.4875,8.4660;49.4920,8.4740;49.4830,8.4760
+adelaide     grid ab   -34.9285,138.6007;-34.9080,138.5960
+melbourne    grid ab   -37.8136,144.9631;-37.8010,144.9790
+kyoto        grid ab   35.0116,135.7681;35.0270,135.7590
+sapporo      grid ab   43.0618,141.3545;43.0480,141.3400
+taipei       grid ab   25.0330,121.5654;25.0478,121.5430
+buenosaires  grid ab   -34.6037,-58.3816;-34.5880,-58.3970
+mexicocity   grid ab   19.4326,-99.1332;19.4270,-99.1677
+johannesburg grid ab   -26.2041,28.0473;-26.1900,28.0340
+
+venicemestre old  ab   45.4940,12.2420;45.4830,12.2230
+florence     old  ab   43.7731,11.2560;43.8060,11.2940
+siena        old  ab   43.3188,11.3308;43.3290,11.3180
+naples       old  ab   40.8518,14.2681;40.8390,14.2500
+palermo      old  ab   38.1157,13.3615;38.1260,13.3480
+seville      old  ab   37.3886,-5.9823;37.3990,-5.9900
+toledo       old  ab   39.8628,-4.0273;39.8750,-4.0300
+porto        old  ab   41.1496,-8.6109;41.1580,-8.6290
+marseille    old  ab   43.2965,5.3698;43.2840,5.3710
+lyon         old  ab   45.7640,4.8357;45.7570,4.8200
+strasbourg   old  ab   48.5734,7.7521;48.5840,7.7450
+bruges       old  ab   51.2093,3.2247;51.2170,3.2150
+amsterdam    old  ab   52.3676,4.9041;52.3600,4.8850
+york         old  ab   53.9600,-1.0873;53.9500,-1.0950
+bath         old  ab   51.3811,-2.3590;51.3900,-2.3700
+dublin       old  ab   53.3498,-6.2603;53.3380,-6.2590
+krakow       old  ab   50.0647,19.9450;50.0510,19.9450
+vienna       old  ab   48.2082,16.3738;48.1980,16.3500
+budapest     old  ab   47.4979,19.0402;47.5070,19.0650
+bucharest    old  ab   44.4268,26.1025;44.4400,26.0900
+athens       old  ab   37.9838,23.7275;37.9700,23.7430
+marrakesh    old  ab   31.6295,-7.9811;31.6350,-8.0080
+cairo        old  ab   30.0444,31.2357;30.0450,31.2620
+jaipur       old  ab   26.9124,75.7873;26.9240,75.8260
+hanoi        old  ab   21.0285,105.8542;21.0370,105.8350
+cusco        old  ab   -13.5170,-71.9785;-13.5260,-71.9560
+
+seattle      hill ab   47.6062,-122.3321;47.6290,-122.3570
+pittsburgh   hill ab   40.4406,-79.9959;40.4320,-80.0200
+lausanne     hill ab   46.5197,6.6323;46.5080,6.6270
+bergen       hill ab   60.3913,5.3221;60.4060,5.3230
+genoa        hill ab   44.4056,8.9463;44.4160,8.9330
+innsbruck    hill ab   47.2692,11.4041;47.2800,11.3980
+sarajevo     hill ab   43.8563,18.4131;43.8650,18.4320
+tbilisi      hill ab   41.6938,44.8015;41.7060,44.7870
+lapaz        hill ab   -16.4897,-68.1193;-16.5080,-68.1270
+quito        hill ab   -0.2201,-78.5123;-0.2050,-78.4880
+valparaiso   hill ab   -33.0472,-71.6127;-33.0400,-71.6280
+capetown     hill ab   -33.9249,18.4241;-33.9350,18.3970
+wellington   hill ab   -41.2865,174.7762;-41.2960,174.7620
+nagasaki     hill ab   32.7503,129.8777;32.7430,129.8900
+busan        hill ab   35.1000,129.0320;35.1130,129.0180
+trabzon      hill ab   41.0050,39.7270;40.9960,39.7180
+
+stockholm    water ab  59.3293,18.0686;59.3170,18.0560
+copenhagen   water ab  55.6761,12.5683;55.6840,12.5900
+hamburg      water ab  53.5511,9.9937;53.5440,9.9660
+geneva       water ab  46.2044,6.1432;46.2100,6.1600
+nice         water ab  43.6950,7.2650;43.6830,7.2330
+alexandria   water ab  31.2001,29.8950;31.2130,29.9200
+mumbai       water ab  18.9220,72.8340;18.9440,72.8230
+dubai        water ab  25.1972,55.2744;25.1850,55.2560
+miami        water ab  25.7617,-80.1918;25.7790,-80.1340
+neworleans   water ab  29.9511,-90.0715;29.9300,-90.0900
+vancouver    water ab  49.2827,-123.1207;49.2990,-123.1390
+auckland     water ab  -36.8485,174.7633;-36.8440,174.7860
+waikiki      water ab  21.2793,-157.8292;21.2655,-157.8133
+split        water ab  43.5081,16.4402;43.5040,16.4650
+
+losangeles   fast ab   34.0522,-118.2437;34.0330,-118.2700
+dallas       fast ab   32.7767,-96.7970;32.7560,-96.8180
+atlanta      fast ab   33.7490,-84.3880;33.7810,-84.3900
+birmingham   fast ab   52.4862,-1.8904;52.5090,-1.8650
+rotterdam    fast ab   51.9244,4.4777;51.9040,4.4890
+saopaulo     fast ab   -23.5505,-46.6333;-23.5330,-46.6600
+
+fiesole      edge ab   43.8065,11.2935;43.7910,11.2990
+heidelberg   edge ab   49.4094,8.6947;49.4130,8.7400
+salzburg     edge ab   47.7990,13.0440;47.7800,13.0600
+interlaken   edge ab   46.6863,7.8632;46.6790,7.8200
+granada      edge ab   37.1773,-3.5986;37.1830,-3.5700
+queenstown   edge ab   -45.0312,168.6626;-45.0200,168.6900
+boulder      edge ab   40.0150,-105.2705;39.9990,-105.2830
+sedona       edge ab   34.8697,-111.7610;34.8550,-111.7860
+ubud         edge ab   -8.5069,115.2625;-8.4900,115.2740
+pokhara      edge ab   28.2096,83.9560;28.2230,83.9860
+
+bigsur       open ab   36.2704,-121.8081;36.2400,-121.7800
+stelvio      open ab   46.5286,10.4530;46.5380,10.5000
+highlands    open ab   56.6680,-4.9958;56.6637,-5.0529
+iceland      open ab   64.2550,-21.1300;64.2650,-21.0600
+iowa         open ab   42.0300,-93.7000;42.0580,-93.7300
+atacama      open ab   -22.9100,-68.2000;-22.9500,-68.1900

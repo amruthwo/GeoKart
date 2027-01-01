@@ -1,0 +1,102 @@
+# The rulebook
+
+How GeoKart turns real streets into a race. Each rule has a reason, and where possible a check that notices when it's broken.
+
+The builder works in two parts. `city_tiles.gd` reads the map: which streets, houses, parks and water there are. `city_maker.gd` makes the race out of them, in 37 small steps. Its `_plan` lists the steps in order.
+
+**The checks**
+- **World test** (`tools/world_test.py`): builds 100 routes around the world and looks for faults. The words in brackets below, such as *tight* or *holes*, are the names of its faults.
+- **Tests** (`game/tests/test_*.gd`): quick, run before every commit.
+- **No check yet:** only noticed by looking or driving. These are the weak spots of this rulebook.
+
+## 1. Which builder gets the route
+
+| Rule | Why | Check |
+|---|---|---|
+| The race is at most 12 km long. | More houses than that are too much for small phones. | World test (*plain*) |
+| At least a fifth of it runs through town or on a freeway. | Mountain roads and coasts look better from the old builder. | World test (*plain*) |
+| At most a tenth is dirt. | Dirt tracks have a builder of their own. | World test (*plain*) |
+| At most a fifth is in tunnels. Bridges count less than half as much. | There's nothing to look at in a tunnel. | World test (*plain*) |
+| A finished city with a slope above 40%, or with two parts of the race side by side at different heights, is thrown away and the old builder takes over. | Nobody can drive up a wall. | World test (*plain*, *steep*) |
+
+## 2. The route
+
+| Rule | Why | Check |
+|---|---|---|
+| The race goes over the real streets, in the order the map planner found. | It's the whole idea of the game. | Tests |
+| Pieces driven there and straight back are dropped. So are detours around the middle of a divided street. | They'd be a U-turn on the spot. | World test (*tight*) |
+| A race never runs back beside itself on the same road, nor turns around in the width of a street. The planner looks for another way round. | The two halves would overlap, and everyone would cut across (Dubai). | World test (*tight*, *heights*) |
+| If the way on plain streets is too long for the new builder, the direct way is used, as long as almost nothing is wrong with it. | Miami's causeway beats a 15 km detour. | World test (*plain*) |
+| A race doesn't start or end in a tunnel, or on the last 120 m of a bridge. Stops on the map prefer streets above the ground. | Nobody lines up in one. | None yet |
+| Of a street mapped as two lines, one for each way, the race uses one and the other goes. | Otherwise two streets lie on top of each other. | World test (*heights*) |
+| Bridges under 70 m and tunnels under 40 m are treated as plain street. Freeway bridges always stay bridges. | A canal bridge in town feels like part of the street. | World test (*heights*) |
+
+## 3. Turns
+
+| Rule | Why | Check |
+|---|---|---|
+| A street's own bends are never tighter than 16 m. | Karts can't get around them without hitting the wall. | World test (*tight*, *walls*) |
+| Where hardly any houses stand, bends and corners get at least 24 m. | There's room, and hillside hairpins are more fun when they swing wide. | World test (*tight*) |
+| A bend tighter than the street is wide gets eased. | Its inner sidewalk would fold over itself. | World test (*folds*) |
+| The race line keeps 4.5 m away from walls. | Computer racers follow it. | World test (*walls*, *stuck*) |
+
+## 4. Widths
+
+| Rule | Why | Check |
+|---|---|---|
+| A street is as wide as the space between its houses, from 3.2 to 14 m on each side of its middle. | It makes an old town feel narrow and a boulevard wide. | None yet |
+| The race gets at least 10.5 m on each side, sidewalks included, and keeps one width along a street with one name. | Eight karts need room, and sudden pinches are unfair. | World test (*walls*) |
+| Sidewalks are at least 2.6 m wide along the race. | Lamps and people need a place to stand. | World test (*things*) |
+| A side street that runs right beside the race gets as narrow as the room there is. Under 3 m, it goes. | They'd overlap. | World test (*heights*) |
+
+## 5. Heights
+
+| Rule | Why | Check |
+|---|---|---|
+| The race is one smooth line over the real land. | Measured heights are bumpy. | World test (*bump*) |
+| Corners are level. | A kart that turns on a tilted crossing leaves the ground. | World test (*bump*) |
+| The race climbs at most 38%. In the country, 15% where it can. | 40% counts as a wall. Country roads follow the hillside. | World test (*steep*) |
+| Where land bulges downtown, it's lowered by up to the height of the buildings. | Heights were measured from above, roofs included. | World test (*steep*) |
+| Then every dome under 400 m wide goes, even where no buildings are known. Ridges and real hills are longer, and stay. | Towers and groves of trees leave bulges, and the map doesn't know every tower (Dubai, Cairo). | World test (*steep*, *bump*) |
+| Side streets leave the race at the race's height and get their own slope later. | A step at the edge would look broken. | World test (*steps*) |
+| Two side streets on top of each other: the one leading to the race stays, the other gets narrower or goes. | They'd cut through each other. | World test (*heights*) |
+| In the country, bends lean toward their inside. Where a side street joins, they're level. | It's faster and more fun, and the surfaces still meet. | Tests |
+
+## 6. Bridges, tunnels and freeways
+
+| Rule | Why | Check |
+|---|---|---|
+| A road that passes over another has 7.2 m of room below. | Karts jump, and trucks drive there. | Tests |
+| A bridge goes straight from one end to the other, with ramps on both sides. | Otherwise it dips into the valley it crosses. | World test (*heights*, *bump*) |
+| The land is dug away under the race's bridges. | Hillsides would stick out of the road. | World test (*heights*) |
+| A tunnel goes straight from one mouth to the other. | The land above doesn't matter inside. | World test (*heights*, *holes*) |
+| Races on a freeway run with the traffic. | Driving the wrong way got a racer stuck in Seoul. | Tests, world test (*stuck*) |
+
+## 7. Houses and landmarks
+
+| Rule | Why | Check |
+|---|---|---|
+| Houses stand back from every street. | They'd stand on the road. | None yet |
+| Famous buildings stand in their real place, a little smaller or to the side if there's no room. | They should be recognized, not driven into. | Tests |
+| One that can't be seen from the race moves closer, by up to 160 m, and the houses in front of it go. | What's the use of a landmark nobody sees? | None yet |
+| No trees grow in the view of a landmark in a park. | Same reason. | None yet |
+| Neon signs of well-known addresses stand on the nearest free spot behind the sidewalk, clear of houses, streets and water. | Las Vegas isn't Las Vegas without them. | None yet |
+
+## 8. The edge of the race
+
+| Rule | Why | Check |
+|---|---|---|
+| Every side street is closed with barricades, and every gap between houses with a low wall. | Nobody can leave the race. | None yet |
+| No hole shows anywhere along the race. | Seeing through the ground spoils everything. | World test (*holes*) |
+| Trees, lamps and signs never stand on the road. | Obvious, yet it has happened. | World test (*things*) |
+| Paint lies on the street, neither floating nor buried. | It flickers or disappears. | World test (*paint*) |
+| Boost pads need 110 m of straight road ahead. They never lie on a crossing, just before a turn or under the start. | A boost into a wall is no gift. | None yet |
+| Hazards can be seen from 70 m away, with room to pass. | Nobody can dodge what they can't see. | None yet |
+
+## Changing a rule
+
+1. Keep the scores from before: `tools/world_test.py --keep`.
+2. Change the rule, and raise `TrackMaker.VERSION` so players' saved maps are rebuilt.
+3. Run `tools/world_test.py` again. It lists what got better and what got worse.
+4. Look at a few of the routes that changed. A number can't tell whether a street is nice to drive on.
+5. Update this page.

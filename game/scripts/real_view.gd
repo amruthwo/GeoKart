@@ -375,6 +375,7 @@ func _build_extras() -> void:
 	_build_trees()
 	_close_streets()
 	_build_signals()
+	_build_signs()
 	for g: Array in track.real.get("gantries", []):
 		var node := Node3D.new()
 		node.basis = _facing(Vector3(-g[3], 0, -g[4]))

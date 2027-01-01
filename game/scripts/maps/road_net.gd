@@ -272,8 +272,9 @@ func closest(at: Vector2, reach := 400.0, group := -1) -> Array:
 			continue
 		var p := Geometry2D.get_closest_point_to_segment(at, a, b)
 		var d := p.distance_squared_to(at)
-		if wides[i] == TRACK_WIDE:
-			d = pow(sqrt(d) + 60.0, 2.0)   # a street close by is the better guess
+		if wides[i] == TRACK_WIDE or is_tunnel(kinds[i]):
+			# A street close by is the better guess, and nobody means the tunnel deep below them.
+			d = pow(sqrt(d) + (200.0 if is_tunnel(kinds[i]) else 60.0), 2.0)
 		if d < best:
 			best = d
 			found = [p, i]
@@ -363,29 +364,45 @@ static func _awkward(way: Dictionary) -> PackedInt32Array:
 static func _doubled(way: Dictionary) -> PackedInt32Array:
 	const APART := 26.0
 	const MOST := 220.0
+	const TIGHT := 21.0       # farther on, only where the two would overlap
+	const STEP := 15.0
 	var line: PackedVector2Array = way["line"]
-	var n := line.size()
-	var out := PackedInt32Array()
+	# In short steps: the map draws a straight road as a single long one, and the turn at its end would be overlooked.
+	var dots := PackedVector2Array()
+	var from := PackedInt32Array()       # which piece of the line each step is on
+	for i in line.size() if way["loop"] else line.size() - 1:
+		var b := line[(i + 1) % line.size()]
+		var many := maxi(ceili(line[i].distance_to(b) / STEP), 1)
+		for k in many:
+			dots.append(line[i].lerp(b, float(k) / many))
+			from.append(i)
+	if not way["loop"]:
+		dots.append(line[-1])
+		from.append(line.size() - 1)
+	var n := dots.size()
+	var found := {}
+	var near := {}        # steps by square
+	for i in n:
+		near.get_or_add(Vector2i((dots[i] / APART).floor()), []).append(i)
 	for i in n if way["loop"] else n - 1:
-		var a := line[i]
-		var ahead := line[(i + 1) % n] - a
-		if ahead.length() < 0.5:
-			continue
-		var middle := a + ahead * 0.5
-		var far := ahead.length() * 0.5
-		for step in range(1, n - 1):
-			var k := i + step
-			if far > MOST or not way["loop"] and k >= n - 1:
-				break
-			var p := line[k % n]
-			var q := line[(k + 1) % n]
-			far += p.distance_to(q)
-			if ahead.normalized().dot((q - p).normalized()) < -0.8 and Geometry2D.get_closest_point_to_segment(middle, p, q).distance_to(middle) < APART:
-				for m in range(i + 1, k + 1):
-					if not out.has(m % n):
-						out.append(m % n)
-				break
-	return out
+		var ahead := (dots[(i + 1) % n] - dots[i]).normalized()
+		var cell := Vector2i((dots[i] / APART).floor())
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for k: int in near.get(cell + Vector2i(x, y), []):
+					if k <= i or not way["loop"] and k >= n - 1:
+						continue
+					var apart := dots[i].distance_to(dots[k])
+					var between := mini(k - i, n - k + i) if way["loop"] else k - i
+					if apart > (APART if between * STEP < MOST else TIGHT) or ahead.dot((dots[(k + 1) % n] - dots[k]).normalized()) > -0.8:
+						continue
+					if between * STEP < MOST and between == k - i:
+						for m in range(i + 1, k + 1):
+							found[from[m]] = true
+					else:
+						found[from[i]] = true
+						found[from[k]] = true
+	return PackedInt32Array(found.keys())
 
 
 ## Where a way turns back on itself within a few meters.

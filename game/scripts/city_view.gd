@@ -273,7 +273,9 @@ func _build_signs() -> void:
 			continue
 		# Angled toward oncoming racers.
 		node.basis = _facing(road.basis.z - road.basis.x * side * 0.45)
-		node.position = road.origin + road.basis.x * side * (track.half_width + track.verge + 1.2 + wide * 0.45)
+		node.position = road.origin + road.basis.x * side * float(sign_data.get("out", track.half_width + track.verge + 1.2 + wide * 0.45))
+		node.position.y = sign_data.get("y", node.position.y)
+		node.scale = Vector3.ONE * float(sign_data.get("size", 1.0))
 		add_child(node)
 		var seed := fmod(sign_data["at"] * 37.0, 1.0)
 		match sign_data["style"]:
