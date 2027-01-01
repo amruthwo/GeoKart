@@ -77,6 +77,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 
 | Rule | Why | Check |
 |---|---|---|
+| Houses never reach into the race's streets. What sticks out is cut off, however large the house. | Nobody can drive through a casino. | `check_houses.py` |
 | Houses stand back from every street. | They'd stand on the road. | None yet |
 | Famous buildings stand in their real place, a little smaller or to the side if there's no room. | They should be recognized, not driven into. | Tests |
 | One that can't be seen from the race moves closer, by up to 160 m, and the houses in front of it go. | What's the use of a landmark nobody sees? | None yet |
@@ -94,6 +95,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | Trees, lamps and signs never stand on the road. | Obvious, yet it has happened. | World test (*things*) |
 | Paint lies on the street, neither floating nor buried. | It flickers or disappears. | World test (*paint*) |
 | Boost pads need 110 m of straight road ahead. They never lie on a crossing, just before a turn or under the start. | A boost into a wall is no gift. | None yet |
+| One boost pad for about every 1.2 km, from 2 to 6, spread over the whole race. | Long straight roads have few bends to drift in, so the pads have to make up for it. | None yet |
 | Hazards can be seen from 70 m away, with room to pass. | Nobody can dodge what they can't see. | None yet |
 
 ## Changing a rule

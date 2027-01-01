@@ -27,6 +27,7 @@ var _talent := 0.0
 var _wedged := 0.0     ## how long it has been pushing against a wall without getting anywhere
 var _backing := 0.0    ## seconds left of backing up
 var _bumps := 0
+var _ease := -1.0      ## how much it holds back on this track
 
 
 func _init(source: Race, difficulty: int, seed: int) -> void:
@@ -46,7 +47,9 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 		_think = level["think"]
 		_lane = _best_lane(kart, track)
 	_aim = move_toward(_aim, _lane, 5.0 * dt)
-	kart.pace = float(level["pace"]) + _talent + rubber_band(race.gap_to_person(kart))
+	if _ease < 0.0:
+		_ease = _straight(track)
+	kart.pace = float(level["pace"]) - _ease + _talent + rubber_band(race.gap_to_person(kart))
 	if banding and race.mercy > 0.0 and kart.progress > race.karts[0].progress:
 		kart.pace -= float(level["mercy"])
 
@@ -85,6 +88,16 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 		input.drift = wants_drift(kart, track, error)
 	_use_item(kart, track, input, dt)
 	return input
+
+
+## Players get ahead by drifting. Where a road hardly bends, computer racers hold back a little instead.
+static func _straight(track: Track) -> float:
+	const EASE := 0.04
+	var turned := 0.0
+	var many := int(track.length / 10.0)
+	for i in many:
+		turned += absf(_bend(track, i * 10.0, i * 10.0 + 10.0))
+	return EASE * (1.0 - smoothstep(120.0, 330.0, rad_to_deg(turned) / maxf(track.length, 1.0) * 1000.0))
 
 
 ## Whether it's time to back away from a wall. A notch in one can hold a kart that only ever drives forward.

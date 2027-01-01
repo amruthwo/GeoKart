@@ -175,7 +175,7 @@ func step(input: KartInput, track: Track, dt: float) -> void:
 	_climb_ramps(track)
 	if track.open:
 		_collide_ends(track)
-	_update_height(dt)
+	_update_height(track, dt)
 	_update_lap(before, track)
 
 	on_grass = absf(hit.lateral) > track.half_width if track.areas.is_empty() else track.off_street(Vector2(pos.x, pos.z), hit.height) > 0.0
@@ -450,7 +450,19 @@ func _collide_ends(track: Track) -> void:
 	hit.dist = edge
 
 
-func _update_height(dt: float) -> void:
+## Whether the road turns sharply about where a flight would end. Ramps are there to fly from, and on straight road.
+func _bend_ahead(track: Track) -> bool:
+	for at in track.jumps:
+		if track.ahead(at, hit.dist) < 70.0:
+			return false
+	var from := track.right_at(hit.dist)
+	for more: float in [20.0, 40.0, 60.0]:
+		if from.angle_to(track.right_at(hit.dist + more)) > 0.5:
+			return true
+	return false
+
+
+func _update_height(track: Track, dt: float) -> void:
 	# Moving across a banked road follows its tilt. Only rises and dips along the road can launch a kart.
 	if grounded or _hopping:
 		pos.y += hit.tilt - _tilt
@@ -459,6 +471,10 @@ func _update_height(dt: float) -> void:
 	var crest := drift_dir == 0 and not _hopping and not _stunt_pending and _air < 0.3 and speed > 22.0 and absf(steer) < 0.3
 	# Where a hop meets a road that gets steeper, it comes down quicker instead of floating.
 	var high := _hopping and pos.y - hit.height > 0.32
+	# With a sharp bend coming up, a crest gives no air: nobody can steer a kart that flies.
+	if not grounded and not _hopping and not _stunt_pending and _bend_ahead(track):
+		crest = false
+		high = true
 	vertical -= GRAVITY * (CREST if crest else 2.5 if high else 1.0) * dt
 	pos.y += vertical * dt
 	var gap := pos.y - hit.height

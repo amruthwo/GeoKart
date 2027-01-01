@@ -988,12 +988,20 @@ static func _middle(ring: PackedVector2Array) -> Vector2:
 
 func _read_house(n: int) -> void:
 	var ring: PackedVector2Array = _houses[n][0]
-	if to_lap(ring[0]) > SEEN + 60.0:
+	if to_lap(ring[0]) > SEEN + 60.0 + _size(ring):
 		return
 	for i in ring.size():
 		var a := ring[i]
 		var b := ring[(i + 1) % ring.size()]
 		_walls.put(Rect2(a, Vector2.ZERO).expand(b), PackedVector2Array([a, b]))
+
+
+## From one corner of its box to the other. A casino can have its first corner 250 m from the race and its door beside it.
+static func _size(ring: PackedVector2Array) -> float:
+	var box := Rect2(ring[0], Vector2.ZERO)
+	for p in ring:
+		box = box.expand(p)
+	return box.size.length()
 
 
 func _measure(n: int) -> void:
@@ -2652,9 +2660,12 @@ func _stand_house(n: int) -> void:
 	if _holy.has(n):
 		return
 	var d := to_lap(ring[0])
-	if d < SEEN:
+	if d < SEEN + _size(ring):
 		for i in ring.size():
-			d = minf(d, minf(to_lap(ring[i]), to_lap((ring[i] + ring[(i + 1) % ring.size()]) / 2.0)))
+			var next := ring[(i + 1) % ring.size()]
+			var many := maxi(ceili(ring[i].distance_to(next) / 40.0), 2)
+			for k in many:
+				d = minf(d, to_lap(ring[i].lerp(next, float(k) / many)))
 	if d > FAR:
 		return
 	for l: Array in place.get("landmarks", []):
@@ -3365,7 +3376,8 @@ func _plant(_n: int) -> void:
 
 ## Boost pads where the road ahead stays straight the longest: past a corner, never on a crossing, just before a turn or
 ## under the starting grid.
-func _pads(want := 2) -> Array:
+func _pads() -> Array:
+	var want := clampi(roundi(_run[-1] / 1200.0), 2, 6)
 	var n := _path.size()
 	var lap := _run[-1]
 	var sharp := PackedFloat32Array()
@@ -3391,9 +3403,14 @@ func _pads(want := 2) -> Array:
 		good.append([minf(ahead, 260.0), s / lap])
 	good.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0] or a[0] == b[0] and a[1] > b[1])
 	var out_p := []
-	for g: Array in good:
-		if out_p.size() < want and out_p.all(func(o: float) -> bool: return minf(absf(g[1] - o), 1.0 - absf(g[1] - o)) > 0.25):
-			out_p.append(_r(g[1], 0.0001))
+	# Spread over the whole race if there's room for them, closer together if not.
+	for apart: float in [0.5] if want == 2 else [0.9, 0.7, 0.5]:
+		out_p.clear()
+		for g: Array in good:
+			if out_p.size() < want and out_p.all(func(o: float) -> bool: return minf(absf(g[1] - o), 1.0 - absf(g[1] - o)) > apart / want):
+				out_p.append(_r(g[1], 0.0001))
+		if out_p.size() == want:
+			break
 	out_p.sort()
 	return out_p
 

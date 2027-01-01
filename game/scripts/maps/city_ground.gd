@@ -239,11 +239,14 @@ func _note_segments() -> void:
 func _join_race() -> void:
 	const TINY := 45.0      # all of them together
 	_joins.clear()
+	# Ends a hair apart are the same spot: each is noted in the squares around it, too.
 	var ends := {}
 	for i in streets.size():
 		if streets[i].race and not streets[i].tunnel:
 			for p: Vector2 in [streets[i].line[0], streets[i].line[-1]]:
-				ends.get_or_add(Vector2i((p * 10.0).round()), []).append(i)
+				for x in range(-1, 2):
+					for y in range(-1, 2):
+						ends.get_or_add(Vector2i(p.floor()) + Vector2i(x, y), []).append([i, p])
 	for i in streets.size():
 		if not streets[i].race or streets[i].tunnel:
 			continue
@@ -251,8 +254,9 @@ func _join_race() -> void:
 			var todo: Array = [[from, 0.0, i]]
 			while not todo.is_empty():
 				var here: Array = todo.pop_back()
-				for k: int in ends.get(Vector2i((here[0] * 10.0).round()), []):
-					if k == here[2] or k == i:
+				for e: Array in ends.get(Vector2i((here[0] as Vector2).floor()), []):
+					var k: int = e[0]
+					if k == here[2] or k == i or here[0].distance_squared_to(e[1]) >= 0.01:
 						continue
 					var key := Vector2i(i, k)
 					var where: PackedVector2Array = _joins.get(key, PackedVector2Array())
