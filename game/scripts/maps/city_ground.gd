@@ -39,6 +39,7 @@ class Street:
 	var tunnel := false                 ## runs through the land, which goes on above it
 	var deck := false                   ## a bridge: the land and other streets go on below it
 	var butt := 0                       ## which ends lead onto a bridge: 1 the first, 2 the last, 3 both
+	var buried := Vector2.ZERO          ## how much of a bridge at both ends runs into a hill
 	var apart: bool:                    ## has a surface of its own, away from the ground
 		get:
 			return tunnel or deck
@@ -148,6 +149,8 @@ var _seg_way := PackedVector2Array()
 var _seg_square := PackedFloat64Array()   ## its length squared
 var _seg_row := PackedFloat64Array()
 var _seg_kind := PackedByteArray()        ## 1 for the race, 2 for tunnels
+var _below := {}                         ## the bridges over each square
+var _frames: Array[PackedVector2Array] = []   ## beams that carry bridges where pillars have no room right below
 var _seg_butt := PackedByteArray()        ## 1 where its start leads onto a bridge, 2 where its end does
 var _near := {}
 var _wide := {}
@@ -204,6 +207,8 @@ func index() -> void:
 	for k in streets.size():
 		var s := streets[k]
 		if s.deck:
+			for i in s.line.size() - 1:
+				_into(_below, Rect2(s.line[i], Vector2.ZERO).expand(s.line[i + 1]).grow(s.row + 7.0), HASH, k)
 			continue
 		for i in s.line.size() - 1:
 			var n := _seg_a.size()
@@ -274,11 +279,13 @@ func _join_race() -> void:
 func _note_ends() -> void:
 	_strip_ends.clear()
 	for s in streets:
-		if not s.race or s.apart or s.long - s.level.x - s.level.y <= 0.5:
+		if not s.race or s.tunnel or not s.deck and s.long - s.level.x - s.level.y <= 0.5:
 			continue
 		for last: bool in [false, true]:
 			var v := s.long - s.level.y if last else s.level.x
-			if v <= 0.05 or v >= s.long - 0.05:
+			if s.deck:
+				v = s.long if last else 0.0     # the road next to a bridge starts at the bridge's height
+			elif v <= 0.05 or v >= s.long - 0.05:
 				continue
 			var back := clampf(v + (-1.0 if last else 1.0), 0.0, s.long)
 			var side := s.side(v)
@@ -390,6 +397,7 @@ static func _line(v: Array) -> PackedVector2Array:
 ## Lays the straight stretches and lines up the tiles, for work().
 func begin(spread := false) -> void:
 	_note_segments()
+	_reach_hills()
 	for s in streets:
 		if s.race:
 			s.finer()
@@ -425,6 +433,9 @@ func begin(spread := false) -> void:
 					_strips[t] = [[], []]
 				for side in 2:
 					_strips[t][side].append_array(part._strips[t][side])
+	for s in streets:
+		if s.deck and not halted:
+			_lay_deck(s)
 	var found := {}
 	for i in route.size():
 		var a := route[i]
@@ -498,7 +509,7 @@ func _take_in(part: CityGround) -> void:
 func _helper(tiles: Array[Rect2]) -> CityGround:
 	var g := CityGround.new()
 	for what: String in ["streets", "parks", "arches", "wild", "waters", "route", "seen", "blend", "land", "land_from", "land_cell", "land_cols",
-			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_seg_butt", "_joins", "_strip_ends", "_near", "_wide", "_discs", "_wet", "_strips"]:
+			"_seg_a", "_seg_b", "_seg_from", "_seg_street", "_seg_way", "_seg_square", "_seg_row", "_seg_kind", "_seg_butt", "_joins", "_strip_ends", "_below", "_near", "_wide", "_discs", "_wet", "_strips"]:
 		g.set(what, get(what))
 	g._queue = tiles
 	return g
@@ -732,8 +743,7 @@ static func _up(p: Vector2, y: float) -> Vector3:
 
 func _lay_strip(s: Street) -> void:
 	if s.deck:
-		_lay_deck(s)
-		return
+		return     # later, because bridges side by side share their beams
 	var from := s.level.x
 	var to := s.long - s.level.y
 	if to - from <= 0.5:
@@ -805,6 +815,103 @@ func _lay_strip(s: Street) -> void:
 				_strips[t][0 if wide == s.half else 1].append(part)
 
 
+## The map often ends a bridge at a hillside that was cut back for the streets below it. Such a bridge goes on, level,
+## until it's inside the hill or on a street there, instead of stopping in mid-air.
+func _reach_hills() -> void:
+	const MOST := 60.0
+	const STRIDE := 3.0
+	for k in streets.size():
+		var s := streets[k]
+		if not s.deck or s.race:
+			continue
+		for last: bool in [false, true]:
+			var end := s.line[-1] if last else s.line[0]
+			var y := s.rise(s.long if last else 0.0)
+			if ground(end) > y - 1.5 or streets.any(func(o: Street) -> bool:
+					return o != s and o.at(o.project(end)).distance_to(end) < 2.0 and absf(o.rise(o.project(end)) - y) < 1.5):
+				continue     # it arrives somewhere
+			var way := (end - (s.line[-2] if last else s.line[1])).normalized()
+			var far := 0.0
+			var free := true
+			while free and far <= MOST and ground(end + way * far) < y - 0.6:
+				far += STRIDE
+				var p := end + way * far
+				for m: float in [-1.0, 0.0, 1.0]:
+					var q := p + way.orthogonal() * s.row * m
+					free = free and not (on_race(q, 1.0) and absf(ground(q) - y) < 7.0) and not (far > 12.0 and _meets_other(s, q, y))
+			if not free or far > MOST:
+				continue
+			far += STRIDE * 2.0
+			_go_on(s, last, end + way * far, y, far)
+			var square := Rect2(end, Vector2.ZERO).expand(end + way * far).grow(s.row + 7.0)
+			_into(_below, square, HASH, k)
+
+
+## Makes a street longer at one end, level from there on.
+static func _go_on(s: Street, last: bool, to: Vector2, y: float, far: float) -> void:
+	var before := s.long
+	var long := before + far
+	var many := maxi(ceili(long / maxf(before / maxi(s.tall.size() - 1, 1), 0.5)), 2)
+	var tall := PackedFloat32Array()
+	for i in many + 1:
+		var at := long * i / many - (0.0 if last else far)
+		tall.append(y if at < 0.0 or at > before else s.rise(at))
+	var stops := PackedFloat32Array()
+	for v in s.stops:
+		stops.append(v if last else v + far)
+	var k := 0.0
+	while k < far:
+		stops.append(before + k if last else k)
+		k += 4.0
+	stops.append(long if last else 0.0)
+	stops.sort()
+	var line := s.line.duplicate()
+	if last:
+		line.append(to)
+		s.buried.y = 9.0
+	else:
+		line.insert(0, to)
+		s.buried.x = 9.0
+	s.set_line(line)
+	s.tall = tall
+	s.stops = stops
+
+
+## Land and sidewalks stay below the road of a bridge, and only rise past it a little beside it. Where a bridge begins,
+## the land is often as high as its road, or higher.
+func _under_bridges(p: Vector2, y: float, kind: int) -> float:
+	if kind != GRASS and kind != YARD and kind != WALK:
+		return y
+	for k: int in _below.get(Vector2i((p / HASH).floor()), []):
+		var s := streets[k]
+		var at := s.project(p)
+		if at < s.buried.x or s.buried.y > 0.0 and at > s.long - s.buried.y:
+			continue
+		var beside := maxf(s.at(at).distance_to(p) - s.row - 4.0, 0.0)     # the land's triangles are this large
+		var most := s.rise(at) - 0.15 + beside * 2.0
+		# A street's sidewalk much higher up belongs to a street that passes over it.
+		if beside < 3.0 and y > most and (kind != WALK or y < most + 1.0 and s.at(at).distance_to(p) < s.row + 0.5):
+			y = most
+	return y
+
+
+## Which way the road next to a bridge's end runs across, so the two meet in one line.
+func _across_end(s: Street, last: bool) -> Vector2:
+	var spot := s.line[-1] if last else s.line[0]
+	var mine := s.side(s.long if last else 0.0)
+	for o in streets:
+		if o == s or o.deck or o.race != s.race:
+			continue
+		for e in 2:
+			if (o.line[-1] if e else o.line[0]).distance_squared_to(spot) < 0.01:
+				var way := (o.line[-1] - o.line[-2]) if e else (o.line[1] - o.line[0])
+				var side := way.normalized().orthogonal()
+				side *= signf(side.dot(mine))
+				if side.dot(mine) > 0.97:
+					return side
+	return mine
+
+
 ## A bridge: the road with a wall on both sides, solid down to the ground while it's low, and on pillars further up.
 func _lay_deck(s: Street) -> void:
 	const THICK := 1.2
@@ -826,8 +933,13 @@ func _lay_deck(s: Street) -> void:
 	for i in stops.size() - 1:
 		var a := s.at(stops[i])
 		var b := s.at(stops[i + 1])
-		var na := s.side(stops[i])
-		var nb := s.side(stops[i + 1])
+		# A hair longer than it is, so no line shows where it meets the road.
+		if i == 0:
+			a -= (b - a).normalized() * 0.05
+		if i == stops.size() - 2:
+			b += (b - a).normalized() * 0.05
+		var na := s.side(stops[i]) if i else _across_end(s, false)
+		var nb := s.side(stops[i + 1]) if i < stops.size() - 2 else _across_end(s, true)
 		var ya := s.rise(stops[i])
 		var yb := s.rise(stops[i + 1])
 		var h := s.half
@@ -869,10 +981,85 @@ func _lay_deck(s: Street) -> void:
 				for m: float in [-0.55, 0.55]:
 					_pillar(b + nb * r * m, nb, under[1])
 				next_pillar = stops[i + 1] + 22.0
+			elif stops[i + 1] >= next_pillar + 8.0 and stops[i + 1] < s.long - 4.0 and not arches.any(func(a: Array) -> bool: return b.distance_to(a[0]) < a[1]):
+				if _frame(s, b, nb, under[1]):
+					next_pillar = stops[i + 1] + 22.0
 
 
-func _pillar(at: Vector2, side: Vector2, top: float) -> void:
-	var low := ground(at) - 0.3
+## A beam below the bridge, on pillars beside the streets that run under it. Whether the bridge is held up here.
+func _frame(s: Street, at: Vector2, side: Vector2, top: float) -> bool:
+	const FAR := 12.0        # how far out a pillar may stand
+	const DEEP := 1.1
+	const ROOM := 5.2        # above the streets below
+	for f in _frames:
+		if Geometry2D.segment_intersects_segment(f[0], f[1], at - side * s.row, at + side * s.row) != null or Geometry2D.get_closest_point_to_segment(at, f[0], f[1]).distance_to(at) < 14.0:
+			return true      # the bridge beside this one has its beam here
+	var feet: Array[Vector2] = []
+	for m: float in [-1.0, 1.0]:
+		var out := s.row * 0.55
+		while out < s.row + FAR:
+			var p := at + side * m * out
+			var ahead := side.orthogonal() * 1.5
+			if not _on_street(p) and not _on_street(p + ahead) and not _on_street(p - ahead) and not _under_other(s, p):
+				feet.append(p)
+				break
+			out += 0.7
+	if feet.size() < 2:
+		return false
+	# Low enough for every bridge it passes below, and high enough for what drives there.
+	var carried := top
+	var many := ceili(feet[0].distance_to(feet[1]) / 1.5)
+	for k in many + 1:
+		var p := feet[0].lerp(feet[1], float(k) / many)
+		for n: int in _below.get(Vector2i((p / HASH).floor()), []):
+			var o := streets[n]
+			var v := o.project(p)
+			if o != s and o.at(v).distance_to(p) < o.row + 0.5 and o.rise(v) - 1.2 > top - 3.0:
+				carried = minf(carried, o.rise(v) - 1.2)
+	for k in many + 1:
+		var p := feet[0].lerp(feet[1], float(k) / many)
+		if _on_street(p) and carried - DEEP - ground(p) < ROOM:
+			return false
+	var way := (feet[1] - feet[0]).normalized()
+	var ahead := way.orthogonal() * 0.7
+	var from := feet[0] - way * 0.9
+	var to := feet[1] + way * 0.9
+	var ring := [from - ahead, to - ahead, to + ahead, from + ahead]
+	for k in 4:
+		_quad(CURB, _up(ring[k], carried), _up(ring[(k + 1) % 4], carried), _up(ring[(k + 1) % 4], carried - DEEP), _up(ring[k], carried - DEEP))
+	_quad(CURB, _up(ring[0], carried - DEEP), _up(ring[1], carried - DEEP), _up(ring[2], carried - DEEP), _up(ring[3], carried - DEEP))
+	_quad(CURB, _up(ring[0], carried), _up(ring[1], carried), _up(ring[2], carried), _up(ring[3], carried))
+	for p in feet:
+		_pillar(p, side, carried - DEEP)
+	if top - carried > 0.1:
+		for m: float in [-0.55, 0.55]:
+			_pillar(at + side * s.row * m, side, top, carried - 0.1)
+	_frames.append(PackedVector2Array([from, to]))
+	return true
+
+
+## Whether another bridge is at about this height here.
+func _meets_other(s: Street, p: Vector2, y: float) -> bool:
+	for k: int in _below.get(Vector2i((p / HASH).floor()), []):
+		var o := streets[k]
+		var at := o.project(p)
+		if o != s and o.at(at).distance_to(p) < o.row + 0.5 and absf(o.rise(at) - y) < 2.5:
+			return true
+	return false
+
+
+## Whether another bridge passes over this spot, which a pillar would run into.
+func _under_other(s: Street, p: Vector2) -> bool:
+	for k: int in _below.get(Vector2i((p / HASH).floor()), []):
+		var o := streets[k]
+		if o != s and o.at(o.project(p)).distance_to(p) < o.row + 1.2:
+			return true
+	return false
+
+
+func _pillar(at: Vector2, side: Vector2, top: float, low := -INF) -> void:
+	if low == -INF:
+		low = ground(at) - 0.3
 	var ahead := side.orthogonal()
 	var ring := [at - side * 0.6 - ahead * 0.6, at + side * 0.6 - ahead * 0.6, at + side * 0.6 + ahead * 0.6, at - side * 0.6 + ahead * 0.6]
 	for k in 4:
@@ -1274,7 +1461,7 @@ func _fill(kind: int, shape: PackedVector2Array, up: float, again := true) -> vo
 	for p in ring:
 		# Open ground is split the same on both sides, so only streets need to reach across.
 		var at := _lapped(p) if kind < CURB else p
-		tall.append(_up(at, ground(at) + up))
+		tall.append(_up(at, _under_bridges(at, ground(at) + up, kind)))
 	var into := spots[kind]
 	for i in order:
 		into.append(tall[i])
@@ -1399,4 +1586,15 @@ func _edge(shape: PackedVector2Array, road: Array[PackedVector2Array], r: Rect2)
 			for k in many:
 				var p := a.lerp(b, float(k) / many)
 				var q := a.lerp(b, float(k + 1) / many)
-				_curb(p, q, ground(p), ground(q), -out, -out)
+				if not _on_bridge((p + q) / 2.0):
+					_curb(p, q, ground(p), ground(q), -out, -out)
+
+
+## Whether the road of a bridge lies right over this spot, as where it begins. No curb belongs across it.
+func _on_bridge(p: Vector2) -> bool:
+	for k: int in _below.get(Vector2i((p / HASH).floor()), []):
+		var s := streets[k]
+		var at := s.project(p)
+		if s.at(at).distance_to(p) < s.half - 0.1 and absf(s.rise(at) - ground(p)) < 0.6:
+			return true
+	return false

@@ -416,7 +416,11 @@ func _set_quality() -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_2X if smooth_edges else Viewport.MSAA_DISABLED
 	_camera.far = 350.0 if light_detail else 900.0
 	if _sun:
-		_sun.directional_shadow_max_distance = 25.0 if light_detail else (50.0 if _night else 70.0)
+		var reach := 40.0 if light_detail else (50.0 if _night else 70.0)
+		_sun.directional_shadow_max_distance = reach
+		_sun.directional_shadow_fade_start = 0.5 if light_detail else 0.8     # nearer shadows come in more softly
+		CustomView.shadow_reach = reach
+		get_tree().set_group("shade", "visibility_range_end", reach + CustomView.SHADED)
 	Music.muffle(phase == Phase.PAUSED)
 	Engine.max_fps = 30 if light_detail or (phase == Phase.PAUSED and not _online) else (120 if _smooth else 60)
 

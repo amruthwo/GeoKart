@@ -7,7 +7,8 @@ const LAMP_GAP := 9.0      ## meters from one lamp in a tunnel to the next
 
 const SIMPLER := 100.0    ## from here to the middle of their square, trees have fewer sides but the same outline
 const DISTANT := 230.0    ## and from here, hardly any
-const SHADED := 125.0     ## no shadows reach further than this
+static var shadow_reach := 70.0   ## how far away shadows are drawn now
+const SHADED := 110.0     ## trees this far past the last visible shadow still cast one: half a square, and a long evening shadow
 var _hidden := PackedByteArray()   ## which samples of the race are in a tunnel
 var _kit := {}
 var _tool: SurfaceTool
@@ -924,7 +925,7 @@ func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool,
 			tiny.mesh = distant
 			_place(tiny, material, DISTANT, last, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 		if shadows:
-			_place(far, material, 0.0, SHADED, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+			_place(far, material, 0.0, shadow_reach + SHADED, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY).add_to_group("shade")
 
 
 func _copies(mesh: Mesh, ids: PackedInt32Array, spots: Array[Transform3D], colors: PackedColorArray, custom: PackedColorArray) -> MultiMesh:
@@ -943,7 +944,7 @@ func _copies(mesh: Mesh, ids: PackedInt32Array, spots: Array[Transform3D], color
 	return mm
 
 
-func _place(what: MultiMesh, material: Material, from: float, to: float, shadows: GeometryInstance3D.ShadowCastingSetting) -> void:
+func _place(what: MultiMesh, material: Material, from: float, to: float, shadows: GeometryInstance3D.ShadowCastingSetting) -> Node3D:
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = what
 	node.material_override = material if material else _prop_paint
@@ -951,6 +952,7 @@ func _place(what: MultiMesh, material: Material, from: float, to: float, shadows
 	node.visibility_range_end = to
 	node.cast_shadow = shadows
 	add_child(node)
+	return node
 
 
 ## Rock in bands of color where the kit has them, flat ground as it is.

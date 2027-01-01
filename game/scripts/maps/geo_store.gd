@@ -16,6 +16,7 @@ const FINDER := "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=
 ## An empty address there turns the photos or the search off.
 const SERVICES := "https://raw.githubusercontent.com/amruthwo/GeoKart/main/services.json"
 const AGENT := "User-Agent: GeoKart (github.com/amruthwo/GeoKart)"   ## the services ask apps to say who they are
+
 const FOLDER := "user://maps/"
 const DEEPEST := 14
 static var _keep := 24 if OS.has_feature("web") else 48   ## tiles held in memory
@@ -45,6 +46,13 @@ var _viewers := {}              ## what each map on screen shows, by its id
 var _tasks: Array[int] = []
 var _needs: Array[Vector2i] = []
 var _on_ready := Callable()
+
+
+
+## Browsers say who they are by themselves. Safari would first ask each service whether it may send
+## this as well, and they all refuse.
+static func _headers() -> PackedStringArray:
+	return PackedStringArray() if OS.has_feature("web") else PackedStringArray([AGENT])
 
 
 func _ready() -> void:
@@ -253,7 +261,7 @@ func _pump() -> void:
 				trouble.emit("THE MAP IS SLOW TO ANSWER. TRYING AGAIN")
 				_retry_later()
 			_pump(), CONNECT_ONE_SHOT)
-		if http.request(job[0], [AGENT]) != OK:
+		if http.request(job[0], _headers()) != OK:
 			http.request_completed.emit(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
 
 
@@ -430,7 +438,7 @@ func find(words: String, answer: Callable) -> void:
 		if mine != _search_no or not is_inside_tree():
 			return
 	_searched = Time.get_ticks_msec()
-	_finder.request(_at["finder"] + words.uri_encode(), [AGENT])
+	_finder.request(_at["finder"] + words.uri_encode(), _headers())
 
 
 ## Keeps answers, so the same place is only looked up once.
