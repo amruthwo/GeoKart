@@ -38,10 +38,7 @@ func _init(source: Track) -> void:
 					spot = at + ahead
 			var best := track.line_at(spot)
 			var off := -signf(best) * 4.0 if absf(best) > 1.5 else -side * (2.6 + 1.6 * (group % 3))
-			if track.areas.is_empty():
-				hazards.append(Vector3(spot, off, 0.0))
-			else:
-				_warn(spot, signf(off), at + 30.0, minf(at + 160.0, last))
+			_warn(spot, signf(off), at + 30.0, minf(at + 160.0, last))
 		at += GROUP_SPACING
 		group += 1
 	waits.resize(coins.size())
@@ -51,9 +48,9 @@ func _init(source: Track) -> void:
 		hazard_dists.append(spot.x)
 
 
-const SIGHT := 70.0    ## on real streets, hazards are in view from this far away
+const SIGHT := 70.0    ## hazards are in view from this far away
 
-## Real streets have blind corners and hilltops, and all kinds of widths. A hazard goes to the nearest spot that can
+## Roads have blind corners and hilltops, and all kinds of widths. A hazard goes to the nearest spot that can
 ## be seen in time, close to the curb. Without one, there's no hazard.
 func _warn(want: float, side: float, from: float, to: float) -> void:
 	for k in 27:
@@ -79,6 +76,8 @@ func _warn(want: float, side: float, from: float, to: float) -> void:
 
 
 func _edge(dist: float, side: float) -> float:
+	if track.areas.is_empty():
+		return track.half_width
 	var wide := 0.0
 	var middle := track.point_at(dist)
 	var way := track.right_at(dist)
@@ -96,7 +95,14 @@ func _in_sight(dist: float, off: float) -> bool:
 		var eye := track.point_at(dist - back) + Vector3.UP * 2.2
 		for k in range(1, 12):
 			var line := eye.lerp(top, k / 12.0)
-			if track.point_at(dist - back * (1.0 - k / 12.0)).y > line.y or track.is_off_street(Vector2(line.x, line.z), line.y - 2.0, 0.5):
+			var along := dist - back * (1.0 - k / 12.0)
+			var middle := track.point_at(along)
+			if middle.y > line.y:
+				return false
+			if track.areas.is_empty():
+				if absf((line - middle).dot(track.right_at(along))) > track.half_width + track.verge:
+					return false
+			elif track.is_off_street(Vector2(line.x, line.z), line.y - 2.0, 0.5):
 				return false
 	return true
 

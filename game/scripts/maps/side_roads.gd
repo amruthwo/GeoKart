@@ -811,7 +811,7 @@ func _meet_race(road: Road, room := 14.0) -> bool:
 		var blocked := false
 		for t: float in ([0.5] if room < 20.0 else [0.2, 0.35, 0.5, 0.65, 0.8]):
 			blocked = blocked or _built.has(Vector2i((here.lerp(middle, t) / 4.0).floor()))
-		if blocked:
+		if blocked or from.y - _land(from) < 1.0 and _is_steep(here, middle):
 			continue
 		var wall := from.y
 		var close := INF
@@ -841,6 +841,21 @@ func _meet_race(road: Road, room := 14.0) -> bool:
 		road.cut[1] = corners
 		mouths.append(last)
 		return true
+	return false
+
+
+## Whether the ground between two spots is steeper anywhere than a road could be. Laid over it, one looks folded.
+func _is_steep(a: Vector2, b: Vector2) -> bool:
+	const RUN := 4.0
+	const MOST := 0.33
+	var steps := maxi(ceili(a.distance_to(b) / RUN), 1)
+	var before := _land(Vector3(a.x, 0.0, a.y))     # the height passed in only matters past the edge of the land
+	for k in range(1, steps + 1):
+		var p := a.lerp(b, float(k) / steps)
+		var now := _land(Vector3(p.x, before - LIFT, p.y))
+		if absf(now - before) > MOST * maxf(a.distance_to(b) / steps, 1.0) + 0.15:
+			return true
+		before = now
 	return false
 
 
