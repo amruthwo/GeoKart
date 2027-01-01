@@ -6,7 +6,6 @@ const CLASS := {120: "motorway", 110: "trunk", 100: "primary", 90: "secondary", 
 ## Cities on level ground, where the measured heights are mostly those of buildings.
 const FLAT: Array[String] = ["singapore", "kansai", "venice", "netherlands", "miami", "keys"]
 const AROUND := 260.0       ## how far from the race streets are looked at
-const LONGEST := 12000.0    ## a longer race has too many houses for small phones
 const FAR := 560.0          ## and houses
 
 var _net: RoadNet
@@ -62,15 +61,15 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 ## Whether a CityMaker should build this race: a good part of it runs through town or on a freeway, and it's not too long,
 ## hardly in tunnels, and paved. Mountain roads and coasts look better as a TrackMaker builds them.
 static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
-	if route["length"] > LONGEST:
+	if route["length"] > CityRules.LONGEST_RACE:
 		return false
 	var line: PackedVector2Array = route["line"]
 	var off := 0.0
 	for i in line.size() - int(not route["loop"]):
 		if route["kinds"][i] != RoadNet.GROUND:
 			# Bridges have more to look at than tunnels.
-			off += line[i].distance_to(line[(i + 1) % line.size()]) * (0.4 if RoadNet.is_bridge(route["kinds"][i]) else 1.0)
-	if off > route["length"] * 0.2:
+			off += line[i].distance_to(line[(i + 1) % line.size()]) * (CityRules.BRIDGE_SHARE if RoadNet.is_bridge(route["kinds"][i]) else 1.0)
+	if off > route["length"] * CityRules.MOST_TUNNEL:
 		return false
 	# Dirt tracks have a builder of their own.
 	var dirt := 0.0
@@ -83,9 +82,9 @@ static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
 		var b: int = route["ids"][(i + 1) % line.size()]
 		if tracks.has(Vector2i(mini(a, b), maxi(a, b))):
 			dirt += line[i].distance_to(line[(i + 1) % line.size()])
-	if dirt > route["length"] * 0.1:
+	if dirt > route["length"] * CityRules.MOST_DIRT:
 		return false
-	return _town_share(route, net, tiles) > 0.2
+	return _town_share(route, net, tiles) > CityRules.LEAST_TOWN
 
 
 ## How much of a race has houses around it, or is a freeway.
@@ -130,7 +129,7 @@ static func broken(points: Array, open := false) -> bool:
 		var next: Array = points[(i + 1) % points.size()]
 		var b := Vector3(next[0], next[1], next[2])
 		var flat := Vector2(b.x - a.x, b.z - a.z).length()
-		if flat > 1.0 and absf(b.y - a.y) > flat * 0.4:
+		if flat > 1.0 and absf(b.y - a.y) > flat * CityRules.UNDRIVABLE:
 			return true
 		run.append(run[-1] + flat)
 		var c := Vector2i(floori(a.x / 20.0), floori(a.z / 20.0))
@@ -585,7 +584,7 @@ func _short_spans(same: Dictionary) -> Dictionary:
 						done[o] = true
 						all.append(o)
 			k += 1
-		if long < (70.0 if RoadNet.is_bridge(_net.kinds[i]) else 40.0):
+		if long < (CityRules.LEAST_BRIDGE if RoadNet.is_bridge(_net.kinds[i]) else CityRules.LEAST_TUNNEL):
 			for e in all:
 				short[e] = true
 	return short

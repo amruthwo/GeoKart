@@ -2,7 +2,20 @@
 
 How GeoKart turns real streets into a race. Each rule has a reason, and where possible a check that notices when it's broken.
 
-The builder works in two parts. `city_tiles.gd` reads the map: which streets, houses, parks and water there are. `city_maker.gd` makes the race out of them, in 37 small steps. Its `_plan` lists the steps in order.
+The builder works in two parts. `city_tiles.gd` reads the map: which streets, houses, parks and water there are. `CityMaker` makes the race out of them, in 39 small steps. It's spread over several files in `game/scripts/maps`, one topic each. Each builds on the ones before it:
+
+| File | What it does | Chapters here |
+|---|---|---|
+| `city_rules.gd` | The numbers behind the rules below | all |
+| `city_plan.gd` | What all parts share: everything known about the race so far, and small helpers | |
+| `city_route.gd` | Streets, the way through them, and how the line is smoothed | 2, 3 |
+| `city_widths.gd` | How wide streets are, and how far crossings reach | 4 |
+| `city_heights.gd` | The land, slopes, bridges, banked bends and water | 5, 6 |
+| `city_course.gd` | The race line, where karts can drive, and boost pads | 3, 8 |
+| `city_houses.gd` | Houses and landmarks | 7 |
+| `city_edges.gd` | Barricades, walls, guardrails and rock | 8 |
+| `city_dressing.gd` | Paint, signals, neon signs, trees and things on the street | 7, 8 |
+| `city_maker.gd` | Runs it all: `_plan` lists the steps in order | |
 
 **The checks**
 - **World test** (`tools/world_test.py`): builds 100 routes around the world and looks for faults. The words in brackets below, such as *tight* or *holes*, are the names of its faults.
@@ -101,7 +114,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 ## Changing a rule
 
 1. Keep the scores from before: `tools/world_test.py --keep`.
-2. Change the rule, and raise `TrackMaker.VERSION` so players' saved maps are rebuilt.
+2. Change the rule, often just a number in `city_rules.gd`, and raise `TrackMaker.VERSION` so players' saved maps are rebuilt.
 3. Run `tools/world_test.py` again. It lists what got better and what got worse.
 4. Look at a few of the routes that changed. A number can't tell whether a street is nice to drive on.
 5. Update this page.
