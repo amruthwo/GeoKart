@@ -117,6 +117,7 @@ func _ready() -> void:
 
 func _setup_lights_and_paint() -> void:
 	Shop.dress(_model, car, look)
+	_sunny_hood()
 	var mesh := (_body as MeshInstance3D).mesh
 	for i in mesh.get_surface_count():
 		var m := mesh.surface_get_material(i)
@@ -178,11 +179,36 @@ func set_night(night: bool) -> void:
 func set_view(cockpit: bool, first_person: bool) -> void:
 	_first_person = first_person
 	_skid_word.first_person = first_person
-	_body.visible = not cockpit
+	# From inside, the body can't be seen, but the shadow on the road is still its own.
+	_only_shadow(_body, cockpit)
 	_cockpit.visible = cockpit
 	_steering_wheel.visible = cockpit
 	for wheel in _wheels:
-		wheel.visible = not cockpit
+		_only_shadow(wheel, cockpit)
+	for inside: Node3D in [_cockpit, _steering_wheel]:
+		for mesh: GeometryInstance3D in [inside] + inside.find_children("*", "GeometryInstance3D", true, false):
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## The body's shadow would lie in stripes on the hood that's shown from inside, which is in the same place.
+func _sunny_hood() -> void:
+	var inside := _cockpit as MeshInstance3D
+	for i in inside.mesh.get_surface_count():
+		if inside.mesh.surface_get_material(i).resource_name != "Paint":
+			continue
+		var paint := inside.get_active_material(i).duplicate()
+		if paint is BaseMaterial3D:
+			paint.disable_receive_shadows = true
+		elif paint is ShaderMaterial:
+			var shader := Shader.new()
+			shader.code = (paint.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode shadows_disabled;")
+			paint.shader = shader
+		inside.set_surface_override_material(i, paint)
+
+
+static func _only_shadow(part: Node3D, yes: bool) -> void:
+	for mesh: GeometryInstance3D in [part] + part.find_children("*", "GeometryInstance3D", true, false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if yes else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 func eye(cockpit: bool) -> Transform3D:
@@ -292,7 +318,7 @@ func show_kart(kart: KartSim, dt: float) -> void:
 		flame.scale = Vector3.ONE * clampf(kart.boost_time * 2.0, 0.45, 1.1)
 	_tail.emission_energy_multiplier = 5.0 if kart.braking else 0.8
 	for glow in _brake_glow:
-		glow.visible = kart.braking and _body.visible
+		glow.visible = kart.braking and not _cockpit.visible
 	_update_sound(kart, dt)
 
 
