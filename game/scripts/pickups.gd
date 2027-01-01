@@ -80,11 +80,11 @@ func _warn(want: float, side: float, from: float, to: float) -> void:
 
 func _edge(dist: float, side: float) -> float:
 	var wide := 0.0
-	var middle := track.surface_at(dist, 0.0)
+	var middle := track.point_at(dist)
 	var way := track.right_at(dist)
 	while wide < 14.0:
 		var at := middle + way * (side * wide)
-		if track.off_street(Vector2(at.x, at.z), at.y) > 0.0:
+		if track.is_off_street(Vector2(at.x, at.z), at.y):
 			break
 		wide += 0.25
 	return wide
@@ -93,10 +93,10 @@ func _edge(dist: float, side: float) -> float:
 func _in_sight(dist: float, off: float) -> bool:
 	var top := track.surface_at(dist, off) + Vector3.UP * 0.5
 	for back in range(20, int(SIGHT) + 1, 5):
-		var eye := track.surface_at(dist - back, 0.0) + Vector3.UP * 2.2
+		var eye := track.point_at(dist - back) + Vector3.UP * 2.2
 		for k in range(1, 12):
 			var line := eye.lerp(top, k / 12.0)
-			if track.surface_at(dist - back * (1.0 - k / 12.0), 0.0).y > line.y or track.off_street(Vector2(line.x, line.z), line.y - 2.0) > 0.5:
+			if track.point_at(dist - back * (1.0 - k / 12.0)).y > line.y or track.is_off_street(Vector2(line.x, line.z), line.y - 2.0, 0.5):
 				return false
 	return true
 

@@ -97,6 +97,8 @@ func _build(keep := "") -> void:
 			var row: Array = all[i][0]
 			b = tile(row, rect, all[i][1], _pick.bind(row[0]))
 			b.set_meta("id", row[0])
+			if kind == Kind.TRACK:
+				b.focus_entered.connect(_get_ready.bind(b))
 		else:
 			var cup: Dictionary = Cups.all()[all[i]]
 			b = tile(cup["tracks"][0], rect, cup["color"], func() -> void: cup_picked.emit(all[i]))
@@ -138,6 +140,13 @@ func _build(keep := "") -> void:
 		if again:
 			again.grab_focus()
 	queue_redraw()
+
+
+## Resting on a track with a gamepad or the arrow keys: its streets can be built already.
+func _get_ready(b: InkButton) -> void:
+	await get_tree().create_timer(0.5).timeout
+	if is_instance_valid(b) and b.is_inside_tree() and b.has_focus():
+		StreetStore.prepare(get_tree(), b.get_meta("id"))
 
 
 func _pick(id: String) -> void:

@@ -5,8 +5,9 @@ extends SanFranciscoView
 const UP := Vector3.UP
 const LAMP_GAP := 9.0      ## meters from one lamp in a tunnel to the next
 
-const SIMPLER := 130.0    ## from here to the middle of their square, trees have fewer sides but the same outline
-const SHADED := 170.0     ## no shadows reach further than this
+const SIMPLER := 100.0    ## from here to the middle of their square, trees have fewer sides but the same outline
+const DISTANT := 230.0    ## and from here, hardly any
+const SHADED := 125.0     ## no shadows reach further than this
 var _hidden := PackedByteArray()   ## which samples of the race are in a tunnel
 var _kit := {}
 var _tool: SurfaceTool
@@ -873,7 +874,7 @@ func _build_trees() -> void:
 		kinds[kind].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.75, 1.3)), Vector3(p[0], p[2] - 0.5, p[1])))
 	for kind: int in kinds:
 		var sway := 0.0 if kind in [4, 9] else 0.012
-		_spread(Roadside.bake(Roadside.tree(kind), sway), kinds[kind], 420.0, true, PackedColorArray(), PackedColorArray(), null, Roadside.bake(Roadside.tree(kind), sway, false, true))
+		_spread(Roadside.bake(Roadside.tree(kind), sway), kinds[kind], 420.0, true, PackedColorArray(), PackedColorArray(), null, Roadside.bake(Roadside.tree(kind), sway, false, true), Roadside.bake(Roadside.tree(kind), 0.0, false, true, true))
 
 
 func _cone(low: float, high: float, tall: float, color: Color) -> CylinderMesh:
@@ -895,11 +896,11 @@ func _stamp(model: Node3D, spots: Array[Transform3D], shadows := true, reach := 
 
 ## Copies of one thing, in squares that can be left out when they aren't in view. With a simpler mesh, that one is
 ## what's drawn far away and what casts the shadows.
-func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool, colors := PackedColorArray(), custom := PackedColorArray(), material: Material = null, simple: Mesh = null) -> void:
+func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool, colors := PackedColorArray(), custom := PackedColorArray(), material: Material = null, simple: Mesh = null, distant: Mesh = null) -> void:
 	if _prop_paint == null:
 		_prop_paint = ShaderMaterial.new()
 		_prop_paint.shader = load("res://scripts/prop.gdshader")
-	var side := 160.0 if simple == null else 110.0
+	var side := 160.0 if simple == null else 70.0
 	var cells := {}
 	for i in spots.size():
 		if _in_tunnel(spots[i].origin):
@@ -917,7 +918,11 @@ func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool,
 		var far: MultiMesh = near.duplicate()   # much quicker than placing them all again
 		far.mesh = simple
 		_place(near, material, 0.0, SIMPLER, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-		_place(far, material, SIMPLER, last, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		_place(far, material, SIMPLER, DISTANT if distant else last, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		if distant:
+			var tiny: MultiMesh = near.duplicate()
+			tiny.mesh = distant
+			_place(tiny, material, DISTANT, last, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 		if shadows:
 			_place(far, material, 0.0, SHADED, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 

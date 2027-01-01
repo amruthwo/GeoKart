@@ -1561,7 +1561,8 @@ static func tree(kind: int) -> Node3D:
 
 ## Melts a model down to one mesh, so any number of parts costs one draw. Colors go in the vertices, glow in
 ## UV2.x, and how far it sways in the wind in UV2.y.
-static func bake(model: Node3D, sway := 0.0, fine := false, far := false) -> ArrayMesh:
+static func bake(model: Node3D, sway := 0.0, fine := false, far := false, distant := false) -> ArrayMesh:
+	var leaves := 0
 	var points := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -1580,11 +1581,16 @@ static func bake(model: Node3D, sway := 0.0, fine := false, far := false) -> Arr
 			shape.radial_segments = 14 if big > 3.5 else (9 if big > 0.5 else 6)
 			shape.rings = 6 if big > 3.5 else (4 if big > 0.5 else 2)
 		if far and shape is SphereMesh:
-			shape.radial_segments = 5
-			shape.rings = 2
+			shape.radial_segments = 4 if distant else 5
+			shape.rings = 1 if distant else 2
 		elif far and shape is CylinderMesh:
 			shape.radial_segments = mini(shape.radial_segments, 6 if shape.top_radius < 0.05 else 3)
 			shape.rings = 0
+			if distant:
+				shape.cap_top = false
+				shape.cap_bottom = false
+			if maxf(shape.top_radius, shape.bottom_radius) * big < 0.12:
+				continue     # twigs nobody sees from there
 		var paint: StandardMaterial3D = part.material_override if part.material_override else shape.surface_get_material(0)
 		var arrays := shape.surface_get_arrays(0)
 		var first := points.size()
@@ -1599,8 +1605,17 @@ static func bake(model: Node3D, sway := 0.0, fine := false, far := false) -> Arr
 		# Without the pieces at the poles of balls that have no width.
 		var corners: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		# From afar, a leaf is just its two sides, without edges.
+		var thin := -1
+		if far and shape is BoxMesh and shape.size[shape.size.min_axis_index()] < 0.12:
+			thin = shape.size.min_axis_index()
+			leaves += 1
+			if distant and leaves % 3 == 1:
+				continue
 		for t in range(0, order.size(), 3):
 			var a := corners[order[t]]
+			if thin >= 0 and absf((arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array)[order[t]][thin]) < 0.5:
+				continue
 			var b := corners[order[t + 1]]
 			var c := corners[order[t + 2]]
 			if not (a.is_equal_approx(b) or b.is_equal_approx(c) or c.is_equal_approx(a)):

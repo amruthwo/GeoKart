@@ -168,10 +168,10 @@ func _grow_streets() -> void:
 	if parts.is_empty():
 		if _streets == null:
 			_streets = CityGround.unpack(track.real["ground"])
-			_streets.begin()
+			_streets.begin(true)
 		_streets.work_all()
-		parts = StreetStore.cut(_streets)
-		store.keep(parts, _streets.spots[CityGround.WATER])
+		parts = StreetStore.cut(_streets, true)
+		store.keep_later(get_tree(), parts, _streets.spots[CityGround.WATER])
 	if _streets == null:
 		_streets = CityGround.unpack(track.real["ground"])
 	var paint := _street_paint()

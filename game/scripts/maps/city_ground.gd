@@ -121,6 +121,7 @@ var parks: Array[PackedVector2Array] = []
 var arches := []           ## [middle, how close]: steel arches carry the bridges here, so they need no pillars
 var wild := {}             ## squares of open country, where grass takes the place of paving
 var _park_bits := {}
+var _park_boxes: Array[Rect2] = []
 var land := PackedFloat32Array()
 var land_from := Vector2.ZERO
 var land_cols := 1
@@ -323,14 +324,43 @@ static func _line(v: Array) -> PackedVector2Array:
 
 
 ## Lays the straight stretches and lines up the tiles, for work().
-func begin() -> void:
+func begin(spread := false) -> void:
 	_note_segments()
 	for s in streets:
-		if halted:
-			return
 		if s.race:
 			s.finer()
-		_lay_strip(s)
+	var cores := _cores() if spread else 1
+	if cores == 1:
+		for s in streets:
+			if halted:
+				return
+			_lay_strip(s)
+	else:
+		# A few streets each, about as much work for everyone.
+		var all := 0
+		for s in streets:
+			all += s.stops.size() + 2
+		var groups := [[]]
+		var done := 0
+		for s in streets:
+			if done > all * groups.size() / (cores * 4):
+				groups.append([])
+			groups[-1].append(s)
+			done += s.stops.size() + 2
+		var parts: Array[CityGround] = []
+		for k in groups.size():
+			parts.append(_helper([]))
+			parts[k]._strips = {}
+		_share_out(groups.size(), cores, func(k: int) -> void:
+			for s: Street in groups[k]:
+				parts[k]._lay_strip(s))
+		for part in parts:
+			_take_in(part)
+			for t: Vector2i in part._strips:
+				if not _strips.has(t):
+					_strips[t] = [[], []]
+				for side in 2:
+					_strips[t][side].append_array(part._strips[t][side])
 	var found := {}
 	for i in route.size():
 		var a := route[i]
@@ -367,8 +397,7 @@ func work(ms: float) -> bool:
 
 ## All the work at once, spread over the processor's cores where there are threads. Comes out in the same order either way.
 func work_all() -> void:
-	# More than four mostly wait for each other.
-	var cores := clampi(OS.get_processor_count() - 1, 1, 4) if OS.has_feature("threads") else 1
+	var cores := _cores()
 	var left := _queue.size() - _next
 	if cores == 1 or left < 200:
 		work(INF)
@@ -377,15 +406,28 @@ func work_all() -> void:
 	var many := cores * 4
 	for k in many:
 		parts.append(_helper(_queue.slice(_next + left * k / many, _next + left * (k + 1) / many)))
-	var task := WorkerThreadPool.add_group_task(func(k: int) -> void: parts[k].work(INF), many, cores, true)
-	WorkerThreadPool.wait_for_group_task_completion(task)
+	_share_out(many, cores, func(k: int) -> void: parts[k].work(INF))
 	for part in parts:
-		for kind in spots.size():
-			spots[kind].append_array(part.spots[kind])
-		ups[ROAD].append_array(part.ups[ROAD])
-		splits += part.splits
-		cut_tiles += part.cut_tiles
+		_take_in(part)
 	_next = _queue.size()
+
+
+static func _cores() -> int:
+	# More than four mostly wait for each other.
+	return clampi(OS.get_processor_count() - 1, 1, 4) if OS.has_feature("threads") else 1
+
+
+static func _share_out(many: int, cores: int, job: Callable) -> void:
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(job, many, cores, true))
+
+
+func _take_in(part: CityGround) -> void:
+	for kind in spots.size():
+		spots[kind].append_array(part.spots[kind])
+	for kind in ups.size():
+		ups[kind].append_array(part.ups[kind])
+	splits += part.splits
+	cut_tiles += part.cut_tiles
 
 
 ## The same streets with some of the tiles. What's shared here is only read; what the work changes, each has its own.
@@ -439,86 +481,104 @@ func _ground(p: Vector2) -> float:
 	var latest := -2
 	var under := 0.0
 	var under_y := 0.0
-	for pass_nr in 2:
-		if from != null:
-			var best_i := -1
-			var race_i := -1
-			for i: int in from:
-				var a := _seg_a[i]
-				var ab := _seg_way[i]
-				var d := p.distance_to(a + ab * clampf((p - a).dot(ab) / _seg_square[i], 0.0, 1.0)) - _seg_row[i]
-				var kind := _seg_kind[i]
-				if _seg_butt[i]:
-					# Where the race goes onto a bridge, the ground falls away under it.
-					var t := (p - a).dot(ab) / _seg_square[i]
-					if t < 0.0 and _seg_butt[i] & 1 or t > 1.0 and _seg_butt[i] & 2:
-						var past := (-t if t < 0.0 else t - 1.0) * sqrt(_seg_square[i])
-						d = maxf(absf((p - a).cross(ab)) / sqrt(_seg_square[i]) - _seg_row[i], 0.0) + past * 4.0
-				if kind == 2:
-					if d < -0.3 and d < under:
-						under = d
-						under_y = _rise_at(i, p)
+	if from != null:
+		var best_i := -1
+		var race_i := -1
+		for i: int in from:
+			var a := _seg_a[i]
+			var ab := _seg_way[i]
+			var d := p.distance_to(a + ab * clampf((p - a).dot(ab) / _seg_square[i], 0.0, 1.0)) - _seg_row[i]
+			var kind := _seg_kind[i]
+			if _seg_butt[i]:
+				# Where the race goes onto a bridge, the ground falls away under it.
+				var t := (p - a).dot(ab) / _seg_square[i]
+				if t < 0.0 and _seg_butt[i] & 1 or t > 1.0 and _seg_butt[i] & 2:
+					var past := (-t if t < 0.0 else t - 1.0) * sqrt(_seg_square[i])
+					d = maxf(absf((p - a).cross(ab)) / sqrt(_seg_square[i]) - _seg_row[i], 0.0) + past * 4.0
+			if kind == 2:
+				if d < -0.3 and d < under:
+					under = d
+					under_y = _rise_at(i, p)
+				continue
+			if d < best:
+				best = d
+				best_i = i
+			if blend <= 0.0:
+				continue
+			if kind == 1:
+				if d < race_d:
+					race_d = d
+					race_i = i
+				if inside.is_empty():
 					continue
-				if d < best:
-					best = d
-					best_i = i
-				if blend <= 0.0:
-					continue
-				if kind == 1:
-					if d < race_d:
-						race_d = d
-						race_i = i
-					if inside.is_empty():
-						continue
-				elif d >= 0.0 and inside.is_empty():
-					continue
-				var street := _seg_street[i]
-				var last := _seg_street[inside[-1]] if not inside.is_empty() else -1
-				if last == street:
-					between = maxf(between, 0.0 if d >= 0.0 or i > latest + 1 else p.distance_to(a) - _seg_row[i])
-				latest = i
-				if d < 0.0 and kind == 0:
-					if last != street:
-						inside.append(i)
-						depths.append(d)
+			elif d >= 0.0 and inside.is_empty():
+				continue
+			var street := _seg_street[i]
+			var last := _seg_street[inside[-1]] if not inside.is_empty() else -1
+			if last == street:
+				between = maxf(between, 0.0 if d >= 0.0 or i > latest + 1 else p.distance_to(a) - _seg_row[i])
+			latest = i
+			if d < 0.0 and kind == 0:
+				if last != street:
+					inside.append(i)
+					depths.append(d)
+					apart.append(1.0)
+					between = d
+				elif d > between:
+					between = d
+				elif between - minf(depths[-1], d) > 0.01 and between - depths[-1] > 0.01 and between - d > 0.01:
+					# The street comes back in a tight bend. Both its legs count, the more clearly they are apart.
+					if d < depths[-1]:
+						apart[-1] *= clampf((between - depths[-1]) / 2.0, 0.0, 1.0)
 						apart.append(1.0)
-						between = d
-					elif d > between:
-						between = d
-					elif between - minf(depths[-1], d) > 0.01 and between - depths[-1] > 0.01 and between - d > 0.01:
-						# The street comes back in a tight bend. Both its legs count, the more clearly they are apart.
-						if d < depths[-1]:
-							apart[-1] *= clampf((between - depths[-1]) / 2.0, 0.0, 1.0)
-							apart.append(1.0)
-						else:
-							apart.append(clampf((between - d) / 2.0, 0.0, 1.0))
-						inside.append(i)
-						depths.append(d)
-						between = d
-					elif d < depths[-1]:
-						inside[-1] = i
-						depths[-1] = d
-						between = d
-			if best_i >= 0:
-				y = _rise_at(best_i, p)
-			# Where side streets lie over each other, one becomes the other bit by bit.
-			if inside.size() > 1:
-				var sum := 0.0
-				var all := 0.0
-				for k in inside.size():
-					var weight := depths[k] * depths[k] * apart[k]
-					sum += weight * _rise_at(inside[k], p)
-					all += weight
-				y = sum / all
-			if race_i >= 0:
-				race_y = _race_height(from, race_i, race_d, p)
-				if best_i == race_i:
-					y = race_y
-		if best <= MARGIN or pass_nr == 1:
-			break
-		from = _wide.get(Vector2i((p / (HASH * 4.0)).floor()))
+					else:
+						apart.append(clampf((between - d) / 2.0, 0.0, 1.0))
+					inside.append(i)
+					depths.append(d)
+					between = d
+				elif d < depths[-1]:
+					inside[-1] = i
+					depths[-1] = d
+					between = d
+		if best_i >= 0 and best_i != race_i:
+			y = _rise_at(best_i, p)
+		# Where side streets lie over each other, one becomes the other bit by bit.
+		if inside.size() > 1:
+			var sum := 0.0
+			var all := 0.0
+			for k in inside.size():
+				var weight := depths[k] * depths[k] * apart[k]
+				sum += weight * _rise_at(inside[k], p)
+				all += weight
+			y = sum / all
+		if race_i >= 0 and (best_i == race_i or race_d < blend and (race_d <= 0.0 or best <= 1.0)):
+			race_y = _race_height(from, race_i, race_d, p)
+			if best_i == race_i:
+				y = race_y
 	if under < minf(best, 0.0):
 		return under_y
+	if best > MARGIN:
+		# Out here only the nearest street counts.
+		var wider: Variant = _wide.get(Vector2i((p / (HASH * 4.0)).floor()))
+		var nearest := -1
+		for i: int in wider if wider != null else []:
+			if _seg_kind[i] == 2:
+				continue
+			var a := _seg_a[i]
+			var ab := _seg_way[i]
+			var t := (p - a).dot(ab) / _seg_square[i]
+			var d := p.distance_to(a + ab * clampf(t, 0.0, 1.0)) - _seg_row[i]
+			if _seg_butt[i] and (t < 0.0 and _seg_butt[i] & 1 or t > 1.0 and _seg_butt[i] & 2):
+				var past := (-t if t < 0.0 else t - 1.0) * sqrt(_seg_square[i])
+				d = maxf(absf((p - a).cross(ab)) / sqrt(_seg_square[i]) - _seg_row[i], 0.0) + past * 4.0
+			if d < best:
+				best = d
+				nearest = i
+		if best > REACH:
+			var land_here := land_at(p)
+			return DRY if land_here < DRY and not land.is_empty() else land_here
+		if nearest >= 0:
+			y = _race_height(wider, nearest, best, p) if _seg_kind[nearest] == 1 and blend > 0.0 else _rise_at(nearest, p)
 	if race_d < blend:
 		var t := maxf(race_d, 0.0) / blend
 		if race_d <= 0.0 or best <= 1.0:
@@ -1005,7 +1065,17 @@ func _parks_near(p: Vector2) -> Array[PackedVector2Array]:
 	if not _park_bits.has(key):
 		var bits: Array[PackedVector2Array] = []
 		var box := Rect2(Vector2(key) * SIDE, Vector2(SIDE, SIDE)).grow(TILE)
-		for park in parks:
+		if _park_boxes.size() != parks.size():
+			_park_boxes.clear()
+			for park in parks:
+				var around := Rect2(park[0] if not park.is_empty() else Vector2.ZERO, Vector2.ZERO)
+				for q in park:
+					around = around.expand(q)
+				_park_boxes.append(around)
+		for n in parks.size():
+			if not _park_boxes[n].intersects(box, true):
+				continue
+			var park := parks[n]
 			for bit in Geometry2D.intersect_polygons(park, _square(box)):
 				if not Geometry2D.is_polygon_clockwise(bit):
 					bits.append(bit)

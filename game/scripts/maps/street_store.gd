@@ -12,6 +12,8 @@ static var _ahead_path := ""         ## where it will be kept, once that's known
 static var _ahead: CityGround
 static var _quit := false
 static var _watching := false
+static var _one_writer := Mutex.new()     ## two at once could both clear out old cities
+static var _writing := -1            ## a finished city being kept
 
 var water := PackedVector3Array()
 var _path := ""
@@ -29,6 +31,7 @@ func _init(ground: Dictionary) -> void:
 
 ## [square, lists for a mesh] for each part, or nothing when this city hasn't been kept.
 func recall() -> Array:
+	_finish_writing()
 	if _path == "" or not FileAccess.file_exists(_path):
 		return []
 	var file := FileAccess.open_compressed(_path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
@@ -40,7 +43,7 @@ func recall() -> Array:
 
 
 ## The finished streets as [square, lists for a mesh], so what's behind or too far away isn't drawn, and near ground hides what's behind it.
-static func cut(ground: CityGround) -> Array:
+static func cut(ground: CityGround, spread := false) -> Array:
 	const TONES: Array[Color] = [RealView.ASPHALT, RealView.WALK, RealView.CURB, RealView.GRASS, Color(0.3, 0.29, 0.27)]
 	var squares := {}
 	for kind in CityGround.WATER:
@@ -72,23 +75,61 @@ static func cut(ground: CityGround) -> Array:
 				into[2].append_array(tones)
 			run_key = key
 			from = i
+	var keys := squares.keys()
 	var out := []
-	for key: Vector2i in squares:
-		var into: Array = squares[key]
-		into[3].resize(into[0].size())
-		into[3].fill(Vector2(0, 2))
-		var all := []
-		all.resize(Mesh.ARRAY_MAX)
-		all[Mesh.ARRAY_VERTEX] = into[0]
-		all[Mesh.ARRAY_NORMAL] = into[1]
-		all[Mesh.ARRAY_COLOR] = into[2]
-		all[Mesh.ARRAY_TEX_UV] = into[3]
-		var tool := SurfaceTool.new()
-		tool.create_from_arrays(all)
-		tool.index()     # most corners belong to several triangles
-		tool.optimize_indices_for_cache()
-		out.append([key, tool.commit_to_arrays()])
+	out.resize(keys.size())
+	var job := func(k: int) -> void: out[k] = [keys[k], _tidy(squares[keys[k]])]
+	var cores := CityGround._cores() if spread else 1
+	if cores > 1:
+		CityGround._share_out(keys.size(), cores, job)
+	else:
+		for k in keys.size():
+			if _quit:
+				return []
+			job.call(k)
 	return out
+
+
+## Lists for a mesh in which triangles share their corners: most belong to several.
+static func _tidy(into: Array) -> Array:
+	into[3].resize(into[0].size())
+	into[3].fill(Vector2(0, 2))
+	var all := []
+	all.resize(Mesh.ARRAY_MAX)
+	all[Mesh.ARRAY_VERTEX] = into[0]
+	all[Mesh.ARRAY_NORMAL] = into[1]
+	all[Mesh.ARRAY_COLOR] = into[2]
+	all[Mesh.ARRAY_TEX_UV] = into[3]
+	var tool := SurfaceTool.new()
+	tool.create_from_arrays(all)
+	tool.index()
+	tool.optimize_indices_for_cache()
+	return tool.commit_to_arrays()
+
+
+## Keeps them on a thread of its own where there are any, so the race doesn't wait for it.
+func keep_later(tree: SceneTree, parts: Array, sea: PackedVector3Array) -> void:
+	water = sea
+	if _path == "" or not OS.has_feature("threads"):
+		keep(parts, sea)
+		return
+	_finish_writing()
+	_watch(tree)
+	_writing = WorkerThreadPool.add_task(keep.bind(parts, sea), false, "keep the streets")
+
+
+static func _finish_writing() -> void:
+	if _writing >= 0:
+		WorkerThreadPool.wait_for_task_completion(_writing)
+		_writing = -1
+
+
+static func _watch(tree: SceneTree) -> void:
+	if not _watching:
+		_watching = true
+		tree.root.tree_exiting.connect(func() -> void:
+			stop()
+			_finish_writing())
 
 
 func keep(parts: Array, sea: PackedVector3Array) -> void:
@@ -96,6 +137,12 @@ func keep(parts: Array, sea: PackedVector3Array) -> void:
 	if _path == "":
 		return
 	DirAccess.make_dir_recursive_absolute(FOLDER)
+	_one_writer.lock()
+	_write(parts, sea)
+	_one_writer.unlock()
+
+
+func _write(parts: Array, sea: PackedVector3Array) -> void:
 	_make_room()
 	# Written under another name first, so a game closed halfway doesn't leave half a city.
 	var file := FileAccess.open_compressed(_path + ".part", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
@@ -125,9 +172,7 @@ static func prepare(tree: SceneTree, id: String) -> void:
 	if id == _asked or not OS.has_feature("threads") or DisplayServer.get_name() == "headless" or OS.get_processor_count() < 4 or not Track.comes_with(id):
 		return
 	stop()
-	if not _watching:
-		_watching = true
-		tree.root.tree_exiting.connect(stop)
+	_watch(tree)
 	_asked = id
 	_task = WorkerThreadPool.add_task(_build_ahead.bind(id), false, "streets of the next city")
 
@@ -147,7 +192,9 @@ static func _build_ahead(id: String) -> void:
 		pass
 	if _quit:
 		return
-	store.keep(cut(ground), ground.spots[CityGround.WATER])
+	var parts := cut(ground)
+	if not _quit:
+		store.keep(parts, ground.spots[CityGround.WATER])
 	_ahead = null
 
 
