@@ -316,6 +316,8 @@ func _ready() -> void:
 	Updates.look(get_tree())
 	LowerScreen.on = bool(saved.get_value("video", "lower", true))
 	LowerScreen.shared(get_tree()).page.game = self
+	if DisplayServer.get_name() != "headless":
+		_rehearse.call_deferred()     # once the cars are there
 	Curtain.built()
 	if Cups.playing:
 		StreetStore.prepare(get_tree(), Cups.coming(Cups.run["cup"]))
@@ -1063,6 +1065,10 @@ func _save_setting(key: String, value: Variant, section := "video") -> void:
 	settings.load(SETTINGS)
 	settings.set_value(section, key, value)
 	settings.save(SETTINGS)
+
+
+func _rehearse() -> void:
+	Shaders.rehearse(_camera, self, "%s %d %s" % [_night, track.weather, light_detail])
 
 
 ## Whatever the race added gets kept too, before the scene is thrown away.

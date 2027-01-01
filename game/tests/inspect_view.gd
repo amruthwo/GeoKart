@@ -54,6 +54,7 @@ func _look(id: String, m: Node, folder: String) -> void:
 	for c in root.find_children("*", "CanvasLayer", true, false):
 		c.visible = false
 	m._menu.visible = false
+	m._race_view.visible = false     # item boxes have blue sides
 	var cam := Camera3D.new()
 	cam.far = 900.0
 	cam.fov = 75.0
@@ -79,6 +80,10 @@ func _look(id: String, m: Node, folder: String) -> void:
 	var space := Environment.new()
 	space.background_mode = Environment.BG_COLOR
 	space.background_color = Color(0, 0, 1)
+	# Light from a sky this blue would turn white things blue too.
+	space.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	space.ambient_light_color = Color.WHITE
+	space.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	cam.environment = space
 	var track: Track = m.track
 	var bad := []
