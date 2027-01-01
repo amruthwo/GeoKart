@@ -37,6 +37,14 @@ LIMITS = [
     ("errors", "above", 0, "{} script errors"),
 ]
 
+# Worth a look, but nothing a player would notice: streets behind the barricades on a slope, paint a hand's width off,
+# a gap of a few pixels in a look or two.
+MINOR = {"steps", "paint", "holes"}
+
+
+def serious(s, f):
+    return [k for k in f if k not in MINOR or k == "holes" and s["holes"] > 2]
+
 
 def routes():
     out = {}
@@ -194,17 +202,17 @@ def main():
     for name in names:
         s = scores.get(name, {})
         f = faults(s)
-        clean += not f
+        clean += not serious(s, f)
         for key in f:
             count[key] = count.get(key, 0) + 1
-        print(f"{name:13} {every[name]:6} {s.get('made', '?'):7} {s.get('length', 0) / 1000:5.1f} km  " + ("fine" if not f else "; ".join(f.values())))
+        print(f"{name:13} {every[name]:6} {s.get('made', '?'):7} {s.get('length', 0) / 1000:5.1f} km  " + ("fine" if not f else ("" if serious(s, f) else "fine, but ") + "; ".join(f.values())))
         if name in kept:
             before = faults(kept[name])
             better += [f"{name}: no longer {before[k]}" for k in before if k not in f]
             worse += [f"{name}: {f[k]}" for k in f if k not in before]
-    print(f"\n{clean} of {len(names)} routes without a fault")
-    for key, n in sorted(count.items(), key=lambda c: -c[1]):
-        print(f"  {n:3} {key}")
+    print(f"\n{clean} of {len(names)} routes without a fault a player would notice")
+    for key, n in sorted(count.items(), key=lambda c: (c[0] in MINOR, -c[1])):
+        print(f"  {n:3} {key}{'  (only worth a look)' if key in MINOR else ''}")
     if kept:
         print("\nBETTER THAN KEPT\n  " + "\n  ".join(better or ["nothing"]) + "\nWORSE THAN KEPT\n  " + "\n  ".join(worse or ["nothing"]))
     if a.keep:

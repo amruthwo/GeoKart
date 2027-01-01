@@ -24,6 +24,9 @@ var _hold := 0.0
 var _guards := false
 var _habit := 0.0   ## each racer prefers a slightly different line and speed
 var _talent := 0.0
+var _wedged := 0.0     ## how long it has been pushing against a wall without getting anywhere
+var _backing := 0.0    ## seconds left of backing up
+var _bumps := 0
 
 
 func _init(source: Race, difficulty: int, seed: int) -> void:
@@ -71,10 +74,30 @@ func drive(kart: KartSim, track: Track) -> KartInput:
 		return input
 	if absf(error) > 0.75 and kart.speed > 20.0:
 		input.brake = 0.6
+	if _stuck(kart, dt):
+		# Like anyone would: back up, turning the nose the right way, and go again.
+		input.throttle = 0.0
+		input.brake = 1.0
+		input.steer = clampf(error * 3.0, -1, 1)      # in reverse, the nose goes the other way
+		_aim = 0.0
+		return input
 	if drifts:
 		input.drift = wants_drift(kart, track, error)
 	_use_item(kart, track, input, dt)
 	return input
+
+
+## Whether it's time to back away from a wall. A notch in one can hold a kart that only ever drives forward.
+func _stuck(kart: KartSim, dt: float) -> bool:
+	if _backing > 0.0:
+		_backing -= dt
+		return true
+	_wedged = _wedged + dt if absf(kart.speed) < 2.0 and kart.wall_hits > _bumps else maxf(_wedged - dt, 0.0)
+	_bumps = kart.wall_hits
+	if _wedged > 0.7:
+		_wedged = 0.0
+		_backing = 0.9
+	return false
 
 
 ## Keeps races close. Nothing within 12 m, so passing still takes skill. Leaders ease off more and more
