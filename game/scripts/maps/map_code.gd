@@ -113,10 +113,14 @@ static func _open_link(words: String) -> Dictionary:
 		spots.append([x / fine, y / fine])
 	var out := {"name": name if name != "" else "SHARED MAP", "look": LOOKS[look], "recipe": {"way": way, "stops": [] if drawn else spots, "line": spots if drawn else []}}
 	if data.get_available_bytes() > 0:
-		var ghost := GhostCode.open(data.data_array.slice(data.get_position()))
-		if ghost == null:
+		var packed := data.data_array.slice(data.get_position())
+		var ghost := GhostCode.open(packed)
+		if ghost:
+			out["ghost"] = ghost
+		elif GhostCode.age(packed) != 0:
+			out["lost"] = GhostCode.OLD if GhostCode.age(packed) < 0 else GhostCode.NEW     # the map is still good
+		else:
 			return {}
-		out["ghost"] = ghost
 	return out
 
 

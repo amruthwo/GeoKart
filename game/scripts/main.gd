@@ -917,7 +917,8 @@ func _follow_link() -> void:
 	elif ghost:
 		_welcome(ghost)
 	else:
-		_said_link("THAT LINK IS DAMAGED. ASK FOR IT AGAIN")
+		var why := GhostCode.old_news(words)
+		_said_link(why if why != "" else "THAT LINK IS DAMAGED. ASK FOR IT AGAIN")
 
 
 ## A friend's map, maybe with their ghost on it. It's built first, unless it's here already.
@@ -933,7 +934,7 @@ func _welcome_map(map: Dictionary) -> void:
 	elif map.has("ghost"):
 		_welcome(map["ghost"], id)
 	else:
-		Menu.arrived = "THIS MAP IS HERE ALREADY"
+		Menu.arrived = map.get("lost", "THIS MAP IS HERE ALREADY")
 		Menu.from_trial = false
 		trial = false
 		pick_track(id)
@@ -999,13 +1000,13 @@ func _open_maker(redo := "", map := {}) -> void:
 		_maker_screen.remake(map)
 	_maker_screen.race_pressed.connect(func(id: String) -> void:
 		get_viewport().disable_3d = false
-		if not map.has("ghost"):
+		if not map.has("ghost") and not map.has("lost"):
 			pick_track(id, true)
 			return
 		# The friend's lap is waiting on it.
 		_maker_screen.queue_free()
 		_maker_screen = null
-		var told := Records.add_friend(map["ghost"], id)
+		var told := Records.add_friend(map["ghost"], id) if map.has("ghost") else [map["lost"], ""]
 		if told[1] != "":
 			weather = map["ghost"].weather
 			_save_setting("weather", weather, "race")

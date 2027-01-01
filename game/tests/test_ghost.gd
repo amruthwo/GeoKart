@@ -80,28 +80,43 @@ func _run() -> void:
 	back.track = "map:0:1,2:3,4"
 	check(Records.add_friend(back)[0].begins_with("THAT GHOST IS FROM A MAP"), "but not without its map")
 	check(GhostCard.file_name("monaco", 0).begins_with("TESTER_MONACO_") and GhostCard.file_name("monaco", 0).is_valid_filename(), "its picture says whose it is: " + GhostCard.file_name("monaco", 0))
-	# A lap that began at full speed, as they once did.
-	var flying := Ghost.from_bytes(g.to_bytes())
-	flying.spots = flying.spots.slice(40)
-	flying.yaws = flying.yaws.slice(40)
-	Records.keep("rome", 1, 50.0, flying)
-	Records._times.erase_section("form")
-	Records._times.save(Records.FILE)
-	Records._times = null
-	check(Records.best("rome", 1) == 0.0 and Records.ghost("rome", 1) == null and Records._times.get_value("rolling", "rome/1") == 50.0, "flying laps are set aside")
-	check(Records.best("monaco", 0) > 0.0, "and laps from the grid stay")
-	# Times from before 0.3.
+	# Ghosts from other versions say so, damaged ones don't.
+	var bytes := GhostCode._bytes(code.get_slice("#", 1))
+	for other: int in [GhostCode.FORM - 1, GhostCode.FORM, GhostCode.FORM + 1]:
+		var made := bytes.slice(0, -2)
+		made[2] = other
+		made.append_array(GhostCode._check(made))
+		var words := GhostCode.PAGE + GhostCode.letters(made)
+		check((GhostCode.read(words) != null) == (other == GhostCode.FORM) and GhostCode.old_news(words) == ["", GhostCode.NEW, GhostCode.OLD][signi(other - GhostCode.FORM)], "version %d is recognized" % other)
+		var with := MapCode.link({"name": "Hill", "recipe": {"way": 1, "stops": [[0.5, 0.4], [0.51, 0.41]]}}, words.get_slice("#", 1))
+		var map := MapCode.read(with)
+		check(map.get("name") == "Hill" and map.has("ghost") == (other == GhostCode.FORM) and map.get("lost", "") == GhostCode.old_news(words), "and a map it came with is good either way")
+	bytes[20] ^= 1
+	check(GhostCode.old_news(GhostCode.PAGE + GhostCode.letters(bytes)) == "" and GhostCode.old_news("hello") == "", "a damaged one isn't called old")
+	# Times from before 0.4.
+	Records.keep("rome", 1, 50.0, g)
 	var old := ConfigFile.new()
-	old.set_value("best_lap", "Rome", 71.5)
+	old.load(Records.FILE)
+	old.erase_section("form")
 	old.set_value("best_lap", "Pikes Peak", 171.5)
-	old.set_value("best_lap", "Pikes Peak IN RAIN", 180.25)
-	old.set_value("best_lap", "Death Road", 99.0)
-	Records._times = old
-	var peak: String = Main.TRACKS[Main.TRACK_NAMES.find("PIKES PEAK")]
-	check(Records.best(peak, 0) == 171.5 and Records.best(peak, 1) == 180.25 and Records.best(peak, 2) == 0.0, "older records from A to B still count")
-	check(Records.best("rome", 0) == 0.0, "but not flying laps")
-	check(Records.best("lapaz", 0) == 0.0, "but not on roads that changed")
+	old.save(Records.FILE)
 	Records._times = null
+	check(Records.ghost("rome", 1) == null and Records.best("rome", 1) == 0.0 and Records._times.get_value("before_04_laps", "rome/1") == 50.0, "times and ghosts from before 0.4 don't count")
+	# Coins are in the same file.
+	var coins := Shop.bank
+	Shop.bank = 777
+	Shop.keep()
+	Records.keep("rome", 0, 60.0, null)
+	Shop.bank = 0
+	Shop.restore()
+	check(Shop.bank == 777, "a new best time leaves the coins alone")
+	Shop.bank = coins
+	Shop.keep()
+	Records.forget("rome")
+	Records.keep("monaco", 0, g.time, g)
+	Records.add_friend(GhostCode.read(Records.link("monaco", 0)))
+	Records._times = null
+	check(Records.best("monaco", 0) > 0.0 and Records.ghost("monaco", 0) != null, "new ones do, and only start over once")
 
 	Main.track_index = Main.TRACKS.find("monaco")
 	Main.trial = true

@@ -4,42 +4,49 @@ extends RefCounted
 
 const FILE := "user://records.cfg"
 const FOLDER := "user://ghosts/"
-## Their roads changed in version 0.3, so times from before don't count there.
-const REBUILT: Array[String] = ["eze", "hongkong", "irohazaka", "lapaz", "paris", "singapore"]
+const OLD_FOLDER := "user://ghosts_before_04/"
 
 static var _times: ConfigFile
-static var _shapes := {}
 
 
 static func _open() -> ConfigFile:
 	if _times == null:
 		_times = ConfigFile.new()
 		_times.load(FILE)
-		_set_aside()
+		_start_over()
 	return _times
 
 
-## Time trials once went round and round, so most laps started at full speed, and nobody could beat those from the
-## grid. They're kept in the file, but don't count.
-static func _set_aside() -> void:
-	if _times.get_value("form", "standing", false):
+## Version 0.4 built every city anew and changed how cars drive, so all times start over. The old ones are kept beside
+## the new ones, but don't count.
+static func _start_over() -> void:
+	const ERA := 4
+	if _times.get_value("form", "era", 0) >= ERA:
 		return
-	for key: String in _times.get_section_keys("laps") if _times.has_section("laps") else PackedStringArray():
-		var id := key.get_base_dir()
-		var ghost := _read(path(id, int(key.get_file())))
-		if not _a_to_b(id) and (ghost == null or ghost.rolling()):
-			_times.set_value("rolling", key, _times.get_value("laps", key))
-			_times.erase_section_key("laps", key)
-	_times.set_value("form", "standing", true)
-	_times.save(FILE)
+	for section: String in ["laps", "best_lap"]:
+		for key: String in _times.get_section_keys(section) if _times.has_section(section) else PackedStringArray():
+			_times.set_value("before_04_" + section, key, _times.get_value(section, key))
+			_times.erase_section_key(section, key)
+	if DirAccess.dir_exists_absolute(FOLDER) and not DirAccess.dir_exists_absolute(OLD_FOLDER):
+		DirAccess.rename_absolute(FOLDER, OLD_FOLDER)
+	_times.set_value("form", "era", ERA)
+	_save()
 
 
-static func _a_to_b(id: String) -> bool:
-	if Track.comes_with(id):
-		if _shapes.is_empty():
-			_shapes = (load("res://art/shapes.json") as JSON).data
-		return _shapes.has(id) and _shapes[id]["open"]
-	return TrackShelf.all().any(func(t: Dictionary) -> bool: return t["id"] == id and t["open"])
+## The shop keeps its coins in the same file, and may have changed them since it was read.
+static func _save() -> void:
+	var file := ConfigFile.new()
+	file.load(FILE)
+	for section in ["laps", "form"]:
+		if file.has_section(section):
+			file.erase_section(section)
+	if file.has_section("best_lap") and not _times.has_section("best_lap"):
+		file.erase_section("best_lap")
+	for section in _times.get_sections():
+		if section in ["laps", "form", "rolling"] or section.begins_with("before_04"):
+			for key in _times.get_section_keys(section):
+				file.set_value(section, key, _times.get_value(section, key))
+	file.save(FILE)
 
 
 ## 0 when there's no time yet.
@@ -48,23 +55,13 @@ static func best(id: String, weather: int) -> float:
 	var key := "%s/%d" % [id, weather]
 	if file.has_section_key("laps", key):
 		return file.get_value("laps", key)
-	# Up to 0.2.3 they were kept under the track's name.
-	if id in REBUILT or not _a_to_b(id):
-		return 0.0
-	var known := Main.TRACKS.find(id)
-	var suffix: String = ["", " IN RAIN", " IN SNOW"][weather]
-	if known < 0:
-		return file.get_value("best_lap", id + suffix, 0.0)
-	for old: String in file.get_section_keys("best_lap") if file.has_section("best_lap") else PackedStringArray():
-		if old.trim_suffix(suffix).to_upper() == Main.TRACK_NAMES[known] and old.ends_with(suffix):
-			return file.get_value("best_lap", old, 0.0)
 	return 0.0
 
 
 static func keep(id: String, weather: int, time: float, ghost: Ghost) -> void:
 	var file := _open()
 	file.set_value("laps", "%s/%d" % [id, weather], time)
-	file.save(FILE)
+	_save()
 	if ghost:
 		_write(path(id, weather), ghost)
 
@@ -75,16 +72,14 @@ static func forget(id: String) -> void:
 	for weather in 3:
 		if file.has_section_key("laps", "%s/%d" % [id, weather]):
 			file.erase_section_key("laps", "%s/%d" % [id, weather])
-		var old: String = id + ["", " IN RAIN", " IN SNOW"][weather]
-		if file.has_section_key("best_lap", old):
-			file.erase_section_key("best_lap", old)
 		for friend: bool in [false, true]:
 			if FileAccess.file_exists(path(id, weather, friend)):
 				DirAccess.remove_absolute(path(id, weather, friend))
-	file.save(FILE)
+	_save()
 
 
 static func path(id: String, weather: int, friend := false) -> String:
+	_open()
 	return "%s%s_%d%s.ghost" % [FOLDER, id.validate_filename(), weather, "_friend" if friend else ""]
 
 
@@ -180,7 +175,7 @@ static func add_friend(ghost: Ghost, id := "") -> Array:
 	if id == "":
 		return ["THAT GHOST IS FROM A MAP YOU DON'T HAVE. ASK FOR A NEW LINK OR CARD", ""]
 	if not GhostCode.fill(ghost, road(id)):
-		return ["THAT GHOST IS FROM ANOTHER VERSION OF THIS ROAD. YOU BOTH NEED THE NEWEST GEOKART", ""]
+		return ["THAT GHOST DROVE ANOTHER VERSION OF THIS ROAD. YOU BOTH NEED THE NEWEST GEOKART", ""]
 	if ghost.rolling():
 		return ["THAT GHOST HAD A FLYING START. ASK FOR A NEW ONE", ""]
 	_write(path(id, ghost.weather, true), ghost)

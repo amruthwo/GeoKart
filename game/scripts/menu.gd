@@ -523,7 +523,7 @@ func _add_ghost() -> void:
 		Links.paste(_take, true)
 		return
 	var words := DisplayServer.clipboard_get()
-	if words != _last_words and (GhostCode.read(words) or MapCode.read(words).has("ghost")):
+	if words != _last_words and (GhostCode.read(words) or MapCode.read(words).has("ghost") or GhostCode.old_news(words) != ""):
 		_last_words = words
 		_take(words)
 	else:
@@ -648,10 +648,12 @@ func _take(words: String) -> void:
 	var ghost := GhostCode.read(words)
 	if ghost:
 		ghost_pasted.emit(ghost)
-	elif page == Page.MAPS:
-		_note = "NO MAP IN THAT MESSAGE OR PICTURE"
+		return
+	var why := GhostCode.old_news(words)
+	if page == Page.MAPS:
+		_note = why if why != "" else "NO MAP IN THAT MESSAGE OR PICTURE"
 	else:
-		ghost_note = "NO GHOST IN THAT. ASK FOR IT AGAIN"
+		ghost_note = why if why != "" else "NO GHOST IN THAT. ASK FOR IT AGAIN"
 
 
 # --- Drawing

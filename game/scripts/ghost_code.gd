@@ -4,13 +4,15 @@ extends RefCounted
 ## how far to the side, twice or so a second. That packs into about a third of the space.
 
 const PAGE := "https://amruthwo.github.io/GeoKart/ghost.html#"
-const FORM := 2              ## the first byte, for when this changes
+const FORM := 3              ## the first byte. Raise it when this changes, or when roads or driving do, so old ghosts are recognized
 const EVERY := 2             ## of a ghost's spots that are kept
 const ALONG := 0.4           ## meters
 const ASIDE := 0.2
 const UP := 0.25
 const TURN := 0.1            ## radians
 const LONGEST := 60000       ## letters
+const OLD := "THAT GHOST WAS MADE WITH AN OLDER GEOKART. ASK FOR A NEW ONE"
+const NEW := "THAT WAS MADE WITH A NEWER GEOKART. UPDATE YOURS TO USE IT"
 
 
 ## "" when the ghost can't be sent.
@@ -99,6 +101,22 @@ static func code_in(words: String, marks: Array) -> String:
 		elif c != "\n" and c != "\r":
 			break
 	return code
+
+
+## Whether a whole ghost was made by an older (-1) or a newer (1) version. 0 for this one's, and when it's damaged.
+static func age(whole: PackedByteArray, form := FORM) -> int:
+	var size := whole.size()
+	if size < 14 or whole.decode_u16(0) + 2 != size or _check(whole.slice(0, size - 2)) != whole.slice(size - 2):
+		return 0
+	return signi(whole[2] - form)
+
+
+## What to tell whoever opens a link that holds nothing this version can use, or "" when it isn't about versions.
+static func old_news(words: String) -> String:
+	var how := age(_bytes(code_in(words, ["ghost.html#", "geokart://ghost/", "#ghost="])))
+	if how == 0:
+		how = age(_bytes(code_in(words, ["map.html#", "geokart://map/", "#map="])), MapCode.FORM)
+	return "" if how == 0 else OLD if how < 0 else NEW
 
 
 static func open(whole: PackedByteArray) -> Ghost:
