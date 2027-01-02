@@ -448,10 +448,10 @@ func _raise_overs() -> void:
 			tall.append(y)
 		if not over:
 			continue
-		# Rounded off, but never lower over the race.
+		# Rounded off, but never lower over the race. What was taken off above doesn't count, or it would lift the end.
 		for turn in 6:
 			var soft := tall.duplicate()
-			for k in range(1, many):
+			for k in range(from + 1, to):
 				soft[k] = maxf((tall[k - 1] + 2.0 * tall[k] + tall[k + 1]) / 4.0, need[k])
 			tall = soft
 		while from < to and race[from] == -INF and tall[from + 1] - land[from + 1] < 0.4:

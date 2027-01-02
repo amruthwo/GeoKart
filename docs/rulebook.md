@@ -52,6 +52,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | A bend tighter than the street is wide gets eased. | Its inner sidewalk would fold over itself. | World test (*folds*) |
 | Where smoothing would cost a mountain road its hairpins, they swell open instead, and their legs move apart. | Cutting straight through them makes a slope nobody can drive (Stelvio). | Tests, world test (*steep*) |
 | Out in the open, races from A to B swing through bends. But where three or more streets meet and the race turns more than 50 degrees, it stays a corner. Freeways and ramps always swing. | Crossings were warped into curves (Ogden). | None yet |
+| A bridge over the race comes down to the ground at both ends. | One beside a merge ended in the air (Ogden). | `inspect_streets.gd`: STUBS |
 | The race line keeps 4.5 m away from walls. | Computer racers follow it. | World test (*walls*, *stuck*) |
 
 ## 4. Widths

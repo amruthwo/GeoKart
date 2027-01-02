@@ -50,6 +50,11 @@ func _initialize() -> void:
 	var net := RoadNet.join({key: RoadNet.prepare(tile)})
 	var biggest: int = net._group_size.values().max()
 	check(biggest > net.spots.size() * 0.85, "nearly every street connects (%d of %d)" % [biggest, net.spots.size()])
+	var junction := GeoTile.new()
+	junction.layers = {"transportation": [[2, {"class": "motorway", "oneway": 1}, [PackedVector2Array([Vector2(0, 100), Vector2(4000, 100)])]],
+			[2, {"class": "motorway", "oneway": 1, "ramp": 1}, [PackedVector2Array([Vector2(2000, 100), Vector2(3000, 600)])]], [2, {"class": "minor", "ramp": 1}, [PackedVector2Array([Vector2(3000, 600), Vector2(3000, 2000)])]]]}
+	var sorts := Array(RoadNet.prepare(junction)["wides"]).map(func(w: int) -> String: return CityTiles.CLASS[w])
+	check(sorts.count("ramp") == 1 and "motorway" in sorts and "residential" in sorts, "a freeway's exit is a ramp, not more freeway %s" % [sorts])
 	var image := Image.new()
 	image.load_png_from_buffer(FileAccess.get_file_as_bytes(folder + "ankara_height.png"))
 	image.convert(Image.FORMAT_RGB8)

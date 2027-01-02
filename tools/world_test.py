@@ -31,6 +31,7 @@ LIMITS = [
     ("steps", "above", 0, "side streets with a step at {} spots"),
     ("paint", "above", 0, "loose paint at {} spots"),
     ("folds", "above", 0, "folded sidewalks at {} spots"),
+    ("stubs", "above", 0, "bridges that end in the air at {} spots"),
     ("holes", "above", 0, "holes in {} looks"),
     ("things", "above", 0, "{} things on the road"),
     ("broken", "above", 0, "{} broken positions"),
@@ -130,7 +131,7 @@ def check(name, step):
         got["lap"] = float(hit.group(1)) if hit else 0
     elif step == "streets":
         said = godot(name, "inspect_streets", file)
-        for key, word in (("heights", "STREETS"), ("steps", "STEPS"), ("paint", "PAINT"), ("folds", "FOLDS")):
+        for key, word in (("heights", "STREETS"), ("steps", "STEPS"), ("paint", "PAINT"), ("folds", "FOLDS"), ("stubs", "STUBS")):
             m = re.search(rf"^{word}.*?([{{\[].*)$", said, re.M)
             got[key + "_at"] = spots(m.group(1)) if m else []
             got[key] = len(got[key + "_at"])

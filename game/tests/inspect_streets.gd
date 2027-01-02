@@ -101,6 +101,20 @@ func _initialize() -> void:
 					var where := int(hit.dist / 20.0) * 20
 					if absf(y - c.y) > absf(steps.get(where, 0.0)):
 						steps[where] = snappedf(y - c.y, 0.1)
+		# A bridge over the race comes down to the ground, or goes on out of sight.
+		var stubs := {}
+		for street in ground.streets:
+			if street.race or not street.deck:
+				continue
+			for s: float in [0.0, street.long]:
+				var p := street.at(s)
+				var up := street.rise(s) - ground.land_at(p)
+				var hit := track.locate(Vector3(p.x, street.rise(s), p.y))
+				var c := track.point_at(hit.dist)
+				if up > 2.0 and Vector2(c.x, c.z).distance_to(p) < 60.0:
+					stubs[int(hit.dist / 20.0) * 20] = snappedf(up, 0.1)
+		if not stubs.is_empty():
+			print("STUBS   %-14s bridges that end in the air: %s" % [id.get_file().get_basename(), stubs])
 		if not steps.is_empty():
 			print("STEPS   %-14s streets beside the race but off its height: %s" % [id.get_file().get_basename(), steps])
 		if not loose.is_empty():
