@@ -162,7 +162,8 @@ var _streets: CityGround
 
 ## A real neighbourhood: streets built here from their middle lines and widths, or taken as they were built last time.
 func _grow_streets() -> void:
-	var store := StreetStore.new(track.real["ground"])
+	var region: String = track.city.get("region", "america")
+	var store := StreetStore.new(track.real, region)
 	_streets = store.take_over()
 	var parts := store.recall()
 	if parts.is_empty():
@@ -170,7 +171,7 @@ func _grow_streets() -> void:
 			_streets = CityGround.unpack(track.real["ground"])
 			_streets.begin(true)
 		_streets.work_all()
-		parts = StreetStore.cut(_streets, true)
+		parts = StreetStore.cut(_streets, StreetStore.shapes(track.real, region), true)
 		store.keep_later(get_tree(), parts, _streets.spots[CityGround.WATER])
 	# A fresh one just for heights: all that building leaves behind takes up a lot of memory.
 	_streets = CityGround.unpack(track.real["ground"])
@@ -296,7 +297,8 @@ func _paint_lines() -> void:
 	_dirty()
 	var yellow := Region.yellow_lines(track.city.get("region", "america"))
 	var many := 0
-	for l: Array in track.real["lines"]:
+	var own := not track.real.has("ground")      # grown streets come with their paint
+	for l: Array in track.real["lines"] if own else []:
 		var a := Vector3(l[2], l[3] + 0.03, l[4])
 		var c := Vector3(l[5], l[6] + 0.03, l[7])
 		var side := Vector3(-(c.z - a.z), 0, c.x - a.x).normalized() * float(l[1]) / 2.0
@@ -307,7 +309,7 @@ func _paint_lines() -> void:
 		if many % 700 == 0:
 			_finish()
 			_dirty()
-	for f: Array in track.real["faces"]:
+	for f: Array in track.real["faces"] if own else []:
 		var p := _spots(f.slice(1))
 		_face(p.map(func(v: Vector3) -> Vector3: return v + UP * (0.03 + _land(v.x, v.z))), UP, PAINT_WHITE, 1.0, 0.0)
 	# The start line, right across the freeway.
