@@ -99,6 +99,7 @@ func _initialize() -> void:
 	_test_bridges()
 	_test_country()
 	_test_suburb()
+	_test_hairpins()
 	_test_traffic()
 	_test_famous()
 	var hill := CityGround.new()
@@ -325,6 +326,26 @@ func _test_country() -> void:
 	check(inward and most > 0.04 and most <= Track.MAX_BANK, "its bends lean inward (%.1f degrees)" % rad_to_deg(atan(most)))
 	check(beside < 0.005, "it's level where a street joins (%.3f)" % beside)
 	check(off < 0.2, "and it looks as it drives (%.2f m)" % off)
+
+
+## A road that winds up a mountain in short legs, closer together than karts need.
+func _test_hairpins() -> void:
+	var line := PackedVector2Array([Vector2(-150, 0)])
+	for i in 9:
+		var ends := [Vector2(0, i * 13.0), Vector2(70, i * 13.0)]
+		if i % 2 == 1:
+			ends.reverse()
+		line.append_array(ends)
+	line.append(Vector2(220, 104))
+	var open := Switchbacks.open(line, CityRules.HAIRPIN, CityRules.LEAST_RACE * 2.0 + 9.0)
+	var tightest := INF
+	var turned := 0.0
+	for i in range(1, open.size() - 1):
+		tightest = minf(tightest, Switchbacks._radius(open, i))
+		turned += absf((open[i] - open[i - 1]).angle_to(open[i + 1] - open[i]))
+	check(Switchbacks._crossings(open).is_empty(), "opened hairpins don't cross each other")
+	check(tightest > CityRules.HAIRPIN * 0.8, "they're wide enough for karts (%.1f m)" % tightest)
+	check(turned > PI * 7.5, "and all eight are still there (%.1f)" % (turned / PI))
 
 
 ## Where the map knows of a neighborhood but not of its houses, there are houses anyway, with lawns around them.

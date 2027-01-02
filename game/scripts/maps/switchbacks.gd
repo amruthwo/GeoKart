@@ -4,22 +4,29 @@ class_name Switchbacks
 
 const STEP := 4.0
 const NUDGE := 1.5      ## as far as legs move at once, or they'd jump over each other and never come apart
+const GROW := 20        ## in this many rounds turns and gaps grow to full size. At once, legs would end up across each other
+const CALM := 0.02      ## how much tight turns are straightened. Much more, and short hairpins disappear
 
 
-## A line with both ends where they were, in steps of about 4 m. `radius` is for the tightest turns, `room` between the middles of two legs.
-static func open(line: PackedVector2Array, radius: float, room: float) -> PackedVector2Array:
+## A line with both ends where they were, in steps of about 4 m. `full_radius` is for the tightest turns, `full_room` between the middles of two legs.
+static func open(line: PackedVector2Array, full_radius: float, full_room: float) -> PackedVector2Array:
 	var path := _even(line)
 	var crosses := not _crossings(path).is_empty()
 	for turn in 3:
 		path = _soften(path, range(1, path.size() - 1), 0.5)
 	path = _even(path)
-	for turn in 90:
+	for turn in GROW + 90:
+		var share := lerpf(0.4, 1.0, minf((turn + 1.0) / GROW, 1.0))
+		var radius := full_radius * share
+		var room := full_room * share
 		var busy := {}
 		for i in range(1, path.size() - 1):
-			if _radius(path, i) < radius * (0.94 if turn < 40 else 0.85):
+			if _radius(path, i) < radius * (0.94 if turn < GROW + 40 else 0.85):
 				for j in range(maxi(i - 18, 1), mini(i + 19, path.size() - 1)):
 					busy[j] = true
 		if busy.is_empty() and _part(path, room, crosses) < 0.8:
+			if share < 1.0:
+				continue
 			break
 		var list := busy.keys()
 		list.sort()
@@ -31,7 +38,7 @@ static func open(line: PackedVector2Array, radius: float, room: float) -> Packed
 						_hold(path, i - reach, i + reach, 2.0 * radius * sin(reach * STEP / radius), INF)
 				_hold(path, i, i + 1, STEP * 0.9, STEP * 1.3)
 				if _radius(path, i) < radius:
-					path[i] = path[i].lerp((path[i - 1] + path[i + 1]) / 2.0, 0.4)
+					path[i] = path[i].lerp((path[i - 1] + path[i + 1]) / 2.0, CALM)
 			if again % 4 == 3:
 				_part(path, room, crosses)
 		path = _even(path)

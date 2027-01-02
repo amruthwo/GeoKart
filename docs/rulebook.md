@@ -55,7 +55,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | A race from A to B may take a hairpin road when the other way is a long tunnel. | Madeira's pass was refused. | None yet |
 | The race only cuts across a loop that leads over other streets, on level ground. A road's own hairpin is never cut off. | The shortcut climbed a cliff (Heaven's Gate). | None yet |
 | A loop under 150 m that passes over itself is left out. | There's no room to stack two of our roads (Heaven's Gate). | None yet |
-| Legs of a hairpin road move apart 1.5 m at a time. | They jumped over each other and never came apart. | None yet |
+| Legs of a hairpin road move apart 1.5 m at a time, and the size of its turns grows little by little. No hairpin may get lost. | They jumped over each other and never came apart (Heaven's Gate, Gotthard). | Tests |
 | Where the map marks a neighborhood, shops, industry or a school, it's town, even if no buildings are drawn. Houses go along the empty streets there. | Suburbs became farmland (Fresno). | World test, pictures |
 | Buildings of unknown height follow what the land is for: homes have one or two floors and no shops, stores and warehouses are wide, flat and low. Elsewhere, the region's usual floors. | An American suburb had city blocks with shops downstairs. | Pictures |
 | American and Australian suburbs have wide lots, lawns, garages and pitched roofs. | The ground between the houses was paved. | Pictures |
