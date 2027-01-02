@@ -145,6 +145,8 @@ The hills, streets, water, parks and buildings all come from map data, so you'll
 - **Share your ghost** from a time trial on it, and the track comes along: "here's my street, beat my time."
 - **Got one from a friend?** Tap the link, scan the card, or use **PASTE LINK** and **ADD CARD** (in a browser, **ADD A MAP**). Your device builds the track itself, which needs internet once.
 
+Want more places to race? There are [nine extra tracks](cards/README.md) to scan, from Kyoto to Cape Town.
+
 A track shows exactly where it is, so think twice before posting one that starts at your front door.
 
 <h2 align="center"><img src="docs/manual/head_friends.webp" alt="Bring a friend" width="900"></h2>
