@@ -150,6 +150,13 @@ func _run() -> void:
 	check(at() == "GET VERSION 99.1.0", "a newer one turns the button into a way to get it")
 	m._menu.open(Menu.Page.HOME)
 	check(m._menu.get_children().any(func(c: Node) -> bool: return c is InkButton and c.words == "GET VERSION 99.1.0"), "and the main menu shows it")
+	var sum := "ab".repeat(32)
+	var app := {"name": "GeoKart-99.1.0.apk", "size": 96655241, "digest": "sha256:" + sum, "browser_download_url": Updates.FILES + "v99.1.0/GeoKart-99.1.0.apk"}
+	Updates._answer({"tag_name": "v99.1.0", "html_url": "https://github.com/x", "assets": [{"name": "GeoKart-99.1.0.apk.sha256", "size": 84}, app]})
+	check(Updates._file == {"at": app["browser_download_url"], "size": 96655241, "sum": sum} and not Updates._ready, "the app is found among a release's files")
+	app["browser_download_url"] = "https://example.com/GeoKart-99.1.0.apk"
+	Updates._answer({"tag_name": "v99.1.0", "html_url": "https://github.com/x", "assets": [app]})
+	check(Updates._file.is_empty(), "but not when it's kept anywhere else")
 	Updates._answer({"tag_name": "v0.0.1", "html_url": "https://github.com/x"})
 	print("%d failures" % failed)
 	quit(mini(failed, 1))

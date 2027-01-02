@@ -64,7 +64,7 @@ var _friend_for := []
 var _friend_said := ""
 var _go: InkButton
 var _from := 0                     ## first saved track shown
-var _update: InkButton             ## on the settings page
+var _update: InkButton             ## on the settings page, and on the first one when there's a new version
 var _news := ""                    ## the newer version the main menu knows about
 var _note := ""                    ## under the list of maps
 var _sure := ""                    ## the track whose delete button was pressed once
@@ -111,9 +111,12 @@ func _process(_dt: float) -> void:
 		open(page)
 	if visible and page == Page.HOME and _news != Updates.newer:
 		open(page)
-	if page == Page.SETTINGS and _update:
-		_update.words = "GET VERSION " + Updates.newer if Updates.newer != "" else "CHECK FOR UPDATES"
+	if _update:
+		_update.words = Updates.words() if Updates.newer != "" else "CHECK FOR UPDATES"
 		_update.color = GREEN if Updates.newer != "" else PURPLE
+	# The player has been waiting for this. Anywhere else, the button on the first page waits for them.
+	if visible and page in [Page.HOME, Page.SETTINGS] and Updates.arrived():
+		Updates.install()
 	if page == Page.TRIAL and _page:
 		_page.note = ghost_note
 	if visible:
@@ -230,7 +233,7 @@ func open(value: Page) -> void:
 			if Updates.possible():
 				_update = _add("CHECK FOR UPDATES", Rect2(size.x - 400, size.y - 104, 340, 62), PURPLE, func() -> void:
 					if Updates.newer != "":
-						Updates.get_it()
+						Updates.get_it(get_tree())
 					else:
 						Updates.check(get_tree()), 30)
 		Page.PAUSE:
@@ -345,7 +348,7 @@ func _home() -> void:
 	_add("GARAGE", Rect2(size.x / 2 - 345, size.y - 84, 210, 58), PURPLE, open.bind(Page.GARAGE), 32)
 	_add("SETTINGS", Rect2(size.x / 2 - 105, size.y - 84, 210, 58), PURPLE, open.bind(Page.SETTINGS), 32)
 	if Updates.newer != "":
-		_add("GET VERSION " + Updates.newer, Rect2(40, 28, 300, 58), GREEN, Updates.get_it, 28)
+		_update = _add(Updates.words(), Rect2(40, 28, 300, 58), GREEN, Updates.get_it.bind(get_tree()), 28)
 	if not OS.has_feature("web"):
 		_add("EXIT", Rect2(size.x / 2 + 135, size.y - 84, 210, 58), PURPLE, exit_pressed.emit, 32)
 
