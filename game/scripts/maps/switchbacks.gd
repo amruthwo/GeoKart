@@ -5,6 +5,7 @@ class_name Switchbacks
 const STEP := 4.0
 const NUDGE := 1.5      ## as far as legs move at once, or they'd jump over each other and never come apart
 const GROW := 20        ## in this many rounds turns and gaps grow to full size. At once, legs would end up across each other
+const AIM := 1.15       ## turns are made this much wider than they have to be, or they stop just short of it
 const CALM := 0.02      ## how much tight turns are straightened. Much more, and short hairpins disappear
 
 
@@ -28,6 +29,7 @@ static func open(line: PackedVector2Array, full_radius: float, full_room: float)
 			if share < 1.0:
 				continue
 			break
+		radius *= AIM
 		var list := busy.keys()
 		list.sort()
 		for again in 20:
