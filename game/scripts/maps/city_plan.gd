@@ -116,7 +116,8 @@ var _on_walks: Array = []
 var _rules := {}            ## how streets are painted there, from Region.ROADS
 var _props: Array = []
 var _neon: Array = []
-var _guards: Array = []     ## guard rails, like walls
+var _rough_near: Squares = null     ## the map's unpaved roads
+var _kinds_of_edge := {}   ## what stands at the edge in place of a wall: [x, y, x, y] of the piece: "guards", "woods" or "stones"
 var _rocks: Array = []      ## rock faces: rows of [foot, way out, height, how far out it ends, height there]
 
 

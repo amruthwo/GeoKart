@@ -19,12 +19,12 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 	_rng.seed = 5
 	_plan = [
 		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["country", 1, _find_country], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers], ["peaks", 1, _raise_peaks],
-		["houses", -2, _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths],
+		["houses", -2, _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths], ["looks", 1, _find_looks],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
 		["hills", 0, _find_hill], ["banks", 1, _bank_race], ["dig", 1, _dig_decks], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
 		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges], ["neon", 1, _light_up],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
-		["things", 0, _line_street], ["slopes", 1, _dress_slopes], ["trees", 1, _plant], ["finish", 1, _finish],
+		["things", 0, _line_street], ["slopes", 1, _dress_slopes], ["roadsides", 1, _dress_edges], ["trees", 1, _plant], ["finish", 1, _finish],
 	]
 
 
@@ -51,6 +51,24 @@ func work(ms: float) -> bool:
 		if Time.get_ticks_usec() > until:
 			break
 	return _step >= _plan.size() or problem != ""
+
+
+## Stretches without paving, as [from, to] shares of the race.
+func _dirt() -> Array:
+	var runs := []
+	if not _route.any(func(r: Array) -> bool: return (r[0] as Chain).look == CityGround.DIRT):
+		return runs
+	var known := ground.looks(0.0)
+	var from := -1
+	for i in _path.size() + 1:
+		var rough := i < _path.size() and ground.look_at(_path[i], known) == CityGround.DIRT
+		if rough and from < 0:
+			from = i
+		elif not rough and from >= 0:
+			if i - from > 3:
+				runs.append([_r(float(from) / _path.size(), 0.0001), _r(float(i - 1) / _path.size(), 0.0001)])
+			from = -1
+	return runs
 
 
 func _finish(_n: int) -> void:
@@ -109,10 +127,13 @@ func _finish(_n: int) -> void:
 	var city := {"theme": "real", "region": place["region"], "look": "day", "sea": _r(_sea),
 		"ground": {"x": _r(box.position.x, 0.1), "z": _r(box.position.y, 0.1), "cell": LAND_CELL, "cols": cols, "h": heights, "g": kinds},
 		"buildings": _buildings, "trees": _trees, "signs": _neon, "props": [], "streets": [], "flowers": [], "landmarks": landmarks}
+	var dirt := _dirt()
+	if not dirt.is_empty():
+		city["dirt"] = dirt
 	var spans := _spans()
 	if not spans.is_empty():
 		city["spans"] = spans
-	var real := {"turns": turn_at, "areas": _areas, "cuts": _cuts, "ground": ground.pack(), "lines": _paint, "faces": _faces, "walls": _fences.filter(func(w: Array) -> bool: return not _guards.has(w)), "guards": _guards, "rocks": _rocks,
+	var real := {"turns": turn_at, "areas": _areas, "cuts": _cuts, "ground": ground.pack(), "lines": _paint, "faces": _faces, "walls": _edges_of("walls"), "guards": _edges_of("guards"), "woods": _edges_of("woods"), "stones": _edges_of("stones"), "rocks": _rocks,
 		"closures": _closures, "signals": _signals, "parked": _parked, "crowds": _crowds, "lamps": _lamps, "props": _props, "arch": _r((_route[0][0] as Chain).row + 0.4, 0.1)}
 	if not great.is_empty():
 		real["great"] = great

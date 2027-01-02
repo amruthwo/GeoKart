@@ -17,6 +17,19 @@ func _initialize() -> void:
 	GeoStore.use_services(JSON.parse_string(FileAccess.get_file_as_string("res://../services.json")))
 	check(GeoStore._at == {"source": GeoStore.SOURCE, "heights": GeoStore.HEIGHTS, "photos": GeoStore.PHOTOS, "finder": GeoStore.FINDER}, "the published services are the usual ones")
 	_test_land()
+	var ab := [[0.0, 0.0], [10.0, 0.0]]
+	check(MapMaker._place_for([5.0, 1.0], ab) == 1 and MapMaker._place_for([14.0, 1.0], ab) == 2 and MapMaker._place_for([-3.0, 0.0], ab) == 0 and MapMaker._place_for([3.0, 0.0], [ab[0]]) == 1, "a tap between A and B steers the route, and one past an end makes it longer")
+	_test_looks()
+	var steps := PackedVector2Array()
+	for k in 7:
+		steps.append_array([Vector2(0, k * 40.0), Vector2(160, k * 40.0 + 6.0)] if k % 2 == 0 else [Vector2(160, k * 40.0), Vector2(0, k * 40.0 + 6.0)])
+	var winding := Switchbacks.open(steps, CityRules.HAIRPIN, 30.0)
+	var long := 0.0
+	var tight := INF
+	for k in range(1, winding.size() - 1):
+		long += winding[k].distance_to(winding[k + 1])
+		tight = minf(tight, Switchbacks._radius(winding, k))
+	check(long > 1200.0 and tight > CityRules.HAIRPIN * 0.7 and winding[0].distance_to(steps[0]) < 0.1 and winding[-1].distance_to(steps[-1]) < 0.1, "a mountain road keeps its hairpins, wide enough for karts (%d m, radius %.1f)" % [long, tight])
 	var odd := []
 	var walls := Walls.shader(Walls.of("europe")).get_instance_id()
 	check(Walls.shader(Walls.of("europe")).get_instance_id() == walls, "loading a track again keeps its building shader")
@@ -261,7 +274,7 @@ func _test_traffic() -> void:
 		f[1] = {"class": "secondary"}
 	net = RoadNet.join({key: RoadNet.prepare(tile)})
 	there = net.route(PackedVector2Array([west, east]), false, PackedVector2Array(), true)
-	check(not CityTiles.suits(there, net, {key: tile}), "a country road without houses doesn't")
+	check(CityTiles.suits(there, net, {key: tile}), "and so does a country road without houses")
 	var homes := []
 	for i in 60:
 		var at := Vector2(100 + i * 30, 2030)
@@ -423,3 +436,24 @@ func _buildings() -> void:
 				over = maxf(over, gap)
 		check(corners.size() > 12 and over < 1.1, "a %s roof stays with a crooked building (%.2f m over)" % ["hip" if hip else "gable", over])
 	view.free()
+
+
+## Freeways, dirt roads and open country know what they are, and say so again after being packed.
+func _test_looks() -> void:
+	var g := CityGround.new()
+	g.dressed = true
+	g.route = PackedVector2Array([Vector2(0, 0), Vector2(200, 0)])
+	g.land = PackedFloat32Array([0, 0, 0, 0])
+	g.land_cols = 2
+	g.land_cell = 1000.0
+	g.land_from = Vector2(-300, -300)
+	for s: Array in [[Vector2(0, 0), Vector2(200, 0), true, CityGround.FREEWAY], [Vector2(100, 5), Vector2(100, 90), false, CityGround.DIRT]]:
+		var street := g.add(PackedVector2Array([s[0], s[1]]), 12.0, 9.0)
+		street.race = s[2]
+		street.look = s[3]
+		street.tall = PackedFloat32Array([0, 0])
+	g.wild[Vector2i(5, 5)] = true
+	var again := CityGround.unpack(JSON.parse_string(JSON.stringify(g.pack())))
+	var known := again.looks()
+	var seen := [Vector2(50, 0), Vector2(100, 8), Vector2(100, 60), Vector2(5.5, 5.5) * CityGround.TILE * 4.0, Vector2(20, 80)].map(func(p: Vector2) -> int: return again.look_at(p, known))
+	check(again.dressed and seen == [CityGround.FREEWAY, CityGround.FREEWAY, CityGround.DIRT, CityGround.COUNTRY, CityGround.TOWN], "roads look like a freeway, dirt, country or town, and side streets never spill onto the race %s" % [seen])

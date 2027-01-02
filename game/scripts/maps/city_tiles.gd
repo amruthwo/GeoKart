@@ -58,9 +58,8 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 	return maker
 
 
-## Whether a CityMaker should build this race: a good part of it runs through town or on a freeway, and it's not too long,
-## hardly in tunnels, and paved. Mountain roads and coasts look better as a TrackMaker builds them.
-static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
+## Whether a CityMaker should build this race: it's not too long, and hardly in tunnels.
+static func suits(route: Dictionary, _net_here: RoadNet, _tiles_here: Dictionary) -> bool:
 	if route["length"] > (CityRules.LONGEST_LAP if route["loop"] else CityRules.LONGEST_RACE):
 		return false
 	var line: PackedVector2Array = route["line"]
@@ -71,20 +70,7 @@ static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
 			off += line[i].distance_to(line[(i + 1) % line.size()]) * (CityRules.BRIDGE_SHARE if RoadNet.is_bridge(route["kinds"][i]) else 1.0)
 	if off > route["length"] * CityRules.MOST_TUNNEL:
 		return false
-	# Dirt tracks have a builder of their own.
-	var dirt := 0.0
-	var tracks := {}
-	for e in net.wides.size():
-		if net.wides[e] == RoadNet.TRACK_WIDE:
-			tracks[Vector2i(mini(net.edges[e * 2], net.edges[e * 2 + 1]), maxi(net.edges[e * 2], net.edges[e * 2 + 1]))] = true
-	for i in line.size() - int(not route["loop"]):
-		var a: int = route["ids"][i]
-		var b: int = route["ids"][(i + 1) % line.size()]
-		if tracks.has(Vector2i(mini(a, b), maxi(a, b))):
-			dirt += line[i].distance_to(line[(i + 1) % line.size()])
-	if dirt > route["length"] * CityRules.MOST_DIRT:
-		return false
-	return _town_share(route, net, tiles) > CityRules.LEAST_TOWN
+	return true
 
 
 ## How much of a race has houses around it, or is a freeway.
@@ -695,6 +681,18 @@ func _extras() -> Dictionary:
 				ring.reverse()
 			out["parks"].append(ring))
 	out["water"] = []
+	out["unpaved"] = []
+	for key: Vector2i in _tiles:
+		var corner := Vector2(key - _net.origin) * _net.tile_size
+		for f: Array in (_tiles[key] as GeoTile).layers.get("transportation", []):
+			if f[1].get("surface", "paved" if f[1].get("class", "") != "track" else "unpaved") != "unpaved":
+				continue
+			for line: PackedVector2Array in f[2]:
+				for i in line.size() - 1:
+					var a := corner + line[i] * _net.tile_size / GeoTile.EXTENT
+					var b := corner + line[i + 1] * _net.tile_size / GeoTile.EXTENT
+					if _close(a, true) or _close(b, true):
+						out["unpaved"].append([a, b])
 	for key: Vector2i in _tiles:
 		var corner := Vector2(key - _net.origin) * _net.tile_size
 		var size := _net.tile_size / GeoTile.EXTENT

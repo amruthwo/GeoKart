@@ -12,6 +12,10 @@ const PAINT_WHITE := Color(0.82, 0.82, 0.8)
 const PAINT_YELLOW := Color(0.9, 0.58, 0.05)
 const PAINT_BLUE := Color(0.12, 0.33, 0.68)
 const RAIL := 0.95
+const GRAVEL := Color(0.25, 0.2, 0.14)
+const SHOULDER := Color(0.15, 0.15, 0.16)
+const DIRT := Color(0.3, 0.2, 0.125)
+const DIRT_SIDE := Color(0.23, 0.18, 0.09)
 
 const RAILS := Color(0.3, 0.31, 0.33)
 
@@ -342,6 +346,8 @@ func _build_walls() -> void:
 			_face([a + out * s - UP * 0.3, c + out * s - UP * 0.3, c + out * s + UP, a + out * s + UP], out.normalized() * s, Color(0.55, 0.5, 0.43))
 		_face([a - out + UP, c - out + UP, c + out + UP, a + out + UP], UP, CURB)
 	_build_guards()
+	_build_woods()
+	_build_stones()
 	_build_rocks()
 	for f: Array in track.real.get("fences", []):
 		var line := _bends(Vector3(f[0], 0.1, f[1]), Vector3(f[2], 0.1, f[3]))
@@ -355,7 +361,67 @@ func _build_walls() -> void:
 	_finish(true)
 
 
-## Steel guard rails beside drops.
+## Wooden fences along country roads.
+func _build_woods() -> void:
+	var wood: Color = Lands.of(track.city).get("wood", CountryView.WOOD)
+	var posts: Array[Transform3D] = []
+	var many := 0
+	for f: Array in track.real.get("woods", []):
+		var a := Vector3(f[0], f[1], f[2])
+		var c := Vector3(f[3], f[4], f[5])
+		var ahead := Vector3(c.x - a.x, 0, c.z - a.z).normalized()
+		var out := Vector3(ahead.z, 0, -ahead.x)
+		for low: float in [0.42, 0.86]:
+			for s: float in [0.0, 1.0]:
+				var off := out * (0.08 * s)
+				_face([a + off + UP * low, c + off + UP * low, c + off + UP * (low + 0.17), a + off + UP * (low + 0.17)], out if s else -out, wood, 0.0, 0.6)
+			_face([a + UP * (low + 0.17), c + UP * (low + 0.17), c + out * 0.08 + UP * (low + 0.17), a + out * 0.08 + UP * (low + 0.17)], UP, wood * 1.4, 0.0, 0.6)
+		var gaps := maxi(roundi(a.distance_to(c) / 2.6), 1)
+		for k in gaps:
+			posts.append(Transform3D(Basis(out, UP, -ahead), a.lerp(c, (k + 0.5) / gaps) + out * 0.14 + UP * 0.35))
+		many += 1
+		if many % 400 == 0:
+			_finish(true)
+			_dirty()
+	if not posts.is_empty():
+		var box := BoxMesh.new()
+		box.size = Vector3(0.16, 1.5, 0.16)
+		box.material = _flat_material(wood * 1.2)
+		_multimesh(box, posts, Vector3.ZERO)
+
+
+## Rows of rough rocks below hillsides, and the dry stone walls of old countries.
+func _build_stones() -> void:
+	var tone: Color = Lands.of(track.city)["rock"] * 0.85
+	# The same spot looks the same from both pieces that meet there.
+	var cut := func(p: Vector3, out: Vector3) -> Array:
+		var seed := hash(Vector2i(roundi(p.x * 4.0), roundi(p.z * 4.0)))
+		var high := 0.55 + 0.6 * _luck(seed, 1)
+		var back := (_luck(seed, 2) - 0.5) * 0.3
+		return [p + out * (back - 0.35) - UP * 0.3, p + out * (back - 0.22) + UP * high * 0.8, p + out * (back + 0.2) + UP * high, p + out * (back + 0.6) - UP * 0.3]
+	var many := 0
+	for f: Array in track.real.get("stones", []):
+		var a := Vector3(f[0], f[1], f[2])
+		var c := Vector3(f[3], f[4], f[5])
+		var out := Vector3(c.z - a.z, 0, -(c.x - a.x)).normalized()
+		var parts := maxi(roundi(a.distance_to(c) / 1.3), 1)
+		var last: Array = cut.call(a, out)
+		for k in parts:
+			var next: Array = cut.call(a.lerp(c, (k + 1.0) / parts), out)
+			for s in 3:
+				for three: Array in [[last[s], next[s], next[s + 1]], [last[s], next[s + 1], last[s + 1]]]:
+					var up: Vector3 = (three[1] - three[0]).cross(three[2] - three[0]).normalized()
+					if up.dot([-out, UP, out][s] + UP * 0.2) < 0.0:
+						up = -up
+					_face(three, up, tone * (0.75 + 0.45 * _luck(hash(three[0]), s)), 0.0, 1.0)
+			last = next
+		many += 1
+		if many % 400 == 0:
+			_finish(true)
+			_dirty()
+
+
+## Steel guard rails beside drops and along freeways.
 func _build_guards() -> void:
 	var posts: Array[Transform3D] = []
 	for f: Array in track.real.get("guards", []):

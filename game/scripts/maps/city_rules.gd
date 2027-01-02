@@ -22,6 +22,7 @@ const SLOW := {"primary": 1.0, "secondary": 1.0, "tertiary": 1.0, "pedestrian": 
 # --- 3. Turns
 const TIGHTEST := 16.0              ## radius: a street's own bends are never tighter than this
 const SWEEPING := 24.0              ## and where no houses are around, not even corners are tighter than this
+const HAIRPIN := 15.0                ## and hairpins on a mountain, where the road would be lost otherwise
 const WALL_ROOM := 4.5              ## between the race line and walls
 
 # --- 4. Widths, always from the middle of the street
@@ -37,6 +38,7 @@ const STEEP := 0.24                 ## the race between corners, unless a city h
 const SIDE_STEEP := 0.32            ## side streets
 const STEEPEST := 0.3               ## no street is this steep: measured heights are wrong there
 const GENTLE := 0.15                ## country roads, where they can
+const HAIRPIN_STEEP := 0.04         ## in the turn of a hairpin
 const STEEPEST_RACE := 0.38         ## between level corners
 const STRAIGHT_LEVEL := 1.5         ## how much of a side street belongs to a level crossing
 const LEAN_LEVEL := 7.0             ## the same where streets slope through their crossings

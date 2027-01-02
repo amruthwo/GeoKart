@@ -406,6 +406,23 @@ func _open_bends(pts: PackedVector2Array) -> PackedVector2Array:
 	return pts
 
 
+func _mostly_free(c: CityGround.Street) -> bool:
+	var free := 0
+	for k in 20:
+		free += int(_free_around(c.at(c.long * (k + 0.5) / 20.0)))
+	return free >= 12
+
+
+## How far along a winding road this spot is: on the leg it belongs to, not the closest one.
+static func _beside_on(road: CityGround.Street, about: float, p: Vector2) -> float:
+	var best := about
+	for k in range(-15, 16):
+		var s := clampf(about + k * 4.0, 1.0, road.long - 1.0)
+		if road.at(s).distance_to(p) < road.at(best).distance_to(p):
+			best = s
+	return best
+
+
 func _smooth_route(_n: int) -> void:
 	var first := PackedInt32Array()
 	for i in range(int(_open), _route.size()):
@@ -448,12 +465,18 @@ func _smooth_route(_n: int) -> void:
 		for k in n + 1:
 			pts.append(from.lerp(to, float(k) / n) + Vector2(xs[k + n], ys[k + n]))
 		calm.set_line(_open_bends(_keep_zigzags(whole, pts)))
+		# A road full of hairpins came out as a straight line down the mountain. They open up instead.
+		var winds := calm.long < whole.long * 0.87 and whole.long - calm.long > 80.0 and _mostly_free(whole)
+		if winds:
+			calm.set_line(Switchbacks.open(whole.line, HAIRPIN, LEAST_RACE * 2.0 + 9.0))
 		var s := 0.0
 		var old := 0.0
 		for r: Array in some:
 			var c: Chain = r[0]
 			old += c.long
-			var e := calm.long if r == some[-1] else maxf(calm.project(whole.at(old)), s + 1.0)
+			var e := calm.long
+			if r != some[-1]:
+				e = maxf(_beside_on(calm, old / whole.long * calm.long, whole.at(old)) if winds else calm.project(whole.at(old)), s + 1.0)
 			var line := PackedVector2Array([calm.at(s)])
 			for k in calm.line.size():
 				if calm.runs[k] > s + 0.05 and calm.runs[k] < e - 0.05:

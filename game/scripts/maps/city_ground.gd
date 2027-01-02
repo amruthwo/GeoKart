@@ -7,6 +7,7 @@ extends RefCounted
 ## which browsers need. Tiles that would hold a hole are split in two.
 
 enum { ROAD, WALK, CURB, GRASS, YARD, WATER }
+enum { TOWN, COUNTRY, FREEWAY, DIRT }      ## looks. Whatever lies in open country has the second one unless it's a freeway or dirt
 const DRY := 0.7            ## piers and shores stay above the sea, whatever was measured there
 
 const TILE := 12.0
@@ -40,6 +41,7 @@ class Street:
 	var deck := false                   ## a bridge: the land and other streets go on below it
 	var butt := 0                       ## which ends lead onto a bridge: 1 the first, 2 the last, 3 both
 	var buried := Vector2.ZERO          ## how much of a bridge at both ends runs into a hill
+	var look := 0                       ## TOWN, FREEWAY or DIRT
 	var apart: bool:                    ## has a surface of its own, away from the ground
 		get:
 			return tunnel or deck
@@ -120,6 +122,7 @@ var route := PackedVector2Array()   ## the lap; the surface reaches this far fro
 var seen := 135.0
 var parks: Array[PackedVector2Array] = []
 var arches := []           ## [middle, how close]: steel arches carry the bridges here, so they need no pillars
+var dressed := false       ## whether streets look different out of town. Cities made before 0.4.1 have sidewalks everywhere
 var wild := {}             ## squares of open country, where grass takes the place of paving
 var _park_bits := {}
 var _park_boxes: Array[Rect2] = []
@@ -301,6 +304,34 @@ func _note_ends() -> void:
 					_strip_ends.get_or_add(Vector2i(x, y), []).append([s, v, s.at(v), on, side, climb])
 
 
+const LOOK_CELL := 3.0
+
+
+## Which squares of a few meters belong to freeways and dirt roads, up to this far past their edge.
+func looks(past := 0.5) -> Dictionary:
+	var out := {}
+	# The race comes last, so side streets never spill onto it.
+	for s: Street in streets.filter(func(o: Street) -> bool: return not o.race) + streets.filter(func(o: Street) -> bool: return o.race):
+		if s.look == TOWN and (not s.race or out.is_empty()):
+			continue
+		var wide := ceili((s.row + past) / LOOK_CELL * 1.5)
+		for k in ceili(s.long / 2.0) + 1:
+			var v := minf(k * 2.0, s.long)
+			var mid := s.at(v)
+			var side := s.side(v)
+			for m in range(-wide, wide + 1):
+				var c := Vector2i(((mid + side * (s.row + past) * m / wide) / LOOK_CELL).floor())
+				if s.look:
+					out[c] = s.look
+				else:
+					out.erase(c)
+	return out
+
+
+func look_at(p: Vector2, known: Dictionary) -> int:
+	return known.get(Vector2i((p / LOOK_CELL).floor()), COUNTRY if wild.has(Vector2i((p / (TILE * 4.0)).floor())) else TOWN)
+
+
 ## Everything needed to build the surface again, small enough to keep in a track.
 func pack() -> Dictionary:
 	var some := []
@@ -313,6 +344,8 @@ func pack() -> Dictionary:
 			some[-1]["deck"] = 1
 		if s.butt:
 			some[-1]["butt"] = s.butt
+		if s.look:
+			some[-1]["look"] = s.look
 		if not s.cant.is_empty():
 			some[-1]["cant"] = Array(s.cant).map(func(f: float) -> float: return snappedf(f, 0.001))
 	var crossings := {}
@@ -336,7 +369,7 @@ func pack() -> Dictionary:
 	var country := []
 	for c: Vector2i in wild:
 		country.append_array([c.x, c.y])
-	return {"streets": some, "arches": arches.map(func(a: Array) -> Array: return [a[0].x, a[0].y, a[1]]), "wild": country, "crossings": discs, "parks": parks.map(_flat), "route": _flat(route), "seen": seen, "blend": blend,
+	return {"dressed": int(dressed), "streets": some, "arches": arches.map(func(a: Array) -> Array: return [a[0].x, a[0].y, a[1]]), "wild": country, "crossings": discs, "parks": parks.map(_flat), "route": _flat(route), "seen": seen, "blend": blend,
 		"water": waters.map(func(w: Array) -> Array: return [_flat(w[0]), snappedf(w[1], 0.01)]),
 		"land": {"x": land_from.x + from.x * land_cell, "z": land_from.y + from.y * land_cell, "cell": land_cell, "cols": to.x - from.x + 1, "h": heights}}
 
@@ -351,6 +384,7 @@ static func unpack(d: Dictionary) -> CityGround:
 		s.tunnel = c.has("tunnel")
 		s.deck = c.has("deck")
 		s.butt = int(c.get("butt", 0))
+		s.look = int(c.get("look", 0))
 		s.cant = PackedFloat32Array(c.get("cant", []))
 		s.race = bool(c["race"])
 	for c: Array in d["crossings"]:
@@ -364,6 +398,7 @@ static func unpack(d: Dictionary) -> CityGround:
 	var country: Array = d.get("wild", [])
 	for i in range(0, country.size(), 2):
 		g.wild[Vector2i(country[i], country[i + 1])] = true
+	g.dressed = bool(d.get("dressed", 0))
 	g.route = _line(d["route"])
 	g.seen = d["seen"]
 	g.blend = d["blend"]

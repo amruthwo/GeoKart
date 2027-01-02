@@ -55,6 +55,12 @@ func recall() -> Array:
 ## The paint lies in the same pieces.
 static func cut(ground: CityGround, paint: Array, spread := false) -> Array:
 	const TONES: Array[Color] = [RealView.ASPHALT, RealView.WALK, RealView.CURB, RealView.GRASS, Color(0.3, 0.29, 0.27)]
+	# Out of town, sidewalks are gravel, along a freeway asphalt, and dirt roads are dirt.
+	const ROADS: Array[Color] = [RealView.ASPHALT, RealView.ASPHALT, RealView.ASPHALT, RealView.DIRT]
+	const SIDES: Array[Color] = [RealView.WALK, RealView.GRAVEL, RealView.SHOULDER, RealView.DIRT_SIDE]
+	const EDGES: Array[Color] = [RealView.CURB, RealView.GRAVEL, RealView.SHOULDER, RealView.DIRT_SIDE]
+	var known_looks := ground.looks() if ground.dressed else {}
+	var plain := not ground.dressed or known_looks.is_empty() and ground.wild.is_empty()
 	var squares := {}
 	for kind in CityGround.WATER:
 		var spots: PackedVector3Array = ground.spots[kind]
@@ -82,6 +88,15 @@ static func cut(ground: CityGround, paint: Array, spread := false) -> Array:
 				var tones := PackedColorArray()
 				tones.resize(i - from)
 				tones.fill(TONES[kind])
+				if not plain and kind <= CityGround.CURB:
+					var by_look: Array[Color] = [ROADS, SIDES, EDGES][kind]
+					for t in range(0, i - from, 3):
+						var mid := (spots[from + t] + spots[from + t + 1] + spots[from + t + 2]) / 3.0
+						var look := ground.look_at(Vector2(mid.x, mid.z), known_looks)
+						if look:
+							tones[t] = by_look[look]
+							tones[t + 1] = by_look[look]
+							tones[t + 2] = by_look[look]
 				into[2].append_array(tones)
 			run_key = key
 			from = i

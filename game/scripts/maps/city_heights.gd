@@ -293,23 +293,31 @@ func _lean_race() -> Dictionary:
 			land[k] = minf(land[k], land[_after(k, count)] + STEEPEST * gap)
 	# Country roads follow the hillside gently. What was measured there also holds the slopes above and below them.
 	var rural := PackedByteArray()
+	var spots := PackedVector2Array()
 	i = 0
 	for k in count:
 		while i < _route.size() - 1 and begins[i + 1] <= k * gap:
 			i += 1
 		var c: Chain = _route[i][0]
 		var s := k * gap - begins[i]
-		rural.append(int(not c.apart and _in_country(c.at(s if _route[i][1] else c.long - s))))
+		spots.append(c.at(s if _route[i][1] else c.long - s))
+		rural.append(int(not c.apart and _in_country(spots[-1])))
 	if rural.has(1):
+		# Hairpins are almost level, and the straights between them climb: the inside of the turn is so much shorter
+		# that it would be a wall otherwise.
+		var steepest := PackedFloat32Array()
+		for k in count:
+			var bend := absf((spots[k] - spots[_around(k - 6, count)]).angle_to(spots[_around(k + 6, count)] - spots[k]))
+			steepest.append((lerpf(GENTLE, HAIRPIN_STEEP, smoothstep(0.17, 0.3, bend)) if rural[k] else STEEPEST) * gap)
 		var high := land.duplicate()
 		var low := land.duplicate()
 		for turn in 2:
 			for k in count:
-				var most := (GENTLE if rural[k] else STEEPEST) * gap
+				var most := steepest[k]
 				low[k] = minf(low[k], low[_around(k - 1, count)] + most)
 				high[k] = maxf(high[k], high[_around(k - 1, count)] - most)
 			for k in range(count - 1, -1, -1):
-				var most := (GENTLE if rural[k] else STEEPEST) * gap
+				var most := steepest[k]
 				low[k] = minf(low[k], low[_after(k, count)] + most)
 				high[k] = maxf(high[k], high[_after(k, count)] - most)
 		for k in count:
@@ -825,17 +833,17 @@ func _dig_decks(_n: int) -> void:
 			s += 4.0
 
 
-## Out in the country, bends lean toward their inside. Where other streets meet the race it's level, so they fit together.
+## Bends lean toward their inside, less so in town. Where other streets meet the race it's level, so they fit together.
 func _bank_race(_n: int) -> void:
 	const STEP := 2.0
 	const REACH := 4        # steps on both sides that tell how sharp the bend is
 	const EASE := 26.0
 	const PER_BEND := 8.0    # life-size bends are wider than those of the smaller tracks Track leans by itself
-	if ground.wild.is_empty():
-		return
+	const IN_TOWN := 0.6     # houses stand right beside the road there
 	var spots: Array = []       # [street, how far along it, whether it's driven from its start]
 	var at := PackedVector2Array()
 	var level := PackedByteArray()
+	var most := PackedFloat32Array()
 	for r: Array in _route:
 		var c: Chain = r[0]
 		var many := maxi(int(c.long / STEP), 2)
@@ -846,17 +854,32 @@ func _bank_race(_n: int) -> void:
 			spots.append([c, s, r[1]])
 			at.append(c.at(s))
 			var room := func(e: int) -> float: return c.level[e] if (_at[c.a if e == 0 else c.b] as Array).size() > 2 or _turns.has(c.a if e == 0 else c.b) else 0.0
-			level.append(int(c.apart or s < room.call(0) + 1.0 and room.call(0) > 0.0 or s > c.long - room.call(1) - 1.0 and room.call(1) > 0.0 or not _in_country(at[-1])))
+			level.append(int(c.apart or s < room.call(0) + 1.0 and room.call(0) > 0.0 or s > c.long - room.call(1) - 1.0 and room.call(1) > 0.0))
+			most.append(Track.MAX_BANK * (1.0 if _in_country(at[-1]) else IN_TOWN))
 	var n := at.size()
 	if n < 40:
 		return
+	# Nor does it lean where another street runs close beside it: the two would end up at different heights.
+	const ROOM := 3.0
+	var beside := Squares.new(16.0)
+	for o in _chains:
+		for k in int(o.long / 6.0) + 1:
+			var p := o.at(k * 6.0)
+			beside.put(Rect2(p, Vector2.ZERO).grow(o.row + ROOM), [o, p])
+	for i in n:
+		var c: Chain = spots[i][0]
+		for e: Array in beside.around(Rect2(at[i], Vector2.ZERO).grow(c.row)) if not level[i] else []:
+			var o: Chain = e[0]
+			if o != c and not (o.race and (o.a in [c.a, c.b] or o.b in [c.a, c.b])) and at[i].distance_to(e[1]) < c.row + o.row + ROOM:
+				level[i] = 1
+				break
 	var bends := PackedFloat32Array()
 	for i in n:
 		var one := at[i] - at[_around(i - REACH, n)]
 		var two := at[_around(i + REACH, n)] - at[i]
 		# To the left is above zero, and there the right side goes up.
 		var bend := -one.angle_to(two) if one.length() > 0.5 and two.length() > 0.5 else 0.0
-		bends.append(clampf(bend / (REACH * STEP) * PER_BEND, -Track.MAX_BANK, Track.MAX_BANK))
+		bends.append(clampf(bend / (REACH * STEP) * PER_BEND, -most[i], most[i]))
 	for turn in 3:
 		var sum := 0.0
 		var soft := PackedFloat32Array()

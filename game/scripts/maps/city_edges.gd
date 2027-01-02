@@ -182,7 +182,7 @@ func _dress_slopes(_n: int) -> void:
 				from = k
 		for k in row.size():
 			if drops[k] and drops[k + 1]:
-				_guards.append(row[k])
+				_kinds_of_edge[_edge_key(row[k])] = "guards"
 		var k := 0
 		while k < rocks.size():
 			var end := k
@@ -191,6 +191,67 @@ func _dress_slopes(_n: int) -> void:
 			if end - k >= 3:
 				_cut_rock(rocks.slice(k, end))
 			k = end + 1
+
+
+static func _edge_key(w: Array) -> Vector4:
+	return Vector4(w[0], w[2], w[3], w[5])
+
+
+## What kind of road each of the race's streets is. Bridges and short links take after the street before them.
+func _find_looks(_n: int) -> void:
+	ground.dressed = true
+	for c in _chains:
+		c.look = CityGround.FREEWAY if c.kind == "motorway" else CityGround.DIRT if _unpaved(c) else CityGround.TOWN
+	for turn in 2:
+		for i in _route.size():
+			var c: Chain = _route[i][0]
+			var before: Chain = _route[_around(i - 1, _route.size())][0]
+			var after: Chain = _route[_after(i, _route.size())][0]
+			if c.look == CityGround.TOWN and (c.apart or c.long < 30.0) and before != c and after != c and CityGround.FREEWAY in [before.look, after.look]:
+				c.look = CityGround.FREEWAY
+
+
+## Whether most of a street runs along pieces the map calls unpaved.
+func _unpaved(c: Chain) -> bool:
+	var rough: Array = _extra.get("unpaved", [])
+	if rough.is_empty():
+		return c.kind == "track"
+	if _rough_near == null:
+		_rough_near = Squares.new(24.0)
+		for i in rough.size():
+			_rough_near.put(Rect2(rough[i][0], Vector2.ZERO).expand(rough[i][1]).grow(6.0), rough[i])
+	var on := 0
+	for k in 5:
+		var p := c.at(c.long * (k + 0.5) / 5.0)
+		for r: Array in _rough_near.around(Rect2(p, Vector2.ZERO)):
+			if Geometry2D.get_closest_point_to_segment(p, r[0], r[1]).distance_to(p) < 5.0:
+				on += 1
+				break
+	return on >= 3
+
+
+## Out of town no concrete stands beside the road: steel along freeways, rocks below hillsides and where people build
+## walls of them, and wooden fences everywhere else.
+func _dress_edges(_n: int) -> void:
+	var known := ground.looks(3.0)
+	var stony: bool = "stonewall" in Region.kit(place["region"]).get("fields", [])
+	for w: Array in _fences:
+		var a := Vector2(w[0], w[2])
+		var b := Vector2(w[3], w[5])
+		var mid := (a + b) / 2.0
+		var look := ground.look_at(mid, known)
+		if look == CityGround.TOWN or _kinds_of_edge.has(_edge_key(w)):
+			continue
+		if look == CityGround.FREEWAY:
+			_kinds_of_edge[_edge_key(w)] = "guards"
+			continue
+		var out_to := Vector2(b.y - a.y, a.x - b.x).normalized()
+		var climbs := ground.ground(mid + out_to * 6.0) - ground.ground(mid) > 1.0
+		_kinds_of_edge[_edge_key(w)] = "stones" if climbs or stony else "woods"
+
+
+func _edges_of(kind: String) -> Array:
+	return _fences.filter(func(w: Array) -> bool: return _kinds_of_edge.get(_edge_key(w), "walls") == kind)
 
 
 ## One rock face. It gets lower toward both ends, until it's gone.

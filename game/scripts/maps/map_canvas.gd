@@ -146,6 +146,15 @@ func _screen_line(places: Array[Array]) -> PackedVector2Array:
 	return out
 
 
+## The stop whose pin is at this place on the map, or -1.
+func pin_at(x: float, y: float) -> int:
+	var at := to_screen(x, y)
+	for i in range(stops.size() - 1, -1, -1):
+		if (to_screen(stops[i][0], stops[i][1]) - Vector2(0, 40)).distance_to(at) < 30.0:
+			return i
+	return -1
+
+
 func _draw_over() -> void:
 	_draw_names()
 	var line := _screen_line(route)

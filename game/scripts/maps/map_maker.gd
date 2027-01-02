@@ -7,7 +7,7 @@ signal race_pressed(id: String)
 
 enum Way { A_TO_B, STOPS, DRAW }
 const WAY_NAMES: Array[String] = ["A TO B", "STOPS", "DRAW"]
-const HINTS: Array[String] = ["TAP A START, THEN A FINISH", "TAP PLACES TO DRIVE THROUGH. WE'LL FIND THE WAY ROUND", "DRAG A FINGER ALONG THE STREETS. END WHERE YOU STARTED FOR A LOOP"]
+const HINTS: Array[String] = ["TAP A START, THEN A FINISH. TAP AGAIN TO STEER THE ROUTE", "TAP PLACES TO DRIVE THROUGH. WE'LL FIND THE WAY ROUND", "DRAG A FINGER ALONG THE STREETS. END WHERE YOU STARTED FOR A LOOP"]
 const PAD_HINTS: Array[String] = ["A: MARK THE START, THEN THE FINISH", "A: ADD A STOP. WE'LL FIND THE WAY ROUND", "HOLD A AND MOVE ALONG THE STREETS. END WHERE YOU STARTED FOR A LOOP"]
 const LOOKS: Array[String] = ["day", "sunset", "night"]
 const RED := Color(0.95, 0.25, 0.4)
@@ -31,6 +31,7 @@ var _hint := ""
 var _hint_until := 0
 var _place := ""
 var _stops: Array[Array] = []
+var _past: Array = []       ## the stops before each tap, for undo
 var _line: Array = []          ## what was drawn, thinned out
 var _net: RoadNet
 const SCENERY := 400.0      ## meters around a city race that need a map
@@ -304,7 +305,7 @@ func set_way(value: Way) -> void:
 	# Places already marked still count when going between A to B and stops.
 	var keep: Array[Array] = []
 	if value != Way.DRAW and way != Way.DRAW:
-		keep.assign(_stops if value == Way.STOPS or _stops.size() < 3 else [_stops[0], _stops[-1]])
+		keep.assign(_stops)
 	way = value
 	canvas.drawing = way == Way.DRAW
 	clear()
@@ -316,6 +317,7 @@ func set_way(value: Way) -> void:
 
 func clear() -> void:
 	_stops.clear()
+	_past.clear()
 	_line.clear()
 	_forget()
 
@@ -324,7 +326,10 @@ func undo() -> void:
 	if way == Way.DRAW:
 		_line.clear()
 	else:
-		_stops.pop_back()
+		if _past.is_empty():
+			_stops.pop_back()
+		else:
+			_stops.assign(_past.pop_back())
 	_forget()
 	_plan()
 
@@ -348,14 +353,36 @@ func _tap(px: float, py: float) -> void:
 		canvas.fly(px, py, 13.5)
 		_say("ZOOM IN TO PICK A STREET")
 		return
-	if way == Way.A_TO_B and _stops.size() == 2:
-		_stops.pop_back()
-	if _stops.size() >= 12:
+	var pin := canvas.pin_at(px, py)
+	if pin < 0 and _stops.size() >= 12:
 		_say("THAT'S PLENTY OF STOPS")
 		return
-	_stops.append([px, py])
+	_past.append(_stops.duplicate())
+	if pin >= 0:
+		_stops.remove_at(pin)
+	else:
+		_stops.insert(_place_for([px, py], _stops) if way == Way.A_TO_B else _stops.size(), [px, py])
 	_forget()
 	_plan()
+
+
+## Where a new stop belongs on the way from A to B: between the two it's the smallest detour for, or past either end.
+static func _place_for(at: Array, stops: Array) -> int:
+	if stops.size() < 2:
+		return stops.size()
+	var p := Vector2(at[0], at[1])
+	var spots := stops.map(func(s: Array) -> Vector2: return Vector2(s[0], s[1]))
+	var place := stops.size()
+	var least: float = p.distance_to(spots[-1])
+	if p.distance_to(spots[0]) < least:
+		place = 0
+		least = p.distance_to(spots[0])
+	for i in range(1, stops.size()):
+		var detour: float = spots[i - 1].distance_to(p) + p.distance_to(spots[i]) - spots[i - 1].distance_to(spots[i])
+		if detour < least:
+			place = i
+			least = detour
+	return place
 
 
 func _draw_done(line: Array) -> void:

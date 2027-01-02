@@ -93,7 +93,7 @@ func _paint_height(c: Chain, s: float, p: Vector2) -> float:
 
 func _paint_street(i: int) -> void:
 	var c := _chains[i]
-	if c.half < 3.4:
+	if c.half < 3.4 or c.look == CityGround.DIRT:
 		return
 	var rules := _road_rules()
 	var keep := -1.0 if rules["left"] else 1.0
@@ -106,7 +106,10 @@ func _paint_street(i: int) -> void:
 		# A crosswalk partly on the race, where a street joins at a sharp angle, is left out.
 		var clear := c.race or not [0.0, 2.0, 4.4].any(func(on: float) -> bool: return [-c.half, 0.0, c.half].any(
 				func(off: float) -> bool: return ground.on_race(c.at(from + way * (s + on)) + c.side(from + way * (s + on)) * off, 0.3)))
-		if many > 2 and s + 7.0 < c.long / 2.0 and clear:
+		# Nobody paints crosswalks out of town, nor across a freeway.
+		if c.look == CityGround.FREEWAY or _in_country(_spot[c.a if e == 0 else c.b]):
+			ends.append(0.0 if c.look == CityGround.FREEWAY and many < 3 else s)
+		elif many > 2 and s + 7.0 < c.long / 2.0 and clear:
 			var bars := int(c.half * 2.0 / 1.3)
 			if rules["cross"] == "zebra":
 				for k in bars:
@@ -133,6 +136,9 @@ func _paint_street(i: int) -> void:
 	var b := c.long - ends[1]
 	if b - a < 6.0 or not _close_to_lap(c, 110.0):
 		return
+	if c.look == CityGround.FREEWAY:
+		_paint_freeway(c, a, b)
+		return
 	if c.half > 4.6 and rules["solid"]:
 		for off: float in [-0.17, 0.17]:
 			_stroke(1, 0.13, c, a, off, b, off)
@@ -156,6 +162,25 @@ func _paint_street(i: int) -> void:
 	elif rules["curb"]:
 		for off: float in [0.55 - c.half, 0.3 - c.half, c.half - 0.3, c.half - 0.55]:
 			_stroke(4, 0.09, c, a, off, b, off)
+
+
+## Lanes all in one direction: dashes between them, and lines along both shoulders. The one on the inside is yellow
+## where the map's streets have yellow lines.
+func _paint_freeway(c: Chain, a: float, b: float) -> void:
+	const LANE := 3.9
+	var edge := c.half - 0.5
+	var inside := -1.0 if not _road_rules()["left"] else 1.0      # side() points to the right of whoever comes from the start
+	if c.race and not _route.any(func(r: Array) -> bool: return r[0] == c and r[1]):
+		inside = -inside
+	_stroke(1, 0.18, c, a, edge * inside, b, edge * inside)
+	_stroke(0, 0.18, c, a, -edge * inside, b, -edge * inside)
+	var lanes := maxi(roundi(edge * 2.0 / LANE), 1)
+	# In step along the whole road, whatever pieces it's made of.
+	var q := ceilf(a / 12.0) * 12.0
+	while q + 3.0 < b:
+		for k in range(1, lanes):
+			_stroke(0, 0.15, c, q, edge * (2.0 * k / lanes - 1.0), q + 3.0, edge * (2.0 * k / lanes - 1.0))
+		q += 12.0
 
 
 func _road_rules() -> Dictionary:
@@ -225,7 +250,7 @@ func _hang_signals(_n: int) -> void:
 		for o: Chain in _at[n]:
 			if o.name != "" and o.name != c.name and o.row > 7.0 and (wide == null or o.row > wide.row):
 				wide = o
-		if wide == null or (_at[n] as Array).size() < 3:
+		if wide == null or (_at[n] as Array).size() < 3 or c.look == CityGround.FREEWAY or _in_country(_spot[n]):
 			continue
 		var line := _ordered(r)
 		var u := (line[-1] - line[-2]).normalized()
@@ -251,7 +276,7 @@ func _hang_signals(_n: int) -> void:
 
 func _line_street(i: int) -> void:
 	var c := _chains[i]
-	if c.half < 4.5 or c.apart or not _close_to_lap(c, 90.0):
+	if c.half < 4.5 or c.apart or c.look == CityGround.DIRT or not _close_to_lap(c, 90.0):
 		return
 	var k := 0
 	var s := c.level.x + 3.0
@@ -262,6 +287,8 @@ func _line_street(i: int) -> void:
 			if _in_country(p) or (ground.on_race(p, 0.4) if not c.race else _on_pavement(p, c)):
 				continue     # where streets fork or turn, one's sidewalk can lie on the other
 			var turn := (k + int(m > 0.0)) % 3
+			if c.look == CityGround.FREEWAY and (turn != 0 or k % 2):
+				continue     # only lamps, far apart
 			var thing := _stop_at(p) if c.race and turn == 2 else ""
 			if turn == 0:
 				_lamps.append([_r(p.x), _r(p.y), _r(m * side.x, 0.001), _r(m * side.y, 0.001), _r(c.rise(s))])
@@ -271,7 +298,7 @@ func _line_street(i: int) -> void:
 				_props.append([thing if thing != "" else _furniture()[_rng.randi() % _furniture().size()], _r(p.x), _r(p.y), _r(atan2(-m * side.x, -m * side.y)), _r(c.rise(s))])
 		k += 1
 		s += 13.0
-	if c.race:
+	if c.race or c.look == CityGround.FREEWAY:
 		return
 	s = 3.0
 	while s < c.long - 3.0:
