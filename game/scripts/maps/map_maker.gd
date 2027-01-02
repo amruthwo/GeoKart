@@ -499,7 +499,7 @@ func _find_way(keys: Array[Vector2i], turn := REACHES.size() - 1, grown := false
 	found["city"] = false
 	# City streets are as large as life, and keep away from tunnels and corners that turn back on themselves.
 	var streets := _net.route(stops, loop, trace, true)
-	if (streets.has("error") or not CityTiles.suits(streets, _net, _tiles_here())) and (not loop or RoadNet._awkward(found).size() < 3):
+	if (streets.has("error") or (streets["missed"] as Array).size() > (found["missed"] as Array).size() or not CityTiles.suits(streets, _net, _tiles_here())) and (not loop or RoadNet._awkward(found).size() < 3):
 		# That can be a very long way round, or a long tunnel under a pass. The plain way does as well when almost nothing
 		# is wrong with it. From A to B hairpins are welcome, too.
 		streets = found.duplicate()

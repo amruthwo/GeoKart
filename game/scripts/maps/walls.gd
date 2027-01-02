@@ -28,7 +28,7 @@ const LOOK := {
 	"main": PLASTER, "other": PLASTER, "other_share": 0.0, "upper": -1, "upper_share": 1.0, "upper_color": DARK, "upper_tint": 0.0,
 	"bay": 2.7, "half": 0.5, "low": 0.75, "high": 2.2, "arch": 0, "cols": 2.0, "rows": 2.0, "attic": false, "deep": 0.6, "skip": 0.08,
 	"trim": WHITE, "trim_w": 0.1, "sash": WHITE, "hood": 0.0, "quoins": 0.0, "grille": 0.0, "shutters": 0.0,
-	"doors": 0.4, "shops": 0.32, "garages": 0.0, "door_arch": 0, "plinth": 0.0, "plinth_color": Color(0.6, 0.57, 0.52), "plinth_mix": 0.0,
+	"doors": 0.4, "shops": 0.32, "garages": 0.0, "drives": 0.0, "door_arch": 0, "plinth": 0.0, "plinth_color": Color(0.6, 0.57, 0.52), "plinth_mix": 0.0,
 	"crown": 0, "roofing": 0, "age": 0.3, "vines": 0.0, "bloom": Color(0.88, 0.3, 0.58),
 	"paint": [Color(0.24, 0.42, 0.36), Color(0.5, 0.26, 0.2), Color(0.28, 0.36, 0.5), Color(0.45, 0.32, 0.22)],
 }
@@ -59,13 +59,13 @@ const KITS := {
 		"paint": [Color(0.18, 0.5, 0.42), Color(0.62, 0.34, 0.2), Color(0.2, 0.44, 0.62), Color(0.85, 0.62, 0.24)]},
 	"latin": {"half": 0.46, "low": 0.45, "high": 2.25, "grille": 0.75, "trim_w": 0.14, "plinth": 0.9, "plinth_mix": 0.9, "plinth_color": Color(0.66, 0.42, 0.36), "crown": 2, "age": 0.4, "shops": 0.25, "doors": 0.45, "balcony": "iron", "balconies": 0.14, "flowers": 0.08, "vines": 0.1, "awnings": 0.08,
 		"paint": [Color(0.42, 0.26, 0.16), Color(0.18, 0.38, 0.5), Color(0.2, 0.44, 0.3), Color(0.55, 0.2, 0.16)]},
-	"southwest": {"main": MUD, "half": 0.42, "low": 0.95, "high": 2.0, "skip": 0.32, "trim": Color(0.5, 0.36, 0.25), "trim_w": 0.08, "sash": Color(0.2, 0.55, 0.56), "beams": 0.75, "porches": 0.4, "awnings": 0.05, "shops": 0.25, "age": 0.35,
+	"southwest": {"drives": 0.25, "main": MUD, "half": 0.42, "low": 0.95, "high": 2.0, "skip": 0.32, "trim": Color(0.5, 0.36, 0.25), "trim_w": 0.08, "sash": Color(0.2, 0.55, 0.56), "beams": 0.75, "porches": 0.4, "awnings": 0.05, "shops": 0.25, "age": 0.35,
 		"paint": [Color(0.16, 0.52, 0.54), Color(0.48, 0.3, 0.2), Color(0.66, 0.26, 0.18), Color(0.2, 0.4, 0.55)]},
-	"mountainwest": {"main": BOARDS, "other": BRICK, "other_share": 0.4, "half": 0.45, "low": 0.7, "trim_w": 0.1, "crown": 1, "shops": 0.5, "doors": 0.25, "porches": 0.45, "boards": 0.75, "awnings": 0.12, "roofing": 2, "ends": 0.5, "age": 0.3},
-	"america": {"main": BRICK, "other": BOARDS, "other_share": 0.35, "half": 0.46, "low": 0.65, "hood": 0.75, "crown": 1, "cornices": true, "shops": 0.55, "doors": 0.25, "awnings": 0.35, "boards": 0.7, "roofing": 1, "age": 0.2,
+	"mountainwest": {"drives": 0.22, "main": BOARDS, "other": BRICK, "other_share": 0.4, "half": 0.45, "low": 0.7, "trim_w": 0.1, "crown": 1, "shops": 0.5, "doors": 0.25, "porches": 0.45, "boards": 0.75, "awnings": 0.12, "roofing": 2, "ends": 0.5, "age": 0.3},
+	"america": {"drives": 0.22, "main": BRICK, "other": BOARDS, "other_share": 0.35, "half": 0.46, "low": 0.65, "hood": 0.75, "crown": 1, "cornices": true, "shops": 0.55, "doors": 0.25, "awnings": 0.35, "boards": 0.7, "roofing": 1, "age": 0.2,
 		"paint": [Color(0.14, 0.3, 0.26), Color(0.5, 0.16, 0.14), Color(0.16, 0.24, 0.4), Color(0.75, 0.6, 0.35)]},
-	"pacificcoast": {"other": BOARDS, "other_share": 0.4, "half": 0.7, "low": 0.8, "high": 2.1, "rows": 1.0, "trim_w": 0.08, "garages": 0.35, "shops": 0.3, "doors": 0.2, "awnings": 0.2, "boards": 0.45, "vines": 0.15, "age": 0.15, "roofing": 1},
-	"oceania": {"main": BOARDS, "other": BRICK, "other_share": 0.4, "half": 0.55, "low": 0.7, "rows": 2.0, "trim_w": 0.09, "porches": 0.65, "shops": 0.35, "doors": 0.35, "garages": 0.1, "roofing": 2, "boards": 0.45, "awnings": 0.1, "balcony": "lace", "balconies": 0.2, "age": 0.15},
+	"pacificcoast": {"drives": 0.28, "other": BOARDS, "other_share": 0.4, "half": 0.7, "low": 0.8, "high": 2.1, "rows": 1.0, "trim_w": 0.08, "garages": 0.35, "shops": 0.3, "doors": 0.2, "awnings": 0.2, "boards": 0.45, "vines": 0.15, "age": 0.15, "roofing": 1},
+	"oceania": {"drives": 0.2, "main": BOARDS, "other": BRICK, "other_share": 0.4, "half": 0.55, "low": 0.7, "rows": 2.0, "trim_w": 0.09, "porches": 0.65, "shops": 0.35, "doors": 0.35, "garages": 0.1, "roofing": 2, "boards": 0.45, "awnings": 0.1, "balcony": "lace", "balconies": 0.2, "age": 0.15},
 }
 
 const PLACES := {

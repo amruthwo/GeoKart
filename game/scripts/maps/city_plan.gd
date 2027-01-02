@@ -53,6 +53,10 @@ var ground := CityGround.new()
 var source: RefCounted          ## whoever gives the land's heights
 var _ways: Array = []           ## [ids, points, name, kind]
 var _houses: Array = []         ## [ring, height or 0, name, mosque]
+## What people use the land for, by squares.
+enum { NOTHING, LIVING, SELLING, WORKING, TEACHING }
+const USE_CELL := 12.0
+var _town := {}
 var _extra := {}                ## "parks": rings, "trees": points, "trams": lines
 var _land: Callable
 var _sloping := true
@@ -272,6 +276,8 @@ static func _reach(angle: float, half: float) -> Vector2:
 
 ## Whether hardly any houses stand close by, so that the road can swing wide.
 func _free_around(p: Vector2) -> bool:
+	if _town_at(p) != NOTHING:
+		return false
 	const FAR := 55.0
 	if _yards.is_empty():
 		for h: Array in _houses:
@@ -354,6 +360,55 @@ func _to_streets(p: Vector2) -> Vector2:
 		var d := Geometry2D.get_closest_point_to_segment(p, ground._seg_a[i], ground._seg_b[i]).distance_to(p)
 		best = Vector2(minf(best.x, d - s.half), minf(best.y, d - s.row))
 	return best
+
+
+func _town_at(p: Vector2) -> int:
+	return _town.get(Vector2i((p / USE_CELL).floor()), NOTHING)
+
+
+func _read_town(_n: int) -> void:
+	_fill_squares(_extra.get("town", []), _town)
+
+
+## Fills in the squares near the race that these areas cover, row by row. Each is [what, rings].
+func _fill_squares(areas: Array, into: Dictionary) -> void:
+	if areas.is_empty():
+		return
+	var near := {}
+	for q in _lap_dots:
+		var c := Vector2i((q / USE_CELL).floor())
+		if near.has(c) and near.has(c + Vector2i(13, 13)) and near.has(c - Vector2i(13, 13)):
+			continue
+		for x in range(-13, 14):
+			for y in range(-13, 14):
+				near[c + Vector2i(x, y)] = true
+	var box := Rect2(_lap_dots[0], Vector2.ZERO)
+	for q in _lap_dots:
+		box = box.expand(q)
+	box = box.grow(14.0 * USE_CELL)
+	for use: Array in areas:
+		var low := Vector2(INF, INF)
+		var high := -low
+		for ring: PackedVector2Array in use[1]:
+			for p in ring:
+				low = low.min(p)
+				high = high.max(p)
+		if not box.intersects(Rect2(low, high - low)):
+			continue
+		for y in range(floori(maxf(low.y, box.position.y) / USE_CELL), floori(minf(high.y, box.end.y) / USE_CELL) + 1):
+			var mid := (y + 0.5) * USE_CELL
+			var hits := PackedFloat32Array()
+			for ring: PackedVector2Array in use[1]:
+				for i in ring.size():
+					var a := ring[i]
+					var b := ring[(i + 1) % ring.size()]
+					if (a.y <= mid) != (b.y <= mid):
+						hits.append(a.x + (b.x - a.x) * (mid - a.y) / (b.y - a.y))
+			hits.sort()
+			for k in range(0, hits.size() - 1, 2):
+				for x in range(ceili(maxf(hits[k], box.position.x) / USE_CELL - 0.5), floori(minf(hits[k + 1], box.end.x) / USE_CELL - 0.5) + 1):
+					if near.has(Vector2i(x, y)):
+						into[Vector2i(x, y)] = use[0]
 
 
 ## The crossing where a part of the route begins.

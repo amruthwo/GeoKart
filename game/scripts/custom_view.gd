@@ -165,8 +165,10 @@ func _add_building(st: Surfaces, b: Dictionary) -> void:
 	var dark := 0.4 if _dark() else 1.0
 	var boxy := absf(area) > size.x * size.y * 0.8
 	var style: String = _kit["roof"]
-	if _facade == "japan" and _japan_kind(b) > 1:
+	if _facade == "japan" and _japan_kind(b) > 1 or b.has("w"):
 		style = "flat"
+	elif b.has("r") and style == "flat":
+		style = "gable"
 	var pitch: float = _kit.get("pitch", 0.42 if style == "gable" else 0.28)
 	if boxy and style != "flat" and tall - float(b["b"]) < 21.0 and maxf(size.x, size.y) < 34.0:
 		var tone: Color = _kit["tiles"]

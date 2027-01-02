@@ -56,6 +56,9 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | The race only cuts across a loop that leads over other streets, on level ground. A road's own hairpin is never cut off. | The shortcut climbed a cliff (Heaven's Gate). | None yet |
 | A loop under 150 m that passes over itself is left out. | There's no room to stack two of our roads (Heaven's Gate). | None yet |
 | Legs of a hairpin road move apart 1.5 m at a time. | They jumped over each other and never came apart. | None yet |
+| Where the map marks a neighborhood, shops, industry or a school, it's town, even if no buildings are drawn. Houses go along the empty streets there. | Suburbs became farmland (Fresno). | World test, pictures |
+| Buildings of unknown height follow what the land is for: homes have one or two floors and no shops, stores and warehouses are wide, flat and low. Elsewhere, the region's usual floors. | An American suburb had city blocks with shops downstairs. | Pictures |
+| American and Australian suburbs have wide lots, lawns, garages and pitched roofs. | The ground between the houses was paved. | Pictures |
 | A bridge over the race comes down to the ground at both ends. | One beside a merge ended in the air (Ogden). | `inspect_streets.gd`: STUBS |
 | The race line keeps 4.5 m away from walls. | Computer racers follow it. | World test (*walls*, *stuck*) |
 

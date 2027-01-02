@@ -98,6 +98,7 @@ func _initialize() -> void:
 			check(ends < 30.0 if loop else ends > 300.0, "with its ends %s" % ["together" if loop else "apart"])
 	_test_bridges()
 	_test_country()
+	_test_suburb()
 	_test_traffic()
 	_test_famous()
 	var hill := CityGround.new()
@@ -324,6 +325,38 @@ func _test_country() -> void:
 	check(inward and most > 0.04 and most <= Track.MAX_BANK, "its bends lean inward (%.1f degrees)" % rad_to_deg(atan(most)))
 	check(beside < 0.005, "it's level where a street joins (%.3f)" % beside)
 	check(off < 0.2, "and it looks as it drives (%.2f m)" % off)
+
+
+## Where the map knows of a neighborhood but not of its houses, there are houses anyway, with lawns around them.
+func _test_suburb() -> void:
+	var road := PackedVector2Array()
+	var ids := PackedInt64Array()
+	for i in 61:
+		road.append(Vector2(i * 10.0, 30.0 * sin(i * 0.05)))
+		ids.append(i + 1)
+	var area := PackedVector2Array([Vector2(-50, -200), Vector2(650, -200), Vector2(650, 200), Vector2(-50, 200)])
+	var homes := [0, 0]
+	for lived: int in 2:
+		var place := {"name": "TEST", "region": "america", "sloping": true, "bare_land": true, "open": true, "ids": ids, "start": road[0]}
+		var extra := {"town": [[CityPlan.LIVING, [area]]]} if lived else {}
+		var maker := CityMaker.new(place, [[ids, road, "Road", "residential"]], [], extra, func(_p: Vector2) -> float: return 10.0)
+		while not maker.work(50.0):
+			pass
+		check(maker.problem == "" and not maker.out.is_empty(), "a street without drawn houses gets built (%s)" % maker.problem)
+		if maker.out.is_empty():
+			return
+		var clear := true
+		var low := true
+		for b: Dictionary in maker.out["city"]["buildings"]:
+			if not b.has("q"):
+				continue
+			homes[lived] += 1
+			low = low and b["h"] < 7.0
+			for k in range(0, b["p"].size(), 2):
+				clear = clear and maker._to_streets(Vector2(b["p"][k], b["p"][k + 1])).y > 0.0
+		check(clear and low, "its homes are low and off the street")
+		check(maker.ground.parks.is_empty() == (lived == 0), "lawns are only where people live")
+	check(homes[0] == 0 and homes[1] >= 20, "and homes too (%d and %d)" % homes)
 
 
 ## A race over a bridge, back under it, and a freeway above it all.

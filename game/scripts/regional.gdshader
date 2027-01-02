@@ -87,6 +87,9 @@ render_mode specular_disabled, ambient_light_disabled, diffuse_lambert, cull_dis
 #ifndef SHOPS
 #define SHOPS 0.32
 #endif
+#ifndef DRIVES
+#define DRIVES 0.0
+#endif
 #ifndef GARAGES
 #define GARAGES 0.0
 #endif
@@ -322,7 +325,8 @@ void fragment() {
 		} else {
 			float pick = hash(vec2(id.x, floor(seed * 677.0)));
 			if (UV2.x > 500.0 && pick > DOORS * 0.8) {
-				pick = 1.0;   // Homes have windows where shops would be.
+				// Homes have windows where shops would be, and some have a garage door.
+				pick = pick > 1.0 - DRIVES ? DOORS + SHOPS : 2.0;
 			}
 			if (pick < DOORS) {
 				float wide = 0.62;
@@ -341,7 +345,7 @@ void fragment() {
 				inside = mix(inside, paint * 0.95, detail * step(abs(abs(m.x) - side * 0.33), 0.03));
 				col = mix(col, inside, panes);
 				glow += inside * inside * vec3(1.0, 0.8, 0.5) * panes * 0.85;
-			} else if (pick < DOORS + SHOPS + GARAGES) {
+			} else if (pick < DOORS + SHOPS + GARAGES + step(500.0, UV2.x) * 0.001) {
 				float slats = 1.0 - 0.16 * detail * step(0.75, fract(y * 3.4));
 				col = mix(col, mix(vec3(0.86, 0.85, 0.82), paint, 0.3) * slats, box(m, vec2(-half_bay + 0.16, 0.0), vec2(half_bay - 0.16, 2.2), aa));
 			} else {

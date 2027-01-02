@@ -18,13 +18,13 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 	_level = LEAN_LEVEL if _sloping else STRAIGHT_LEVEL
 	_rng.seed = 5
 	_plan = [
-		["streets", 1, _cut_streets], ["route", 1, _find_route], ["smooth", 1, _smooth_route], ["country", 1, _find_country], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers], ["peaks", 1, _raise_peaks],
+		["streets", 1, _cut_streets], ["route", 1, _find_route], ["town", 1, _read_town], ["smooth", 1, _smooth_route], ["country", 1, _find_country], ["land frame", 1, _frame_land], ["land", -1, _keep_land], ["towers", 1, _drop_towers], ["peaks", 1, _raise_peaks],
 		["houses", -2, _read_house], ["widths", 0, _measure], ["set widths", 1, _set_widths], ["looks", 1, _find_looks],
 		["levels", 0, _set_level], ["turns", 1, _find_turns], ["clear", 0, _clear_race], ["beside", 1, _fit_beside], ["heights", 1, _set_heights],
 		["hills", 0, _find_hill], ["banks", 1, _bank_race], ["dig", 1, _dig_decks], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
-		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges], ["neon", 1, _light_up],
+		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["lots", 1, _fill_lots], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges], ["neon", 1, _light_up],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
-		["things", 0, _line_street], ["slopes", 1, _dress_slopes], ["roadsides", 1, _dress_edges], ["uses", 1, _read_uses], ["farms", 1, _farm], ["trees", 1, _plant], ["woods", 1, _grow_country], ["freeway signs", 1, _sign_freeways], ["finish", 1, _finish],
+		["things", 0, _line_street], ["slopes", 1, _dress_slopes], ["roadsides", 1, _dress_edges], ["uses", 1, _read_uses], ["farms", 1, _farm], ["trees", 1, _plant], ["woods", 1, _grow_country], ["freeway signs", 1, _sign_freeways], ["lawns", 1, _lay_lawns], ["finish", 1, _finish],
 	]
 
 

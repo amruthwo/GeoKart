@@ -541,6 +541,12 @@ func _find_country(_n: int) -> void:
 				if done.has(c):
 					continue
 				done[c] = true
+				# The map leaves the streets themselves out of its neighborhoods.
+				var lived := 0
+				for k in 8:
+					lived += int(_town_at((Vector2(c) + Vector2(0.5, 0.5)) * SIDE + Vector2.from_angle(k * TAU / 8.0) * 38.0) != NOTHING)
+				if lived >= 3:
+					continue
 				var many := 0
 				for u in range(-AROUND, AROUND + 1):
 					for v in range(-AROUND, AROUND + 1):

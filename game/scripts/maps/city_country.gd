@@ -4,7 +4,6 @@ extends CityDressing
 ## and the signs over freeways.
 
 enum { OPEN, WOODS, FIELD, BARE }
-const USE_CELL := 12.0
 const FOREST := 115.0             ## how far from the race trees grow
 const MOST_TREES := 9000       ## a long route has to share them out
 const MOST_BITS := 5000        ## so with grass and flowers
@@ -18,40 +17,7 @@ var _uses := {}                ## what the land is used for, by squares
 func _read_uses(_n: int) -> void:
 	if ground.wild.is_empty():
 		return
-	var near := {}
-	for q in _lap_dots:
-		var c := Vector2i((q / USE_CELL).floor())
-		for x in range(-11, 12):
-			for y in range(-11, 12):
-				near[c + Vector2i(x, y)] = true
-	var box := Rect2(_lap_dots[0], Vector2.ZERO)
-	for q in _lap_dots:
-		box = box.expand(q)
-	box = box.grow(12.0 * USE_CELL)
-	for use: Array in _extra.get("uses", []):
-		var low := Vector2(INF, INF)
-		var high := -low
-		for ring: PackedVector2Array in use[1]:
-			for p in ring:
-				low = low.min(p)
-				high = high.max(p)
-		if not box.intersects(Rect2(low, high - low)):
-			continue
-		for y in range(floori(maxf(low.y, box.position.y) / USE_CELL), floori(minf(high.y, box.end.y) / USE_CELL) + 1):
-			var mid := (y + 0.5) * USE_CELL
-			var hits := PackedFloat32Array()
-			for ring: PackedVector2Array in use[1]:
-				for i in ring.size():
-					var a := ring[i]
-					var b := ring[(i + 1) % ring.size()]
-					if (a.y <= mid) != (b.y <= mid):
-						hits.append(a.x + (b.x - a.x) * (mid - a.y) / (b.y - a.y))
-			hits.sort()
-			for k in range(0, hits.size() - 1, 2):
-				for x in range(ceili(maxf(hits[k], box.position.x) / USE_CELL - 0.5), floori(minf(hits[k + 1], box.end.x) / USE_CELL - 0.5) + 1):
-					if near.has(Vector2i(x, y)):
-						_uses[Vector2i(x, y)] = use[0]
-
+	_fill_squares(_extra.get("uses", []), _uses)
 
 func _use_at(p: Vector2) -> int:
 	return _uses.get(Vector2i((p / USE_CELL).floor()), OPEN)

@@ -1,5 +1,5 @@
 class_name CityHouses
-extends CityCourse
+extends CityLots
 ## Houses and landmarks. They stand back from the streets.
 
 
@@ -307,8 +307,10 @@ func _stand_house(n: int) -> void:
 		if _middle(ring).distance_to(l[1]) < l[2] * 0.7 + sqrt(_area(ring)) / 2.0:
 			return
 	var tall: float = h[1]
+	var sort := Is.ANY
 	if tall <= 0.0:
-		tall = _rng.randi_range(place["floors"][0], place["floors"][1]) * 3.1 if place.has("floors") else _rng.randf_range(8.5, 13.0)
+		sort = _sort_of(ring)
+		tall = _guess_height(sort, _area(ring))
 		if _in_country(_middle(ring)):
 			tall = 3.1 if _area(ring) < 60.0 else minf(tall, 3.1 * _rng.randi_range(1, 2))
 	var big := _area(ring)
@@ -386,7 +388,14 @@ func _stand_house(n: int) -> void:
 	var out_box := Rect2(best[0], Vector2.ZERO)
 	for p in best:
 		out_box = out_box.expand(p)
-	if d < SEEN and gap < 20.0:
+	# "q" has no shops, "w" has a flat roof, "r" a pitched one even where those are rare.
+	if sort in [Is.HOME, Is.FLATS, Is.WORKS, Is.HALL] or tall < 8.0 and h[1] > 0.0 and _town_at(_middle(ring)) == LIVING and _area(ring) < 330.0:
+		b["q"] = 1
+	if sort == Is.HOME and _sprawls() and Region.root(place["region"]) != "southwest":
+		b["r"] = 1
+	if sort in [Is.STORE, Is.WORKS, Is.HALL]:
+		b["w"] = 1
+	if d < SEEN and gap < (28.0 if sort == Is.STORE else 20.0):
 		b["n"] = 1
 		_kept.append(best)
 		_kept_near.put(out_box.grow(2.0), _kept.size() - 1)
