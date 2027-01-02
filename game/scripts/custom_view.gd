@@ -7,7 +7,7 @@ const LAMP_GAP := 9.0      ## meters from one lamp in a tunnel to the next
 
 const SIMPLER := 100.0    ## from here to the middle of their square, trees have fewer sides but the same outline
 const DISTANT := 230.0    ## and from here, hardly any
-static var shadow_reach := 70.0   ## how far away shadows are drawn now
+const SHADOWS := 130.0    ## how far away shadows are drawn: farther, and those of small things get lost
 const SHADED := 110.0     ## trees this far past the last visible shadow still cast one: half a square, and a long evening shadow
 var _hidden := PackedByteArray()   ## which samples of the race are in a tunnel
 var _kit := {}
@@ -925,7 +925,7 @@ func _spread(mesh: Mesh, spots: Array[Transform3D], reach: float, shadows: bool,
 			tiny.mesh = distant
 			_place(tiny, material, DISTANT, last, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 		if shadows:
-			_place(far, material, 0.0, shadow_reach + SHADED, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY).add_to_group("shade")
+			_place(far, material, 0.0, SHADOWS + SHADED, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 
 
 func _copies(mesh: Mesh, ids: PackedInt32Array, spots: Array[Transform3D], colors: PackedColorArray, custom: PackedColorArray) -> MultiMesh:

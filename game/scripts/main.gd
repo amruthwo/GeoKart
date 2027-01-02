@@ -77,6 +77,7 @@ static var _race_weather := -1  ## what the next track to load gets, or -1 for t
 var _raced := false             ## this track has been raced since it loaded
 var _sky_life := Weather.new()
 var _env: Environment
+var _haze := 0.0      ## how thick the air is
 var _speed_wait := 0.0
 var _here := ""          ## the track this scene was built from, as the network names it
 var _borrowed := false   ## built from the host's choice instead of the player's own
@@ -418,11 +419,8 @@ func _set_quality() -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_2X if smooth_edges else Viewport.MSAA_DISABLED
 	_camera.far = 350.0 if light_detail else 900.0
 	if _sun:
-		var reach := 40.0 if light_detail else (50.0 if _night else 70.0)
-		_sun.directional_shadow_max_distance = reach
-		_sun.directional_shadow_fade_start = 0.5 if light_detail else 0.8     # nearer shadows come in more softly
-		CustomView.shadow_reach = reach
-		get_tree().set_group("shade", "visibility_range_end", reach + CustomView.SHADED)
+		_sun.directional_shadow_max_distance = CustomView.SHADOWS
+		_sun.directional_shadow_fade_start = 0.5     # shadows come in softly, over the far half
 	Music.muffle(phase == Phase.PAUSED)
 	Engine.max_fps = 30 if light_detail or (phase == Phase.PAUSED and not _online) else (120 if _smooth else 60)
 
@@ -1048,6 +1046,7 @@ func set_view(value: View) -> void:
 func set_style(value: int) -> void:
 	style = value
 	_style_quad.visible = style > 0
+	_env.fog_density = 0.0 if style > 0 else _haze   # the ink look paints the haze itself
 	_set_quality()
 	_showroom.set_inked(style > 0)
 	var m: ShaderMaterial = _style_quad.material_override
@@ -1083,6 +1082,10 @@ func _build_style() -> void:
 	_style_quad.mesh = quad
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scripts/style.gdshader")
+	var haze := _env.fog_light_color.srgb_to_linear()
+	m.set_shader_parameter("haze", Vector3(_toned(haze.r), _toned(haze.g), _toned(haze.b)))
+	m.set_shader_parameter("haze_density", _env.fog_density)
+	_haze = _env.fog_density
 	# Drawn before sparks and flames, which would otherwise be painted over.
 	m.render_priority = -128
 	_style_quad.material_override = m
@@ -1090,6 +1093,11 @@ func _build_style() -> void:
 	_style_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_style_quad.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_camera.add_child(_style_quad)
+
+
+## What the scene's tone curve makes of a brightness.
+static func _toned(x: float) -> float:
+	return ((x * (0.88 * x + 0.06) + 0.002) / (x * (0.88 * x + 0.6) + 0.06) - 0.033333) * 1.729
 
 
 func _build_light(bay := false) -> void:
@@ -1100,7 +1108,6 @@ func _build_light(bay := false) -> void:
 	sun.shadow_enabled = true
 	_sun = sun
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 70
 	add_child(sun)
 	var sky_material := ProceduralSkyMaterial.new()
 	sky_material.sky_top_color = Color(0.13, 0.3, 0.68)
@@ -1148,7 +1155,6 @@ func _build_night() -> void:
 	moon.shadow_enabled = true
 	_sun = moon
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	moon.directional_shadow_max_distance = 50
 	add_child(moon)
 	var sky_material := ProceduralSkyMaterial.new()
 	sky_material.sky_top_color = Color(0.015, 0.012, 0.07)

@@ -322,7 +322,7 @@ func show_kart(kart: KartSim, dt: float) -> void:
 	_update_sound(kart, dt)
 
 
-## A name floating over the car, for people.
+## A small name floating over the car, for people, once they are near.
 func set_tag(words: String) -> void:
 	if _tag == null:
 		_tag = Label3D.new()
@@ -330,11 +330,11 @@ func set_tag(words: String) -> void:
 		_tag.font_size = 72
 		_tag.outline_size = 22
 		_tag.outline_modulate = Ink.DARK
-		_tag.pixel_size = 0.0011
+		_tag.pixel_size = 0.0006
 		_tag.fixed_size = true
 		_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		_tag.position = Vector3(0, 2.1, 0)
-		_tag.visibility_range_end = 160.0
+		_tag.visibility_range_end = 50.0
 		add_child(_tag)
 	_tag.text = words
 	_tag.visible = words != ""
