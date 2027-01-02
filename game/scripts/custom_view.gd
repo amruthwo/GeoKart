@@ -7,7 +7,7 @@ const LAMP_GAP := 9.0      ## meters from one lamp in a tunnel to the next
 
 const SIMPLER := 100.0    ## from here to the middle of their square, trees have fewer sides but the same outline
 const DISTANT := 230.0    ## and from here, hardly any
-const SHADOWS := 130.0    ## how far away shadows are drawn: farther, and those of small things get lost
+const SHADOWS := 200.0    ## how far away shadows are drawn
 const SHADED := 110.0     ## trees this far past the last visible shadow still cast one: half a square, and a long evening shadow
 var _hidden := PackedByteArray()   ## which samples of the race are in a tunnel
 var _kit := {}

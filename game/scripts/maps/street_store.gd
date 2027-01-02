@@ -34,15 +34,24 @@ func recall() -> Array:
 	_finish_writing()
 	if _path == "" or not FileAccess.file_exists(_path):
 		return []
-	var file := FileAccess.open_compressed(_path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-	var kept: Variant = file.get_var() if file else null
-	if not kept is Dictionary or not kept.has("done"):
+	var file := FileAccess.open(_path, FileAccess.READ)
+	var first: Variant = file.get_var() if file else null
+	if not first is Dictionary or not first.has("parts"):
 		return []
-	water = kept["water"]
-	return kept["parts"]
+	var parts := []
+	for i: int in first["parts"]:
+		var size := file.get_32()
+		var part: Variant = bytes_to_var(file.get_buffer(file.get_32()).decompress(size, FileAccess.COMPRESSION_ZSTD))
+		if not part is Array:
+			return []
+		parts.append(part)
+	water = first["water"]
+	return parts
 
 
 ## The finished streets as [square, lists for a mesh], so what's behind or too far away isn't drawn, and near ground hides what's behind it.
+## Takes them out of the ground on the way, apart from its water: a large city has a hundred MB of them, and a browser
+## never gives back what it once needed.
 static func cut(ground: CityGround, spread := false) -> Array:
 	const TONES: Array[Color] = [RealView.ASPHALT, RealView.WALK, RealView.CURB, RealView.GRASS, Color(0.3, 0.29, 0.27)]
 	var squares := {}
@@ -75,10 +84,19 @@ static func cut(ground: CityGround, spread := false) -> Array:
 				into[2].append_array(tones)
 			run_key = key
 			from = i
+		spots = PackedVector3Array()
+		known = PackedVector3Array()
+		ground.spots[kind] = PackedVector3Array()
+		if kind < ground.ups.size():
+			ground.ups[kind] = PackedVector3Array()
 	var keys := squares.keys()
 	var out := []
 	out.resize(keys.size())
-	var job := func(k: int) -> void: out[k] = [keys[k], _tidy(squares[keys[k]])]
+	var lists := squares.values()
+	squares.clear()
+	var job := func(k: int) -> void: 
+		out[k] = [keys[k], _tidy(lists[k])]
+		lists[k] = null
 	var cores := CityGround._cores() if spread else 1
 	if cores > 1:
 		CityGround._share_out(keys.size(), cores, job)
@@ -145,10 +163,17 @@ func keep(parts: Array, sea: PackedVector3Array) -> void:
 func _write(parts: Array, sea: PackedVector3Array) -> void:
 	_make_room()
 	# Written under another name first, so a game closed halfway doesn't leave half a city.
-	var file := FileAccess.open_compressed(_path + ".part", FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	var file := FileAccess.open(_path + ".part", FileAccess.WRITE)
 	if file == null:
 		return
-	file.store_var({"parts": parts, "water": sea, "done": true})
+	file.store_var({"parts": parts.size(), "water": sea})
+	# One square at a time: all at once would need the whole city in memory two more times.
+	for part: Array in parts:
+		var plain := var_to_bytes(part)
+		var small := plain.compress(FileAccess.COMPRESSION_ZSTD)
+		file.store_32(plain.size())
+		file.store_32(small.size())
+		file.store_buffer(small)
 	var fine := file.get_error() == OK
 	file.close()
 	if fine:

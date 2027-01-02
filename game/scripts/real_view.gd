@@ -172,8 +172,8 @@ func _grow_streets() -> void:
 		_streets.work_all()
 		parts = StreetStore.cut(_streets, true)
 		store.keep_later(get_tree(), parts, _streets.spots[CityGround.WATER])
-	if _streets == null:
-		_streets = CityGround.unpack(track.real["ground"])
+	# A fresh one just for heights: all that building leaves behind takes up a lot of memory.
+	_streets = CityGround.unpack(track.real["ground"])
 	var paint := _street_paint()
 	for part: Array in parts:
 		var mesh := ArrayMesh.new()

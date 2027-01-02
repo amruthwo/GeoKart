@@ -138,6 +138,10 @@ func _ready() -> void:
 	_add_pad_buttons()
 	if not Curtain.up:
 		Curtain.raise(get_tree())
+	if OS.has_feature("web_ios") or OS.has_feature("web_android"):
+		# A browser doesn't count as a phone by itself, and would get a desktop's shadows: four times the memory.
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
 	var saved := ConfigFile.new()
 	saved.load(SETTINGS)
 	if track_index < 0:
@@ -420,7 +424,10 @@ func _set_quality() -> void:
 	_camera.far = 350.0 if light_detail else 900.0
 	if _sun:
 		_sun.directional_shadow_max_distance = CustomView.SHADOWS
-		_sun.directional_shadow_fade_start = 0.5     # shadows come in softly, over the far half
+		_sun.directional_shadow_fade_start = 0.7     # shadows come in softly
+		# One picture for the first 20 m, where the cars are, and one for everything beyond.
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		_sun.directional_shadow_split_1 = 0.1
 	Music.muffle(phase == Phase.PAUSED)
 	Engine.max_fps = 30 if light_detail or (phase == Phase.PAUSED and not _online) else (120 if _smooth else 60)
 
@@ -1107,7 +1114,6 @@ func _build_light(bay := false) -> void:
 	sun.light_energy = 1.5
 	sun.shadow_enabled = true
 	_sun = sun
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(sun)
 	var sky_material := ProceduralSkyMaterial.new()
 	sky_material.sky_top_color = Color(0.13, 0.3, 0.68)
@@ -1154,7 +1160,6 @@ func _build_night() -> void:
 	moon.light_energy = 0.75
 	moon.shadow_enabled = true
 	_sun = moon
-	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	add_child(moon)
 	var sky_material := ProceduralSkyMaterial.new()
 	sky_material.sky_top_color = Color(0.015, 0.012, 0.07)

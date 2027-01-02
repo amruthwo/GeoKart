@@ -63,8 +63,6 @@ func _build_ground() -> void:
 	var h: Array = g["h"]
 	var cols := int(g["cols"])
 	var rows := h.size() / cols
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var grass: Array = g.get("g", [])
 	var land: Color = Region.nature(track.city.get("region", ""))[9]
 	var tint := Marshalls.base64_to_raw(g.get("tint", ""))
@@ -78,9 +76,15 @@ func _build_ground() -> void:
 			colors.append([Color(0.3, 0.27, 0.25), land, Color(0.07, 0.24, 0.36), Color.BLACK][int(grass[i])])
 		if track.weather == Weather.SNOW and not colors.is_empty() and (grass.is_empty() or int(grass[i]) != 2):
 			colors[i] = colors[i].lerp(Color(0.44, 0.52, 0.66).linear_to_srgb() * dark if m_srgb else Color(0.44, 0.52, 0.66) * dark, 0.92)
-		if not colors.is_empty():
-			st.set_color(colors[i])
-		st.add_vertex(Vector3(g["x"] + (i % cols) * g["cell"], h[i], g["z"] + (i / cols) * g["cell"]))
+	# Put together by hand: a SurfaceTool needs over 100 MB to smooth a large city's land, which a browser never gives back.
+	var spots := PackedVector3Array()
+	var ups := PackedVector3Array()
+	var tones := PackedColorArray()
+	var order := PackedInt32Array()
+	var place := PackedInt32Array()   # of each corner in those lists, or -1 if nothing there is drawn
+	place.resize(h.size())
+	place.fill(-1)
+	var cell: float = g["cell"]
 	var dug := Ground.dug(track)
 	for r in rows - 1:
 		for c in cols - 1:
@@ -89,17 +93,47 @@ func _build_ground() -> void:
 				continue
 			if not grass.is_empty() and 3 in [int(grass[a]), int(grass[a + 1]), int(grass[a + cols]), int(grass[a + cols + 1])]:
 				continue   # Too far from the road to be worth drawing.
-			for v: int in [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols]:
-				st.add_index(v)
-	st.generate_normals()
+			for v: int in [a, a + 1, a + cols, a + cols + 1]:
+				if place[v] < 0:
+					place[v] = spots.size()
+					spots.append(Vector3(g["x"] + (v % cols) * cell, h[v], g["z"] + (v / cols) * cell))
+					ups.append(Vector3.ZERO)
+					if not colors.is_empty():
+						tones.append(colors[v])
+			var at := [place[a], place[a + 1], place[a + cols], place[a + cols + 1]]
+			var ha: float = h[a]
+			var hb: float = h[a + 1]
+			var hc: float = h[a + cols]
+			var hd: float = h[a + cols + 1]
+			var up := Vector3(ha - hb, cell, ha - hc).normalized()
+			ups[at[0]] += up
+			ups[at[1]] += up
+			ups[at[2]] += up
+			up = Vector3(hc - hd, cell, hb - hd).normalized()
+			ups[at[1]] += up
+			ups[at[3]] += up
+			ups[at[2]] += up
+			order.append_array([at[0], at[1], at[2], at[1], at[3], at[2]])
+	for i in ups.size():
+		ups[i] = ups[i].normalized()
 	var bare := Color(0.3, 0.3, 0.42) if track.weather == Weather.SNOW else Color(0.13, 0.11, 0.16)
 	var m := _flat_material(bare if grass.is_empty() else Color.WHITE)
 	m.vertex_color_use_as_albedo = not grass.is_empty()
 	m.vertex_color_is_srgb = not tint.is_empty()
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED   # hills at the edge of the land are seen from behind
-	st.set_material(m)
 	var node := MeshInstance3D.new()
-	node.mesh = st.commit()
+	var land_mesh := ArrayMesh.new()
+	node.mesh = land_mesh
+	if not order.is_empty():
+		var all := []
+		all.resize(Mesh.ARRAY_MAX)
+		all[Mesh.ARRAY_VERTEX] = spots
+		all[Mesh.ARRAY_NORMAL] = ups
+		if not tones.is_empty():
+			all[Mesh.ARRAY_COLOR] = tones
+		all[Mesh.ARRAY_INDEX] = order
+		land_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
+		land_mesh.surface_set_material(0, m)
 	if not dug.is_empty():
 		var parts := Ground.carve(track, dug, colors)
 		var hill := SurfaceTool.new()
@@ -112,7 +146,7 @@ func _build_ground() -> void:
 		hill.generate_normals()
 		hill.set_material(m)
 		if not parts[0].is_empty():
-			hill.commit(node.mesh)
+			hill.commit(land_mesh)
 	add_child(node)
 
 
