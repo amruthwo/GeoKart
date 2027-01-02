@@ -448,7 +448,8 @@ func _find_way(stops: PackedVector2Array, loop: bool, trace: PackedVector2Array,
 	for at in stops:
 		var c := closest(at, 400.0, group)
 		if c.is_empty():
-			return {"error": "NO CONNECTED STREET NEAR STOP %d" % (ids.size() + 1)}
+			var alone := closest(at).is_empty()
+			return {"error": ("NO STREET NEAR STOP %d" if alone else "CAN'T FIND THE WAY TO STOP %d. TRY ANOTHER STOP IN BETWEEN") % (ids.size() + 1)}
 		var e: int = c[1]
 		var a := edges[e * 2]
 		var b := edges[e * 2 + 1]

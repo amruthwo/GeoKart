@@ -61,7 +61,7 @@ static func ready(title: String, route: Dictionary, net: RoadNet, tiles: Diction
 ## Whether a CityMaker should build this race: a good part of it runs through town or on a freeway, and it's not too long,
 ## hardly in tunnels, and paved. Mountain roads and coasts look better as a TrackMaker builds them.
 static func suits(route: Dictionary, net: RoadNet, tiles: Dictionary) -> bool:
-	if route["length"] > CityRules.LONGEST_RACE:
+	if route["length"] > (CityRules.LONGEST_LAP if route["loop"] else CityRules.LONGEST_RACE):
 		return false
 	var line: PackedVector2Array = route["line"]
 	var off := 0.0

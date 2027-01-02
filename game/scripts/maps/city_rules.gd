@@ -5,7 +5,8 @@ extends RefCounted
 ## needs a higher TrackMaker.VERSION, or maps made earlier stay as they are. tools/world_test.py shows what a change does.
 
 # --- 1. Which builder gets the route
-const LONGEST_RACE := 12000.0       ## a longer race has too many houses for small phones
+const LONGEST_RACE := 25000.0       ## from A to B
+const LONGEST_LAP := 12000.0
 const LEAST_TOWN := 0.2             ## share of the race through town or on a freeway
 const MOST_DIRT := 0.1
 const MOST_TUNNEL := 0.2

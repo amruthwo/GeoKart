@@ -26,7 +26,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 
 | Rule | Why | Check |
 |---|---|---|
-| The race is at most 12 km long. | More houses than that are too much for small phones. | World test (*plain*) |
+| A lap is at most 12 km long, a race from A to B 25 km of real road. | Longer ones take minutes to build. | World test (*plain*) |
 | At least a fifth of it runs through town or on a freeway. | Mountain roads and coasts look better from the old builder. | World test (*plain*) |
 | At most a tenth is dirt. | Dirt tracks have a builder of their own. | World test (*plain*) |
 | At most a fifth is in tunnels. Bridges count less than half as much. | There's nothing to look at in a tunnel. | World test (*plain*) |

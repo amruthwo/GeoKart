@@ -14,6 +14,8 @@ const RED := Color(0.95, 0.25, 0.4)
 const GREEN := Color(0.15, 0.72, 0.35)
 const PURPLE := Color(0.27, 0.18, 0.52)
 const MAX_TILES := 44
+const MOST_TILES := 72       ## when the road takes a long way round
+const REACHES: Array[float] = [1.25, 2.3, 3.6]     ## how far to both sides of the straight line streets are loaded, in tiles. The next one when there's no way.
 const L2 := 15 as JoyButton     ## how Android reports triggers that are only buttons
 const R2 := 16 as JoyButton
 
@@ -382,8 +384,19 @@ static func _on_the_way(places: Array, at: Vector2, reach := 1.25) -> bool:
 	return false
 
 
+## The pieces of map around the stops, with room on every side for the way round and the scenery.
+func _pieces(places: Array, low: Vector2, high: Vector2, reach: float) -> Array[Vector2i]:
+	var room := Vector2.ONE * (0.4 if reach <= REACHES[0] else maxf(reach - 1.1, 0.4))
+	var keys: Array[Vector2i] = []
+	for tx in range(int(low.x - room.x), int(high.x + room.x) + 1):
+		for ty in range(int(low.y - room.y), int(high.y + room.y) + 1):
+			if way != Way.A_TO_B or _on_the_way(places, Vector2(tx + 0.5, ty + 0.5) / (1 << RoadNet.ZOOM), reach):
+				keys.append(Vector2i(tx, ty))
+	return keys
+
+
 ## Loads the streets around the stops, then looks for a way through them.
-func _plan(wider := false) -> void:
+func _plan(turn := 0) -> void:
 	var places: Array = _line if way == Way.DRAW else _stops
 	if places.size() < 2:
 		return
@@ -393,28 +406,26 @@ func _plan(wider := false) -> void:
 	for p: Array in places:
 		low = low.min(Vector2(p[0] * n, p[1] * n))
 		high = high.max(Vector2(p[0] * n, p[1] * n))
-	# Room on every side for the way round and the scenery.
-	low -= Vector2.ONE * (1.2 if wider else 0.4)
-	high += Vector2.ONE * (1.2 if wider else 0.4)
 	var keys: Array[Vector2i] = []
-	for tx in range(int(low.x), int(high.x) + 1):
-		for ty in range(int(low.y), int(high.y) + 1):
-			if way == Way.A_TO_B and not _on_the_way(places, Vector2(tx + 0.5, ty + 0.5) / n, 2.3 if wider else 1.25):
-				continue
-			keys.append(Vector2i(tx, ty))
-	if wider and (keys.size() > MAX_TILES or keys == _net_keys):
+	var reach := REACHES[turn]
+	while true:
+		keys = _pieces(places, low, high, reach)
+		if turn == 0 or keys.size() <= MOST_TILES or reach <= REACHES[0]:
+			break
+		reach -= 0.15      # as wide as fits
+	if turn > 0 and (keys.size() > MOST_TILES or keys == _net_keys):
 		return
-	if keys.size() > MAX_TILES:
+	if turn == 0 and keys.size() > MAX_TILES:
 		_say("THAT'S TOO FAR FOR ONE TRACK. KEEP %s UNDER %s" % ["A TO B" if way == Way.A_TO_B else "LOOPS", Units.far(TrackMaker.LONGEST_OPEN if way == Way.A_TO_B else TrackMaker.LONGEST)])
 		return
 	_busy = "map"
 	var ticket := _ticket
 	store.need(keys, func() -> void:
 		if ticket == _ticket:
-			_find_way(keys, wider))
+			_find_way(keys, turn))
 
 
-func _find_way(keys: Array[Vector2i], wider := true, grown := false) -> void:
+func _find_way(keys: Array[Vector2i], turn := REACHES.size() - 1, grown := false) -> void:
 	_busy = "route"
 	if keys != _net_keys or _net == null:
 		var parts := {}
@@ -455,8 +466,8 @@ func _find_way(keys: Array[Vector2i], wider := true, grown := false) -> void:
 	_busy = ""
 	if found.has("error"):
 		_say(found["error"])
-		if not wider:
-			_plan(true)   # Mountain roads wander a long way off the straight line.
+		if turn < REACHES.size() - 1:
+			_plan(turn + 1)   # Mountain roads wander a long way off the straight line.
 		return
 	found["city"] = false
 	# City streets are as large as life, and keep away from tunnels and corners that turn back on themselves.
@@ -478,7 +489,7 @@ func _find_way(keys: Array[Vector2i], wider := true, grown := false) -> void:
 			var ticket := _ticket
 			store.need(more, func() -> void:
 				if ticket == _ticket:
-					_find_way(more, wider, true))
+					_find_way(more, turn, true))
 			return
 		streets["city"] = true
 		streets["plain"] = found
