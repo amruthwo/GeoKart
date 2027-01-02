@@ -297,18 +297,25 @@ func _run_wires() -> void:
 			var now := Transform3D(Basis(Vector3.UP, atan2(-way.z, way.x)), Vector3(at.x, height(at), at.y))
 			_put("pole", at, atan2(-way.z, way.x), 0.0)
 			if had and last.origin.distance_to(now.origin) < 60.0:
-				for x: float in [-1.15, 0.0, 1.15]:
-					var a := last * Vector3(x, 8.75, 0)
-					var b := now * Vector3(x, 8.75, 0)
-					var before := a
-					for k in range(1, 6):
-						var t := k / 5.0
-						var next := a.lerp(b, t) - Vector3.UP * 4.4 * t * (1.0 - t)
-						wires.append(Transform3D(Basis.looking_at(next - before, Vector3.UP).scaled_local(Vector3(0.05, 0.05, before.distance_to(next))), (before + next) / 2.0))
-						before = next
+				wires.append_array(sagging(last, now))
 			last = now
 		had = ok
 		dist += 38.0
+
+
+## The wires between two poles.
+static func sagging(last: Transform3D, now: Transform3D) -> Array[Transform3D]:
+	var out: Array[Transform3D] = []
+	for x: float in [-1.15, 0.0, 1.15]:
+		var a := last * Vector3(x, 8.75, 0)
+		var b := now * Vector3(x, 8.75, 0)
+		var before := a
+		for k in range(1, 6):
+			var t := k / 5.0
+			var next := a.lerp(b, t) - Vector3.UP * 4.4 * t * (1.0 - t)
+			out.append(Transform3D(Basis.looking_at(next - before, Vector3.UP).scaled_local(Vector3(0.05, 0.05, before.distance_to(next))), (before + next) / 2.0))
+			before = next
+	return out
 
 
 ## Traffic lights where side streets meet the race.

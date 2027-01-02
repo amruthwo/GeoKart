@@ -15,6 +15,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | `city_houses.gd` | Houses and landmarks | 7 |
 | `city_edges.gd` | Barricades, walls, guardrails and rock | 8 |
 | `city_dressing.gd` | Paint, signals, neon signs, trees and things on the street | 7, 8 |
+| `city_country.gd` | Woods, farms, power lines and freeway signs out of town | 8 |
 | `city_maker.gd` | Runs it all: `_plan` lists the steps in order | |
 
 **The checks**
@@ -107,6 +108,10 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | Freeways have lanes, shoulders and steel rails, and no sidewalks, crosswalks or traffic lights. Roads the map calls unpaved are dirt, and drive like it. | They'd look like any street. | Tests |
 | Where the land climbs, the road is cut into rock: up to 9 m high, in the region's color, lower toward both ends, with grass on up the hill. Only where nothing else stands. In town it takes a steeper hill. | A hillside right behind a garden wall looks made of carpet. | World test (*holes*) |
 | No hole shows anywhere along the race. | Seeing through the ground spoils everything. | World test (*holes*) |
+| Out of town, woods grow where the map has woods, and nothing but crops on its fields. Elsewhere trees stand in groves, fewer where it's dry. The ground has the color of the land. | An even sprinkle of trees on green grass made Iowa and the Atacama look the same. | Tests |
+| A route has at most 9000 trees out of town. A longer one shares them out. | Speed on phones. | None yet |
+| Barns, animals and the like keep the distances in `Details.APART`. | The same thing over and over looks like a copy. | None yet |
+| Freeways have a sign every 900 m, with the real street where the race leaves and how far it is. | It's how one knows where the route goes. | None yet |
 | Trees, lamps and signs never stand on the road. | Obvious, yet it has happened. | World test (*things*) |
 | Paint lies on the street, neither floating nor buried. | It flickers or disappears. | World test (*paint*) |
 | Boost pads need 110 m of straight road ahead. They never lie on a crossing, just before a turn or under the start. | A boost into a wall is no gift. | None yet |

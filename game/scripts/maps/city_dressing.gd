@@ -363,7 +363,7 @@ func _plant(_n: int) -> void:
 			box = box.expand(p)
 		for k in int(_area(ring) / 260.0 * box.get_area() / maxf(_area(ring), 1.0)):
 			var p := box.position + Vector2(_rng.randf(), _rng.randf()) * box.size
-			if Geometry2D.is_point_in_polygon(p, ring) and to_lap(p) < SEEN - 15.0 and _to_streets(p).y > 2.0 and _free(p, 2.0) and not ground.wet(p) and not _by_sight(p):
+			if Geometry2D.is_point_in_polygon(p, ring) and not _in_country(p) and to_lap(p) < SEEN - 15.0 and _to_streets(p).y > 2.0 and _free(p, 2.0) and not ground.wet(p) and not _by_sight(p):
 				_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), [0, 0, 1][_rng.randi() % 3]])
 	# Trees in the open ground inside the blocks, or it looks like an endless parking lot.
 	if place.has("yards"):
@@ -375,7 +375,7 @@ func _plant(_n: int) -> void:
 					done[Vector2i((q / 9.5).round()) + Vector2i(x, y)] = true
 		for t: Vector2i in done:
 			var p := Vector2(t) * 9.5 + Vector2(_rng.randf_range(-3.5, 3.5), _rng.randf_range(-3.5, 3.5))
-			if _rng.randf() < place["yards"] and to_lap(p) < 110.0 and _to_streets(p).y > 2.5 and not ground.wet(p) and _free(p, 3.2) \
+			if _rng.randf() < place["yards"] and not _in_country(p) and to_lap(p) < 110.0 and _to_streets(p).y > 2.5 and not ground.wet(p) and _free(p, 3.2) \
 					and _monuments.all(func(m: Array) -> bool: return not m[0] in ["mosque", "grandmosque"] or Vector2(m[1], m[2]).distance_to(p) > 24.0 * m[5] * (1.0 if m[0] == "grandmosque" else 0.5)) \
 					and not _by_sight(p):
 				_trees.append([_r(p.x), _r(p.y), _r(ground.ground(p)), kinds[_rng.randi() % kinds.size()]])

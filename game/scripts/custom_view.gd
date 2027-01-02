@@ -974,18 +974,32 @@ func _build_details() -> void:
 	var details := _details
 	var nature := Region.nature(track.city.get("region", ""))
 	for kind: String in details.spots:
-		var small := kind in ["tuft", "wildflowers", "flock", "bin", "bollards", "rock", "bush", "streetsign"]
-		var large := kind in ["barn", "redbarn", "silo", "windpump", "farmhouse", "windmill", "pole", "butte", "arch", "sequoia", "chimney", "geyser", "hoodoo"] or kind in Details.BIG or kind.begins_with("tree")
-		var model := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012) if kind.begins_with("tree") else Roadside.bake(Roadside.make(kind, _dark(), nature), 0.05 if kind in ["tuft", "wildflowers", "corn"] else 0.0)
-		var simple := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012, false, true) if kind.begins_with("tree") else null
-		_spread(model, details.spots[kind], 90.0 if small else (420.0 if large else 190.0), large, PackedColorArray(), PackedColorArray(), null, simple)
-	var wire := BoxMesh.new()
-	wire.size = Vector3.ONE
-	if not details.wires.is_empty():
-		_spread(wire, details.wires, 150.0, false, PackedColorArray(), PackedColorArray(), _flat_material(Color(0.08, 0.08, 0.1)))
+		_strew(kind, details.spots[kind], nature)
+	_string_wires(details.wires)
 	for kind: String in _roof_spots:
 		_stamp(Roadside.make(kind, _dark()), _roof_spots[kind], false, 220.0)
 	_people(details.walkers, false)
+
+
+## Every copy of one of the small things, out to where it's too small to see.
+func _strew(kind: String, spots: Array[Transform3D], nature: Array) -> void:
+	var small := kind in ["tuft", "wildflowers", "flock", "bin", "bollards", "rock", "bush", "streetsign"]
+	var large := kind in ["barn", "redbarn", "silo", "windpump", "farmhouse", "windmill", "pole", "butte", "arch", "sequoia", "chimney", "geyser", "hoodoo"] or kind in Details.BIG or kind.begins_with("tree")
+	var model := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012) if kind.begins_with("tree") else Roadside.bake(Roadside.make(kind, _dark(), nature), 0.05 if kind in ["tuft", "wildflowers", "corn"] else 0.0)
+	var simple := Roadside.bake(Roadside.tree(int(kind.trim_prefix("tree"))), 0.012, false, true) if kind.begins_with("tree") else null
+	var distant: ArrayMesh = null
+	if kind in CityCountry.CROPS:
+		# A field is hundreds of plants. Far away, each of them needs hardly any sides.
+		simple = Roadside.bake(Roadside.make(kind, _dark(), nature), 0.0, false, true)
+		distant = Roadside.bake(Roadside.make(kind, _dark(), nature), 0.0, false, true, true)
+	_spread(model, spots, 90.0 if small else (420.0 if large else 190.0), large, PackedColorArray(), PackedColorArray(), null, simple, distant)
+
+
+func _string_wires(wires: Array[Transform3D]) -> void:
+	var wire := BoxMesh.new()
+	wire.size = Vector3.ONE
+	if not wires.is_empty():
+		_spread(wire, wires, 150.0, false, PackedColorArray(), PackedColorArray(), _flat_material(Color(0.08, 0.08, 0.1)))
 
 
 func _build_props() -> void:

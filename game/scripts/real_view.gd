@@ -175,7 +175,7 @@ func _grow_streets() -> void:
 			_streets = CityGround.unpack(track.real["ground"])
 			_streets.begin(true)
 		_streets.work_all()
-		parts = StreetStore.cut(_streets, StreetStore.shapes(track.real, region), true)
+		parts = StreetStore.cut(_streets, StreetStore.shapes(track.real, region), true, Region.nature(region)[9])
 		store.keep_later(get_tree(), parts, _streets.spots[CityGround.WATER])
 	# A fresh one just for heights: all that building leaves behind takes up a lot of memory.
 	_streets = CityGround.unpack(track.real["ground"])
@@ -451,6 +451,7 @@ func _build_rocks() -> void:
 	const WIDE := 12      # numbers for each spot along a face
 	const STEPS: Array[float] = [0.35, 1.0, 1.9, 3.0]
 	var tone: Color = Lands.of(track.city)["rock"] * 0.72
+	var turf: Color = GRASS if not track.real["ground"].get("dressed", 0) else Region.nature(track.city.get("region", ""))[9]
 	for f: Array in track.real.get("rocks", []):
 		# Twice as many spots as the builder knows, so the face can be rough.
 		var spots: Array = []
@@ -491,7 +492,7 @@ func _build_rocks() -> void:
 					var up: Vector3 = (three[1] - three[0]).cross(three[2] - three[0]).normalized()
 					if up.dot(UP * 0.3 + toward) < 0.0 if s < 6 else up.y < 0.0:
 						up = -up
-					_face(three, up, tone * (0.72 + 0.5 * _luck(hash(three[0]), s * 2 + m)) if s < 6 else GRASS, 0.0, 1.0)
+					_face(three, up, tone * (0.72 + 0.5 * _luck(hash(three[0]), s * 2 + m)) if s < 6 else turf, 0.0, 1.0)
 			if k % 40 == 39:
 				_finish()
 				_dirty()
@@ -527,7 +528,7 @@ func _build_extras() -> void:
 		node.basis = _facing(Vector3(-g[3], 0, -g[4]))
 		node.position = Vector3(g[0], g[1], g[2])
 		add_child(node)
-		RoadSign.gantry(node, g[6], "america", g[5])
+		RoadSign.gantry(node, g[6], track.city.get("region", "america"), g[5])
 	var cars: Array[Transform3D] = []
 	var paints := PackedColorArray()
 	var rng := RandomNumberGenerator.new()
@@ -555,6 +556,7 @@ func _build_extras() -> void:
 		spots[p[0]].append(Transform3D(Basis(UP, p[3]), Vector3(p[1], 0.1 + (p[4] if p.size() > 4 else _land(p[1], p[2])), p[2])))
 	for kind: String in spots:
 		_stamp(Roadside.make(kind, _dark()), spots[kind], false, 160.0)
+	_build_country()
 	var stand := {}
 	for m: Array in track.real.get("monuments", []):
 		if not stand.has(m[0]):
@@ -584,6 +586,27 @@ func _build_extras() -> void:
 	_build_birds()
 	_build_tunnels()
 	_build_great()
+
+
+## Farms, plants and power lines out of town.
+func _build_country() -> void:
+	var spots := {}
+	for p: Array in track.real.get("country", []):
+		if not spots.has(p[0]):
+			spots[p[0]] = [] as Array[Transform3D]
+		spots[p[0]].append(Transform3D(Basis(UP, p[3]).scaled(Vector3.ONE * float(p[5])), Vector3(p[1], p[4], p[2])))
+	var poles: Array[Transform3D] = []
+	var wires: Array[Transform3D] = []
+	for p: Array in track.real.get("poles", []):
+		poles.append(Transform3D(Basis(UP, p[3]), Vector3(p[0], p[1], p[2])))
+		if poles.size() > 1 and poles[-2].origin.distance_to(poles[-1].origin) < 60.0:
+			wires.append_array(Details.sagging(poles[-2], poles[-1]))
+	if not poles.is_empty():
+		spots["pole"] = poles
+	var nature := Region.nature(track.city.get("region", ""))
+	for kind: String in spots:
+		_strew(kind, spots[kind], nature)
+	_string_wires(wires)
 
 
 ## The famous bridges the race crosses: [from, to, color, how tall, whether it's an arch].

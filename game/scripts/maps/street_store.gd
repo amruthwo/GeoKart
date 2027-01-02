@@ -53,7 +53,7 @@ func recall() -> Array:
 ## Takes them out of the ground on the way, apart from its water: a large city has a hundred MB of them, and a browser
 ## never gives back what it once needed.
 ## The paint lies in the same pieces.
-static func cut(ground: CityGround, paint: Array, spread := false) -> Array:
+static func cut(ground: CityGround, paint: Array, spread := false, turf := RealView.GRASS) -> Array:
 	const TONES: Array[Color] = [RealView.ASPHALT, RealView.WALK, RealView.CURB, RealView.GRASS, Color(0.3, 0.29, 0.27)]
 	# Out of town, sidewalks are gravel, along a freeway asphalt, and dirt roads are dirt.
 	const ROADS: Array[Color] = [RealView.ASPHALT, RealView.ASPHALT, RealView.ASPHALT, RealView.DIRT]
@@ -88,7 +88,15 @@ static func cut(ground: CityGround, paint: Array, spread := false) -> Array:
 				var tones := PackedColorArray()
 				tones.resize(i - from)
 				tones.fill(TONES[kind])
-				if not plain and kind <= CityGround.CURB:
+				if not plain and kind > CityGround.CURB:
+					# Out of town the ground has the color of the land, which isn't green everywhere.
+					for t in range(0, i - from, 3):
+						var mid := (spots[from + t] + spots[from + t + 1] + spots[from + t + 2]) / 3.0
+						if ground.look_at(Vector2(mid.x, mid.z), {}):
+							tones[t] = turf
+							tones[t + 1] = turf
+							tones[t + 2] = turf
+				elif not plain:
 					var by_look: Array[Color] = [ROADS, SIDES, EDGES][kind]
 					for t in range(0, i - from, 3):
 						var mid := (spots[from + t] + spots[from + t + 1] + spots[from + t + 2]) / 3.0
@@ -346,7 +354,7 @@ static func _build_ahead(id: String) -> void:
 		pass
 	if _quit:
 		return
-	var parts := cut(ground, shapes(data["real"], region))
+	var parts := cut(ground, shapes(data["real"], region), false, Region.nature(region)[9])
 	if not _quit:
 		store.keep(parts, ground.spots[CityGround.WATER])
 	_ahead = null

@@ -1,5 +1,5 @@
 class_name CityMaker
-extends CityDressing
+extends CityCountry
 ## Makes a race on the real streets of a real city. Rules, not hand work: streets are as wide as the space between their
 ## buildings, the race follows the real slopes, and every street it doesn't take is closed where it meets the race.
 ## Works in small steps, so a phone or browser never stalls. x is east, y is south, in meters.
@@ -24,7 +24,7 @@ func _init(where: Dictionary, ways: Array, houses: Array, extra: Dictionary, lan
 		["hills", 0, _find_hill], ["banks", 1, _bank_race], ["dig", 1, _dig_decks], ["forks", 1, _follow_race], ["stacked", 1, _part_stacked], ["straights", 1, _shorten_straights], ["ground", 1, _index], ["course", 1, _make_course], ["areas", 1, _make_areas],
 		["sights", 1, _make_sights], ["mosques", 1, _make_monuments], ["buildings", -2, _stand_house], ["edges", 0, _find_edges], ["close", 1, _join_edges], ["neon", 1, _light_up],
 		["paint", 0, _paint_street], ["rails", 1, _lay_rails], ["arrows", 1, _paint_arrows], ["signals", 1, _hang_signals],
-		["things", 0, _line_street], ["slopes", 1, _dress_slopes], ["roadsides", 1, _dress_edges], ["trees", 1, _plant], ["finish", 1, _finish],
+		["things", 0, _line_street], ["slopes", 1, _dress_slopes], ["roadsides", 1, _dress_edges], ["uses", 1, _read_uses], ["farms", 1, _farm], ["trees", 1, _plant], ["woods", 1, _grow_country], ["freeway signs", 1, _sign_freeways], ["finish", 1, _finish],
 	]
 
 
@@ -139,6 +139,9 @@ func _finish(_n: int) -> void:
 		real["great"] = great
 	if _tilts.any(func(t: float) -> bool: return t != 0.0):
 		real["banks"] = _tilts
+	for more: Array in [["country", _country], ["poles", _poles], ["gantries", _gantries]]:
+		if not more[1].is_empty():
+			real[more[0]] = more[1]
 	if not _monuments.is_empty():
 		real["monuments"] = _monuments
 	out = {"name": place["name"], "open": _open, "width": 15, "verge": 2.6, "points": _course, "boost_pads": place["pads"] if place.has("pads") else _pads(), "real": real, "city": city}

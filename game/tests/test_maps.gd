@@ -457,3 +457,11 @@ func _test_looks() -> void:
 	var known := again.looks()
 	var seen := [Vector2(50, 0), Vector2(100, 8), Vector2(100, 60), Vector2(5.5, 5.5) * CityGround.TILE * 4.0, Vector2(20, 80)].map(func(p: Vector2) -> int: return again.look_at(p, known))
 	check(again.dressed and seen == [CityGround.FREEWAY, CityGround.FREEWAY, CityGround.DIRT, CityGround.COUNTRY, CityGround.TOWN], "roads look like a freeway, dirt, country or town, and side streets never spill onto the race %s" % [seen])
+	# A wood with a clearing, and a field beside it.
+	var box := func(x: float, y: float, w: float, h: float) -> PackedVector2Array: return PackedVector2Array([Vector2(x, y), Vector2(x + w, y), Vector2(x + w, y + h), Vector2(x, y + h)])
+	var maker := CityMaker.new({"region": "iowa"}, [], [], {"uses": [[CityCountry.WOODS, [box.call(0, 0, 96, 96), box.call(36, 36, 24, 24)]], [CityCountry.FIELD, [box.call(96, 0, 60, 96)]]]}, func(_p: Vector2) -> float: return 0.0)
+	maker.ground.wild[Vector2i.ZERO] = true
+	maker._lap_dots = PackedVector2Array([Vector2(48, 48), Vector2(120, 48)])
+	maker._read_uses(0)
+	var uses := [Vector2(18, 18), Vector2(48, 48), Vector2(126, 48), Vector2(48, -30)].map(maker._use_at)
+	check(uses == [CityCountry.WOODS, CityCountry.OPEN, CityCountry.FIELD, CityCountry.OPEN], "woods, clearings and fields are where the map has them %s" % [uses])

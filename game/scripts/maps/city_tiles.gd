@@ -717,6 +717,23 @@ func _extras() -> Dictionary:
 				used = _by_water(ring)
 				if used:
 					out["water"].append([ring, []])
+	out["uses"] = []
+	out["roads"] = []
+	for key: Vector2i in _tiles:
+		var corner := Vector2(key - _net.origin) * _net.tile_size
+		var size := _net.tile_size / GeoTile.EXTENT
+		for f: Array in (_tiles[key] as GeoTile).layers.get("landcover", []):
+			var use: int = {"wood": CityCountry.WOODS, "farmland": CityCountry.FIELD, "wetland": CityCountry.BARE, "sand": CityCountry.BARE, "rock": CityCountry.BARE, "ice": CityCountry.BARE}.get(f[1].get("class", ""), CityCountry.OPEN)
+			if f[0] == 3 and use != CityCountry.OPEN:
+				out["uses"].append([use, f[2].map(func(ring: PackedVector2Array) -> PackedVector2Array: return Transform2D(0.0, Vector2(size, size), 0.0, corner) * ring)])
+	_each("transportation_name", 2, func(tags: Dictionary, line: PackedVector2Array) -> void:
+		var ref := str(tags.get("ref", "")).get_slice(";", 0).left(7)
+		var said := GeoTile.name_of(tags)
+		if tags.get("class", "") != "motorway" or said == "" and ref == "":
+			return
+		for i in line.size() - 1:
+			if _close(line[i], true) or _close(line[i + 1], true):
+				out["roads"].append([line[i], line[i + 1], GeoTile.loud(said, float(_net.origin.x) / (1 << RoadNet.ZOOM), float(_net.origin.y) / (1 << RoadNet.ZOOM)) if said != "" else ref, ref, str(tags.get("network", ""))]))
 	_each("tram", 2, func(_tags: Dictionary, line: PackedVector2Array) -> void: out["trams"].append(line))
 	return out
 
