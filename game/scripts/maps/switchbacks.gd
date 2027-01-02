@@ -3,11 +3,13 @@ class_name Switchbacks
 ## built, and the legs between them move apart until there's room for both roads. Everything else stays where it is.
 
 const STEP := 4.0
+const NUDGE := 1.5      ## as far as legs move at once, or they'd jump over each other and never come apart
 
 
 ## A line with both ends where they were, in steps of about 4 m. `radius` is for the tightest turns, `room` between the middles of two legs.
 static func open(line: PackedVector2Array, radius: float, room: float) -> PackedVector2Array:
 	var path := _even(line)
+	var crosses := not _crossings(path).is_empty()
 	for turn in 3:
 		path = _soften(path, range(1, path.size() - 1), 0.5)
 	path = _even(path)
@@ -17,7 +19,7 @@ static func open(line: PackedVector2Array, radius: float, room: float) -> Packed
 			if _radius(path, i) < radius * (0.94 if turn < 40 else 0.85):
 				for j in range(maxi(i - 18, 1), mini(i + 19, path.size() - 1)):
 					busy[j] = true
-		if busy.is_empty() and _part(path, room) < 0.8:
+		if busy.is_empty() and _part(path, room, crosses) < 0.8:
 			break
 		var list := busy.keys()
 		list.sort()
@@ -30,8 +32,8 @@ static func open(line: PackedVector2Array, radius: float, room: float) -> Packed
 				_hold(path, i, i + 1, STEP * 0.9, STEP * 1.3)
 				if _radius(path, i) < radius:
 					path[i] = path[i].lerp((path[i - 1] + path[i + 1]) / 2.0, 0.4)
-			if again % 10 == 9:
-				_part(path, room)
+			if again % 4 == 3:
+				_part(path, room, crosses)
 		path = _even(path)
 	return path
 
@@ -74,7 +76,7 @@ static func _hold(path: PackedVector2Array, a: int, b: int, least: float, most: 
 
 
 ## Nudges legs apart that are closer than this. Returns how much too close the closest were.
-static func _part(path: PackedVector2Array, room: float) -> float:
+static func _part(path: PackedVector2Array, room: float, crosses := false) -> float:
 	const CELL := 28.0
 	var squares := {}
 	for i in path.size():
@@ -83,12 +85,17 @@ static func _part(path: PackedVector2Array, room: float) -> float:
 	var reach := ceili(room / CELL)
 	var worst := 0.0
 	var shove := {}
+	var over: Array[Vector2i] = []
+	if crosses:
+		over = _crossings(path)
 	for i in path.size():
 		var cell := Vector2i((path[i] / CELL).floor())
 		for x in range(-reach, reach + 1):
 			for y in range(-reach, reach + 1):
 				for j: int in squares.get(cell + Vector2i(x, y), []):
 					if j - i < apart or path[i].distance_squared_to(path[j]) >= room * room:
+						continue
+					if over.any(func(c: Vector2i) -> bool: return absi(c.x - i) + absi(c.y - j) < apart * 4):
 						continue
 					var gap := path[i].distance_to(path[j])
 					worst = maxf(worst, room - gap)
@@ -101,7 +108,7 @@ static func _part(path: PackedVector2Array, room: float) -> float:
 	var push := PackedVector2Array()
 	push.resize(path.size())
 	for i: int in shove:
-		push[i] = shove[i]
+		push[i] = (shove[i] as Vector2).limit_length(NUDGE)
 	for again in 4:
 		var old := push.duplicate()
 		for i in range(1, path.size() - 1):
@@ -110,3 +117,20 @@ static func _part(path: PackedVector2Array, room: float) -> float:
 	for i in range(1, path.size() - 1):
 		path[i] += push[i]
 	return worst
+
+
+## Where the road passes over itself. Both parts stay there: they'd be pushed back and forth forever.
+static func _crossings(path: PackedVector2Array) -> Array[Vector2i]:
+	const CELL := 12.0
+	var squares := {}
+	for i in path.size() - 1:
+		squares.get_or_add(Vector2i((path[i] / CELL).floor()), []).append(i)
+	var over: Array[Vector2i] = []
+	for i in path.size() - 1:
+		var cell := Vector2i((path[i] / CELL).floor())
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for j: int in squares.get(cell + Vector2i(x, y), []):
+					if j - i > 1 and Geometry2D.segment_intersects_segment(path[i], path[i + 1], path[j], path[j + 1]) != null:
+						over.append(Vector2i(i, j))
+	return over

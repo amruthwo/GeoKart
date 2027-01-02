@@ -51,7 +51,11 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | Where hardly any houses stand, bends and corners get at least 24 m. | There's room, and hillside hairpins are more fun when they swing wide. | World test (*tight*) |
 | A bend tighter than the street is wide gets eased. | Its inner sidewalk would fold over itself. | World test (*folds*) |
 | Where smoothing would cost a mountain road its hairpins, they swell open instead, and their legs move apart. | Cutting straight through them makes a slope nobody can drive (Stelvio). | Tests, world test (*steep*) |
-| Out in the open, races from A to B swing through bends. But where three or more streets meet and the race turns more than 50 degrees, it stays a corner. Freeways and ramps always swing. | Crossings were warped into curves (Ogden). | None yet |
+| Out in the open, races from A to B swing through bends. But where three or more streets meet and the race turns more than 50 degrees, it stays a corner. Freeways and ramps always swing, and so does a road that keeps its name, such as a hairpin with a track joining it. | Crossings were warped into curves (Ogden). | None yet |
+| A race from A to B may take a hairpin road when the other way is a long tunnel. | Madeira's pass was refused. | None yet |
+| The race only cuts across a loop that leads over other streets, on level ground. A road's own hairpin is never cut off. | The shortcut climbed a cliff (Heaven's Gate). | None yet |
+| A loop under 150 m that passes over itself is left out. | There's no room to stack two of our roads (Heaven's Gate). | None yet |
+| Legs of a hairpin road move apart 1.5 m at a time. | They jumped over each other and never came apart. | None yet |
 | A bridge over the race comes down to the ground at both ends. | One beside a merge ended in the air (Ogden). | `inspect_streets.gd`: STUBS |
 | The race line keeps 4.5 m away from walls. | Computer racers follow it. | World test (*walls*, *stuck*) |
 

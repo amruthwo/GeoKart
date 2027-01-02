@@ -52,6 +52,14 @@ func _cut_streets(_n: int) -> void:
 		var there: Array = ends[far]
 		there[there.find(two[1])] = two[0]
 		ends[n] = []
+	# A loop that comes back to its own crossing is two streets, when the race goes around it.
+	for p: Array in pieces.values():
+		var ids: PackedInt64Array = p[0]
+		if place.has("ids") and ids.size() > 4 and ids[0] == ids[-1] and place["ids"].has(ids[1]) and place["ids"].has(ids[-2]):
+			var half := ids.size() / 2
+			pieces[next] = [ids.slice(half), p[1], p[2]]
+			p[0] = ids.slice(0, half + 1)
+			next += 1
 	for p: Array in pieces.values():
 		var ids: PackedInt64Array = p[0]
 		if ids.size() < 2 or ids[0] == ids[-1]:
@@ -429,6 +437,9 @@ func _swings(i: int) -> bool:
 	var n := _start_of(i)
 	if not _open or not _free_around(_spot[n]):
 		return false
+	# A road that keeps its name hasn't been left, whatever joins it in the bend.
+	if (_route[i - 1][0] as Chain).name != "" and (_route[i - 1][0] as Chain).name == (_route[i][0] as Chain).name:
+		return true
 	var fast := ["motorway", "ramp", "track"]
 	if (_route[i - 1][0] as Chain).kind in fast and (_route[i][0] as Chain).kind in fast or absf(_bend(i)[2]) < deg_to_rad(OPEN_CORNER):
 		return true

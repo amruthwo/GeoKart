@@ -347,14 +347,25 @@ func _no_detours(ids: PackedInt32Array, same: Dictionary) -> PackedInt32Array:
 			far += _net.spots[way[j - 1]].distance_to(_net.spots[way[j]])
 			if far > 220.0:
 				break
+			if j > i + 1 and j < way.size() - 1 and far < CityRules.PIGTAIL and Geometry2D.segment_intersects_segment(here, _net.spots[way[i + 1]], _net.spots[way[j]], _net.spots[way[j + 1]]) != null and way[i] != way[j + 1]:
+				best = j + 1
+				break
 			var gap := here.distance_to(_net.spots[way[j]])
-			if j > i + 1 and gap > 0.5 and gap < 24.0 and far > gap * 4.0 + 20.0 and not _turns_round(way, i, j):
+			if j > i + 1 and gap > 0.5 and gap < 24.0 and far > gap * 4.0 + 20.0 and not _turns_round(way, i, j) and absf(_tall(here) - _tall(_net.spots[way[j]])) < gap * CityRules.LINK_STEEP and _leaves(way, i, j):
 				best = j
 		if best > 0:
 			_links.append([PackedInt64Array([way[i], way[best]]), PackedVector2Array([here, _net.spots[way[best]]]), "", "residential"])
 			way = way.slice(0, i + 1) + way.slice(best)
 		i += 1
 	return way
+
+
+## Whether a loop in the route turns from street to street somewhere, or is just one road with a hairpin in it.
+func _leaves(way: PackedInt32Array, i: int, j: int) -> bool:
+	for k in range(i + 1, j):
+		if _net.neighbors(way[k]).size() > 2:
+			return true
+	return false
 
 
 ## Whether a race that crosses over there goes back the way it came. It would have to do that in the width of a street.

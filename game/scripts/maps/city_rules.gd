@@ -22,11 +22,13 @@ const SLOW := {"primary": 1.0, "secondary": 1.0, "tertiary": 1.0, "pedestrian": 
 # --- 3. Turns
 const TIGHTEST := 16.0              ## radius: a street's own bends are never tighter than this
 const SWEEPING := 24.0              ## and where no houses are around, not even corners are tighter than this
-const HAIRPIN := 15.0                ## and hairpins on a mountain, where the road would be lost otherwise
+const HAIRPIN := 17.0                ## and hairpins on a mountain, where the road would be lost otherwise
 const WALL_ROOM := 4.5              ## between the race line and walls
 
 # --- 4. Widths, always from the middle of the street
 const USUAL := {"motorway": 12.5, "ramp": 7.5, "trunk": 12.5, "primary": 12.5, "secondary": 12.0, "tertiary": 10.5, "residential": 10.5, "unclassified": 9.0}     ## where no houses tell
+const LINK_STEEP := 0.2             ## a race only cuts across a loop in its road when the way across isn't steeper than this
+const PIGTAIL := 150.0              ## a loop that passes over itself and is shorter than this has no room for two of our roads: the race goes straight on
 const OPEN_CORNER := 50.0           ## degrees: where streets meet, a sharper turn than this is a corner, however much room there is
 const NARROWEST := 3.2
 const WIDEST := 14.0
