@@ -42,7 +42,7 @@ func _set_widths(_n: int) -> void:
 	for c in _chains:
 		var some: Array = _found.get(c.name if c.name != "" else c, [])
 		var row: float = USUAL.get(c.kind, 6.0)
-		if some.size() > 3:
+		if some.size() > 3 and not c.kind in ["motorway", "ramp"]:
 			some.sort()
 			var f := 0.35 * (some.size() - 1)
 			row = lerpf(some[int(f)], some[mini(int(f) + 1, some.size() - 1)], f - int(f))
@@ -54,14 +54,16 @@ func _set_widths(_n: int) -> void:
 	var by_name := {}
 	for r: Array in _route:
 		var c: Chain = r[0]
-		var key: Variant = c.name if c.name != "" else c
+		var key: Variant = c.name + c.kind.replace("deck", "").replace("tunnel", "") if c.name != "" else c
 		c.row = by_name.get_or_add(key, c.row)
 		c.half = c.row - LEAST_WALK
 	# A short piece between two wide ones would be a pinch.
 	for i in _route.size():
 		var c: Chain = _route[i][0]
 		if c.apart:
-			c.row = least
+			# A bridge is as wide as the freeway it's part of.
+			var around := [_route[_around(i - 1, _route.size())][0], _route[_after(i, _route.size())][0]].filter(func(o: Chain) -> bool: return o.kind == "motorway")
+			c.row = maxf(least, around[0].row) if c.deck and not around.is_empty() else least
 			c.half = c.row - LEAST_WALK
 		elif c.long < 30.0:
 			c.row = maxf(c.row, minf((_route[_around(i - 1, _route.size())][0] as Chain).row, (_route[_after(i, _route.size())][0] as Chain).row))
@@ -107,7 +109,7 @@ func _find_turns(_n: int) -> void:
 		var bend := _bend(j)
 		var angle: float = bend[2]
 		var n := c.b if _route[i][1] else c.a
-		if absf(angle) <= deg_to_rad(28.0) or _open and _free_around(_spot[n]):
+		if absf(angle) <= deg_to_rad(28.0) or _swings(j):
 			continue
 		var size := _reach(angle, (c.half + o.half) / 2.0)
 		var radius := size.x

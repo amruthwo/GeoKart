@@ -201,7 +201,7 @@ static func _edge_key(w: Array) -> Vector4:
 func _find_looks(_n: int) -> void:
 	ground.dressed = true
 	for c in _chains:
-		c.look = CityGround.FREEWAY if c.kind == "motorway" else CityGround.DIRT if _unpaved(c) else CityGround.TOWN
+		c.look = CityGround.FREEWAY if c.kind in ["motorway", "ramp"] else CityGround.DIRT if _unpaved(c) else CityGround.TOWN
 	for turn in 2:
 		for i in _route.size():
 			var c: Chain = _route[i][0]

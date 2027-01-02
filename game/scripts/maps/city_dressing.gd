@@ -92,6 +92,7 @@ func _paint_height(c: Chain, s: float, p: Vector2) -> float:
 
 
 func _paint_street(i: int) -> void:
+	const MERGE := 22.0
 	var c := _chains[i]
 	if c.half < 3.4 or c.look == CityGround.DIRT:
 		return
@@ -107,8 +108,14 @@ func _paint_street(i: int) -> void:
 		var clear := c.race or not [0.0, 2.0, 4.4].any(func(on: float) -> bool: return [-c.half, 0.0, c.half].any(
 				func(off: float) -> bool: return ground.on_race(c.at(from + way * (s + on)) + c.side(from + way * (s + on)) * off, 0.3)))
 		# Nobody paints crosswalks out of town, nor across a freeway.
-		if c.look == CityGround.FREEWAY or _in_country(_spot[c.a if e == 0 else c.b]):
-			ends.append(0.0 if c.look == CityGround.FREEWAY and many < 3 else s)
+		if c.look == CityGround.FREEWAY:
+			# Ramps join a freeway over a long way, and its lanes go on past them.
+			ends.append(0.0)
+		elif c.race and s > MERGE:
+			# So do lanes that branch off before a crossing.
+			ends.append(MERGE)
+		elif _in_country(_spot[c.a if e == 0 else c.b]):
+			ends.append(s)
 		elif many > 2 and s + 7.0 < c.long / 2.0 and clear:
 			var bars := int(c.half * 2.0 / 1.3)
 			if rules["cross"] == "zebra":
@@ -169,11 +176,22 @@ func _paint_street(i: int) -> void:
 func _paint_freeway(c: Chain, a: float, b: float) -> void:
 	const LANE := 3.9
 	var edge := c.half - 0.5
+	if c.kind == "ramp":
+		edge = minf(edge, 5.0)     # two lanes, with wide shoulders
 	var inside := -1.0 if not _road_rules()["left"] else 1.0      # side() points to the right of whoever comes from the start
 	if c.race and not _route.any(func(r: Array) -> bool: return r[0] == c and r[1]):
 		inside = -inside
 	_stroke(1, 0.18, c, a, edge * inside, b, edge * inside)
-	_stroke(0, 0.18, c, a, -edge * inside, b, -edge * inside)
+	# Where a ramp joins, the line beside it is dashed.
+	var from := maxf(a, c.paint.x if c.race and (_at[c.a] as Array).size() > 2 else a)
+	var to := minf(b, c.long - c.paint.y if c.race and (_at[c.b] as Array).size() > 2 else b)
+	if from < to:
+		_stroke(0, 0.18, c, from, -edge * inside, to, -edge * inside)
+	var dash := a
+	while dash + 1.5 < b:
+		if dash < from or dash + 1.5 > to:
+			_stroke(0, 0.18, c, dash, -edge * inside, dash + 1.5, -edge * inside)
+		dash += 4.5
 	var lanes := maxi(roundi(edge * 2.0 / LANE), 1)
 	# In step along the whole road, whatever pieces it's made of.
 	var q := ceilf(a / 12.0) * 12.0

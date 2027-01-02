@@ -52,7 +52,7 @@ func _initialize() -> void:
 						# The outside of a banked bend is higher than its middle, and that's how it should be.
 						var race: float = hit[0].y + track.bank_at(hit[1]) * (p - hit[0]).dot(track.right_at(hit[1]))
 						# Overpasses may cross above it, with room for a truck.
-						if absf(p.y - race) > 0.45 and p.y < race + 5.5 and not _of_bridge(decks, p, race):
+						if absf(p.y - race) > 0.45 and p.y < race + 5.5 and not _of_bridge(decks, p, race) and not (p.y < race and _below_tunnel(ground, p)):
 							var at := int(hit[1] / 10.0) * 10
 							if absf(p.y - race) > absf(found.get(at, 0.0)):
 								found[at] = snappedf(p.y - race, 0.01)
@@ -134,5 +134,16 @@ func _of_bridge(decks: Array, p: Vector3, race: float, beside := 1.0) -> bool:
 		var off := street.at(s).distance_to(flat)
 		if off < street.row + beside and absf(street.rise(s) - race) < 0.45:
 			if p.y < race - 0.9 or off > street.half and p.y < race + 1.3:
+				return true
+	return false
+
+
+## Whether a spot is hillside under a tunnel's floor, which nobody sees or drives on.
+func _below_tunnel(ground: CityGround, p: Vector3) -> bool:
+	var flat := Vector2(p.x, p.z)
+	for street in ground.streets:
+		if street.tunnel:
+			var s := street.project(flat)
+			if s > 0.5 and s < street.long - 0.5 and street.at(s).distance_to(flat) < street.row + 3.0:
 				return true
 	return false

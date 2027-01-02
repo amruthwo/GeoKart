@@ -26,7 +26,8 @@ const HAIRPIN := 15.0                ## and hairpins on a mountain, where the ro
 const WALL_ROOM := 4.5              ## between the race line and walls
 
 # --- 4. Widths, always from the middle of the street
-const USUAL := {"primary": 12.5, "secondary": 12.0, "tertiary": 10.5, "residential": 10.5, "unclassified": 9.0}     ## where no houses tell
+const USUAL := {"motorway": 12.5, "ramp": 7.5, "trunk": 12.5, "primary": 12.5, "secondary": 12.0, "tertiary": 10.5, "residential": 10.5, "unclassified": 9.0}     ## where no houses tell
+const OPEN_CORNER := 50.0           ## degrees: where streets meet, a sharper turn than this is a corner, however much room there is
 const NARROWEST := 3.2
 const WIDEST := 14.0
 const LEAST_RACE := 10.5            ## for the race, sidewalks included
@@ -38,6 +39,8 @@ const STEEP := 0.24                 ## the race between corners, unless a city h
 const SIDE_STEEP := 0.32            ## side streets
 const STEEPEST := 0.3               ## no street is this steep: measured heights are wrong there
 const GENTLE := 0.15                ## country roads, where they can
+const HILLSIDE := 0.28              ## land this steep across a road makes its heights unreliable
+const ASIDE := 14.0                 ## measured this far to both sides
 const HAIRPIN_STEEP := 0.04         ## in the turn of a hairpin
 const STEEPEST_RACE := 0.38         ## between level corners
 const STRAIGHT_LEVEL := 1.5         ## how much of a side street belongs to a level crossing

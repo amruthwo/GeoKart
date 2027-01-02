@@ -51,6 +51,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | Where hardly any houses stand, bends and corners get at least 24 m. | There's room, and hillside hairpins are more fun when they swing wide. | World test (*tight*) |
 | A bend tighter than the street is wide gets eased. | Its inner sidewalk would fold over itself. | World test (*folds*) |
 | Where smoothing would cost a mountain road its hairpins, they swell open instead, and their legs move apart. | Cutting straight through them makes a slope nobody can drive (Stelvio). | Tests, world test (*steep*) |
+| Out in the open, races from A to B swing through bends. But where three or more streets meet and the race turns more than 50 degrees, it stays a corner. Freeways and ramps always swing. | Crossings were warped into curves (Ogden). | None yet |
 | The race line keeps 4.5 m away from walls. | Computer racers follow it. | World test (*walls*, *stuck*) |
 
 ## 4. Widths
@@ -68,6 +69,7 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 |---|---|---|
 | The race is one smooth line over the real land. | Measured heights are bumpy. | World test (*bump*) |
 | Corners are level. | A kart that turns on a tilted crossing leaves the ground. | World test (*bump*) |
+| In town, a road along a hillside steeper than 28% is evened out like a country road. Streets straight up a hill aren't. | Beside a cliff, the measured heights are partly those of the cliff (Amalfi). | World test (*heights*, *steep*) |
 | Hairpins climb at most 4%, and the straights between them do the rest. | The inside of the turn is so short that it would be a wall. | World test (*heights*) |
 | The race climbs at most 38%. In the country, 15% where it can. | 40% counts as a wall. Country roads follow the hillside. | World test (*steep*) |
 | Where land bulges downtown, it's lowered by up to the height of the buildings. | Heights were measured from above, roofs included. | World test (*steep*) |
@@ -105,9 +107,11 @@ The builder works in two parts. `city_tiles.gd` reads the map: which streets, ho
 | Every side street is closed with barricades, and every gap between houses with a low wall. | Nobody can leave the race. | None yet |
 | Out of town, where the land falls more than 2.4 m beside the road, a steel guardrail takes the place of the wall. Stretches of rail under 20 m and gaps under 30 m are evened out. | It's what stands there in real life, and the view opens up. | None yet |
 | Out of town nothing is made of concrete: wooden fences, and rocks below hillsides or where people build walls of them. Gravel takes the place of sidewalks, and nobody paints crosswalks. | It's what belongs there. | None yet |
+| A freeway is 25 m wide with its shoulders, whether the race is on it, leaves it, or passes its other direction. Ramps have two lanes. Lanes are painted through where ramps join, and the line beside the ramp is dashed. | The race's exit was as wide as the freeway, and the real one a thin side road (Ogden). | None yet |
 | Freeways have lanes, shoulders and steel rails, and no sidewalks, crosswalks or traffic lights. Roads the map calls unpaved are dirt, and drive like it. | They'd look like any street. | Tests |
 | Where the land climbs, the road is cut into rock: up to 9 m high, in the region's color, lower toward both ends, with grass on up the hill. Only where nothing else stands. In town it takes a steeper hill. | A hillside right behind a garden wall looks made of carpet. | World test (*holes*) |
 | No hole shows anywhere along the race. | Seeing through the ground spoils everything. | World test (*holes*) |
+| Out of town, a house whose height the map doesn't know has one or two floors, and a shed one. | Farms along Norway's Atlantic Road were five floors high, like houses in Oslo. | None yet |
 | Out of town, woods grow where the map has woods, and nothing but crops on its fields. Elsewhere trees stand in groves, fewer where it's dry. The ground has the color of the land. | An even sprinkle of trees on green grass made Iowa and the Atacama look the same. | Tests |
 | A route has at most 9000 trees out of town. A longer one shares them out. | Speed on phones. | None yet |
 | Barns, animals and the like keep the distances in `Details.APART`. | The same thing over and over looks like a copy. | None yet |

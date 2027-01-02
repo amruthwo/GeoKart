@@ -302,6 +302,23 @@ func _lean_race() -> Dictionary:
 		var s := k * gap - begins[i]
 		spots.append(c.at(s if _route[i][1] else c.long - s))
 		rural.append(int(not c.apart and _in_country(spots[-1])))
+	# So do roads along a steep hillside in town: what's measured there is partly the slope above or the drop below.
+	# A street straight up a hill has level ground on both sides, and stays as steep as it is.
+	var aside := PackedByteArray()
+	aside.resize(count)
+	for k in count:
+		var ahead := (spots[_around(k + 4, count)] - spots[_around(k - 4, count)]).normalized()
+		var right := Vector2(-ahead.y, ahead.x) * ASIDE
+		if absf(ground.land_at(spots[k] + right) - ground.land_at(spots[k] - right)) > HILLSIDE * 2.0 * ASIDE:
+			for m in range(-20, 21):
+				if not _open or k + m >= 0 and k + m < count:
+					aside[_around(k + m, count)] = 1
+	i = 0
+	for k in count:
+		while i < _route.size() - 1 and begins[i + 1] <= k * gap:
+			i += 1
+		if aside[k] and not (_route[i][0] as Chain).apart:
+			rural[k] = 1
 	if rural.has(1):
 		# Hairpins are almost level, and the straights between them climb: the inside of the turn is so much shorter
 		# that it would be a wall otherwise.

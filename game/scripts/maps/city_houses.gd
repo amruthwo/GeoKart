@@ -309,6 +309,8 @@ func _stand_house(n: int) -> void:
 	var tall: float = h[1]
 	if tall <= 0.0:
 		tall = _rng.randi_range(place["floors"][0], place["floors"][1]) * 3.1 if place.has("floors") else _rng.randf_range(8.5, 13.0)
+		if _in_country(_middle(ring)):
+			tall = 3.1 if _area(ring) < 60.0 else minf(tall, 3.1 * _rng.randi_range(1, 2))
 	var big := _area(ring)
 	if d > 60.0 and not (tall > 14.0 and big > 150.0) and _rng.randf() < (0.35 if d < 140.0 else 0.8):
 		return

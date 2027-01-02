@@ -10,6 +10,7 @@ const FREEWAY := 110         ## as wide as this in tenths of a meter, it's a fre
 const TUNNEL := 10           ## bridges are 1 to 4 by level, tunnels 11 to 14
 
 const WIDE := {"motorway": 12.0, "trunk": 11.0, "primary": 10.0, "secondary": 9.0, "tertiary": 8.0, "minor": 6.5, "raceway": 11.0, "busway": 6.0, "track": 5.5}
+const RAMP := 115            ## on and off one of those
 const TRACK_WIDE := 55       ## tenths of a meter, which only dirt tracks have
 const OFF_GROUND := 8.0
 const TRACK_COST := 3.0      ## routes keep to streets unless a stop asks for a track
@@ -55,6 +56,8 @@ static func prepare(tile: GeoTile) -> Dictionary:
 	for f: Array in tile.layers.get("transportation", []):
 		var k := _kind(f[1])
 		var w := int(float(WIDE.get(f[1].get("class", ""), 6.5)) * 10.0)
+		if w >= FREEWAY and int(f[1].get("ramp", 0)) == 1:
+			w = RAMP
 		var way := int(f[1].get("oneway", 0)) if w >= FREEWAY else 0
 		for line: PackedVector2Array in f[2]:
 			tips[line[0]] = true

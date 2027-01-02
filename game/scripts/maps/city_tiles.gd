@@ -2,7 +2,7 @@ class_name CityTiles
 extends RefCounted
 ## Gets a CityMaker what it needs from the map tiles players download: streets with names, houses, parks, mosques, trams.
 
-const CLASS := {120: "motorway", 110: "trunk", 100: "primary", 90: "secondary", 80: "tertiary", 65: "residential", 60: "busway", 55: "track"}
+const CLASS := {120: "motorway", 115: "ramp", 110: "trunk", 100: "primary", 90: "secondary", 80: "tertiary", 65: "residential", 60: "busway", 55: "track"}
 ## Cities on level ground, where the measured heights are mostly those of buildings.
 const FLAT: Array[String] = ["singapore", "kansai", "venice", "netherlands", "miami", "keys"]
 const AROUND := 260.0       ## how far from the race streets are looked at

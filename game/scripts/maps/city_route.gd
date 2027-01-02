@@ -423,13 +423,25 @@ static func _beside_on(road: CityGround.Street, about: float, p: Vector2) -> flo
 	return best
 
 
+## Whether the race swings through here in one wide bend: out in the open, a corner is just another one. But where
+## streets meet, it stays a corner, or the crossing would be warped into a curve.
+func _swings(i: int) -> bool:
+	var n := _start_of(i)
+	if not _open or not _free_around(_spot[n]):
+		return false
+	var fast := ["motorway", "ramp", "track"]
+	if (_route[i - 1][0] as Chain).kind in fast and (_route[i][0] as Chain).kind in fast or absf(_bend(i)[2]) < deg_to_rad(OPEN_CORNER):
+		return true
+	return (_at[n] as Array).filter(func(c: Chain) -> bool: return not c.kind in ["motorway", "track"]).size() < 3
+
+
 func _smooth_route(_n: int) -> void:
 	var first := PackedInt32Array()
 	for i in range(int(_open), _route.size()):
 		var bend := absf(_bend(i)[2])
 		if bend > deg_to_rad(28.0) and (_route[i - 1][0].name != _route[i][0].name or bend > deg_to_rad(50.0)):
 			# Out in the open a corner is just another bend.
-			if _open and _free_around(_spot[_start_of(i)]):
+			if _swings(i):
 				continue
 			first.append(i)
 	first = _calm_turns(first)
