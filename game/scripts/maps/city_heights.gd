@@ -463,6 +463,8 @@ func _raise_overs() -> void:
 		# A stub that breaks off up in the air, right beside the race, looks worse than nothing.
 		var stub := false
 		for e: Array in [[from, 1], [to, -1]]:
+			# It may have been cut off where it ran along the race, so how near its end is counts, too.
+			stub = stub or tall[e[0]] - land[e[0]] > 2.0 and to_lap(s.at(e[0] * step)) < 60.0
 			if tall[e[0]] - land[e[0]] > 1.2:
 				for k in 13:
 					stub = stub or race[clampi(e[0] + k * e[1], 0, many)] > -INF

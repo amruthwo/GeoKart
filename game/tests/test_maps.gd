@@ -100,6 +100,9 @@ func _initialize() -> void:
 	_test_country()
 	_test_suburb()
 	_test_hairpins()
+	var whole: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tracks/rio.json"))
+	var packed := JSON.stringify(Track.folded(whole.duplicate(true), true), "", false, true)
+	check(packed.contains("folded") and Track.folded(JSON.parse_string(packed), false) == whole, "a track packed for download comes out the same")
 	_test_traffic()
 	_test_famous()
 	var hill := CityGround.new()
@@ -346,6 +349,8 @@ func _test_hairpins() -> void:
 	check(Switchbacks._crossings(open).is_empty(), "opened hairpins don't cross each other")
 	check(tightest > CityRules.HAIRPIN * 0.8, "they're wide enough for karts (%.1f m)" % tightest)
 	check(turned > PI * 7.5, "and all eight are still there (%.1f)" % (turned / PI))
+	var before := Switchbacks._even(line).size()
+	check(open.size() < before * 1.2, "without new ones (%d%% longer)" % (100.0 * open.size() / before - 100.0))
 
 
 ## Where the map knows of a neighborhood but not of its houses, there are houses anyway, with lawns around them.

@@ -6,16 +6,17 @@ const STEP := 4.0
 const NUDGE := 1.5      ## as far as legs move at once, or they'd jump over each other and never come apart
 const GROW := 20        ## in this many rounds turns and gaps grow to full size. At once, legs would end up across each other
 const AIM := 1.15       ## turns are made this much wider than they have to be, or they stop just short of it
-const CALM := 0.02      ## how much tight turns are straightened. Much more, and short hairpins disappear
+const CALM := 0.05      ## how much tight turns are straightened. Much more, and short hairpins disappear. Much less, and new ones grow
 
 
 ## A line with both ends where they were, in steps of about 4 m. `full_radius` is for the tightest turns, `full_room` between the middles of two legs.
-static func open(line: PackedVector2Array, full_radius: float, full_room: float) -> PackedVector2Array:
+static func open(line: PackedVector2Array, full_radius: float, full_room: float, usual := CALM) -> PackedVector2Array:
 	var path := _even(line)
 	var crosses := not _crossings(path).is_empty()
 	for turn in 3:
 		path = _soften(path, range(1, path.size() - 1), 0.5)
 	path = _even(path)
+	var most := path.size() * 1.1     # opening turns takes some length, but not a lot
 	for turn in GROW + 90:
 		var share := lerpf(0.4, 1.0, minf((turn + 1.0) / GROW, 1.0))
 		var radius := full_radius * share
@@ -30,6 +31,7 @@ static func open(line: PackedVector2Array, full_radius: float, full_room: float)
 				continue
 			break
 		radius *= AIM
+		var calm := usual if path.size() < most else 0.2
 		var list := busy.keys()
 		list.sort()
 		for again in 20:
@@ -40,7 +42,7 @@ static func open(line: PackedVector2Array, full_radius: float, full_room: float)
 						_hold(path, i - reach, i + reach, 2.0 * radius * sin(reach * STEP / radius), INF)
 				_hold(path, i, i + 1, STEP * 0.9, STEP * 1.3)
 				if _radius(path, i) < radius:
-					path[i] = path[i].lerp((path[i - 1] + path[i + 1]) / 2.0, CALM)
+					path[i] = path[i].lerp((path[i - 1] + path[i + 1]) / 2.0, calm)
 			if again % 4 == 3:
 				_part(path, room, crosses)
 		path = _even(path)

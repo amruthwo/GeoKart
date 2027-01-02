@@ -551,14 +551,18 @@ func build() -> void:
 		return
 	_busy = "build"
 	if _route["city"]:
-		var first: Array = canvas.route[0]
-		var heights := {}
-		for key in _net_keys:
-			heights[key] = store.heights[key]
-		_city = CityTiles.ready(_redo.get("name", "") if not _redo.is_empty() else _name(), _route, _net, _tiles_here(), heights,
-			Region.at(rad_to_deg(atan(sinh(PI * (1.0 - 2.0 * first[1])))), first[0] * 360.0 - 180.0))
+		_begin_city()
 	else:
 		_build_plain(_route)
+
+
+func _begin_city() -> void:
+	var first: Array = canvas.route[0]
+	var heights := {}
+	for key in _net_keys:
+		heights[key] = store.heights[key]
+	_city = CityTiles.ready(_redo.get("name", "") if not _redo.is_empty() else _name(), _route, _net, _tiles_here(), heights,
+		Region.at(rad_to_deg(atan(sinh(PI * (1.0 - 2.0 * first[1])))), first[0] * 360.0 - 180.0))
 
 
 func _tiles_here() -> Dictionary:
@@ -568,11 +572,16 @@ func _tiles_here() -> Dictionary:
 	return tiles
 
 
-## A city that can't be raced on becomes a plain track instead.
+## A city that can't be raced on becomes a plain track instead. If it has hairpins, they get a second try in a slightly
+## different shape: it only takes one bad spot.
 func _city_done() -> void:
 	var city := _city
 	_city = null
 	if city.problem != "" or CityTiles.broken(city.out["points"], city.out["open"]):
+		if city.hairpins and not city.place.has("calm"):
+			_begin_city()
+			_city.place["calm"] = Switchbacks.CALM * 2.0
+			return
 		_build_plain(_route["plain"])
 		return
 	var made := CityTiles.as_map(city, _route["line"], _net)

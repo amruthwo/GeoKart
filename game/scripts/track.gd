@@ -69,7 +69,7 @@ class Hit:
 
 
 static func load_file(path: String) -> Track:
-	return from_data(JSON.parse_string(read(path)))
+	return from_data(data_of(path))
 
 
 ## A track's text. The browser version keeps its tracks compressed, to download a fifth as much.
@@ -78,6 +78,50 @@ static func read(path: String) -> String:
 		return FileAccess.get_file_as_string(path)
 	var small := FileAccess.open_compressed(path + ".z", FileAccess.READ, FileAccess.COMPRESSION_DEFLATE)
 	return small.get_as_text() if small else ""
+
+
+static func data_of(path: String) -> Variant:
+	var data: Variant = JSON.parse_string(read(path))
+	return folded(data, false) if data is Dictionary else data
+
+
+## Heights of the land take up most of a download. Folded, each is stored as how far it's off from what its neighbors
+## suggest, which is mostly zero. Returns the track with its heights folded or as they were.
+static func folded(data: Dictionary, away: bool) -> Dictionary:
+	for grid: Variant in [data.get("city", {}).get("ground"), data.get("real", {}).get("ground", {}).get("land")]:
+		if not grid is Dictionary or not grid.has("h" if away else "folded"):
+			continue
+		var cols := int(grid["cols"])
+		var from: Array = grid["h" if away else "folded"]
+		var out := []
+		out.resize(from.size())
+		var above := PackedInt32Array()     # in tenths of a meter, like everything in between
+		above.resize(cols)
+		var exact := true
+		if away:
+			var before := 0
+			for i in from.size():
+				var n := i % cols
+				var tall := roundi(from[i] * 10.0)
+				exact = exact and tall / 10.0 == from[i]
+				var rise := tall - above[n]
+				out[i] = rise - (before if n > 0 else 0)
+				before = rise
+				above[n] = tall
+		else:
+			var i := 0
+			while i < from.size():
+				var rise := 0
+				for n in cols:
+					rise += from[i]
+					var tall := above[n] + rise
+					above[n] = tall
+					out[i] = tall / 10.0
+					i += 1
+		if exact:
+			grid.erase("h" if away else "folded")
+			grid["folded" if away else "h"] = out
+	return data
 
 
 ## Whether a track comes with the game.

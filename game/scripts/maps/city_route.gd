@@ -491,7 +491,8 @@ func _smooth_route(_n: int) -> void:
 		# A road full of hairpins came out as a straight line down the mountain. They open up instead.
 		var winds := calm.long < whole.long * 0.87 and whole.long - calm.long > 80.0 and _mostly_free(whole)
 		if winds:
-			calm.set_line(Switchbacks.open(whole.line, HAIRPIN, LEAST_RACE * 2.0 + 9.0))
+			hairpins = true
+			calm.set_line(Switchbacks.open(whole.line, HAIRPIN, LEAST_RACE * 2.0 + 9.0, place.get("calm", Switchbacks.CALM)))
 		var s := 0.0
 		var old := 0.0
 		for r: Array in some:

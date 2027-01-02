@@ -339,7 +339,7 @@ static func prepare(tree: SceneTree, id: String) -> void:
 
 
 static func _build_ahead(id: String) -> void:
-	var data: Variant = JSON.parse_string(Track.read("res://tracks/%s.json" % id))
+	var data: Variant = Track.data_of("res://tracks/%s.json" % id)
 	if _quit or not data is Dictionary or not data.get("real", {}).has("ground"):
 		return
 	var region: String = data["city"].get("region", "america")

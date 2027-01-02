@@ -5,6 +5,11 @@ extends RefCounted
 const FILE := "user://records.cfg"
 const FOLDER := "user://ghosts/"
 const OLD_FOLDER := "user://ghosts_before_04/"
+const OLDER_ROADS := "user://ghosts_before_041/"
+## Tracks that got new roads in version 0.4.1.
+const NEW_ROADS: Array[String] = ["amalfi", "atlantic", "bigsur", "bosphorus", "cappadocia", "chapmans", "copacabana", "crownrange", "dragon", "eze", "glockner",
+	"goldengate", "gotthard", "grandcanyon", "greatocean", "greenhell", "hafeet", "haivan", "hana", "haruna", "irohazaka", "kas",
+	"lapaz", "madeira", "mulholland", "pikespeak", "portofino", "santorini", "stelvio", "tianmen", "transfagarasan", "trollstigen", "yosemite"]
 
 static var _times: ConfigFile
 
@@ -20,8 +25,14 @@ static func _open() -> ConfigFile:
 ## Version 0.4 built every city anew and changed how cars drive, so all times start over. The old ones are kept beside
 ## the new ones, but don't count.
 static func _start_over() -> void:
-	const ERA := 4
-	if _times.get_value("form", "era", 0) >= ERA:
+	const ERA := 5
+	var era: int = _times.get_value("form", "era", 0)
+	if era >= ERA:
+		return
+	if era == 4:
+		_new_roads()
+		_times.set_value("form", "era", ERA)
+		_save()
 		return
 	for section: String in ["laps", "best_lap"]:
 		for key: String in _times.get_section_keys(section) if _times.has_section(section) else PackedStringArray():
@@ -31,6 +42,20 @@ static func _start_over() -> void:
 		DirAccess.rename_absolute(FOLDER, OLD_FOLDER)
 	_times.set_value("form", "era", ERA)
 	_save()
+
+
+## In 0.4.1 the same happens to only some of the tracks.
+static func _new_roads() -> void:
+	for key: String in _times.get_section_keys("laps") if _times.has_section("laps") else PackedStringArray():
+		if key.get_slice("/", 0) in NEW_ROADS:
+			_times.set_value("before_041_laps", key, _times.get_value("laps", key))
+			_times.erase_section_key("laps", key)
+	if not DirAccess.dir_exists_absolute(FOLDER):
+		return
+	for f in DirAccess.get_files_at(FOLDER):
+		if NEW_ROADS.any(func(id: String) -> bool: return f.begins_with(id + "_")):
+			DirAccess.make_dir_recursive_absolute(OLDER_ROADS)
+			DirAccess.rename_absolute(FOLDER + f, OLDER_ROADS + f)
 
 
 ## The shop keeps its coins in the same file, and may have changed them since it was read.

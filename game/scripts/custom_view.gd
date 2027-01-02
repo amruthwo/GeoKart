@@ -1016,13 +1016,17 @@ func _build_props() -> void:
 			"bunting": _build_bunting(spots[kind])
 			_: _stamp(Roadside.make(kind, _dark()), spots[kind], kind != "lamp", 0.0 if Landmarks.has(kind) or kind in ["grandmosque", "stadium", "muslim", "christian"] else 300.0)
 	if Region.root(track.city.get("region", "")) in ["anatolia", "savanna", "southwest"]:
-		var high: Array[Transform3D] = []
-		for k in 5:
-			var c := track.point_at(track.length * (0.08 + k * 0.2))
-			high.append(Transform3D(Basis(Vector3.UP, k * 1.3), c + Vector3(sin(k * 2.4) * 120.0, 48.0 + k * 13.0, cos(k * 2.4) * 120.0)))
-		var balloon := Node3D.new()
-		SetPieces.balloon(balloon)
-		_stamp(balloon, high, false)
+		_fly_balloons()
+
+
+func _fly_balloons(many := 5) -> void:
+	var high: Array[Transform3D] = []
+	for k in many:
+		var c := track.point_at(track.length * (0.4 + k) / many)
+		high.append(Transform3D(Basis(Vector3.UP, k * 1.3), c + Vector3(sin(k * 2.4) * 120.0, 48.0 + k % 5 * 13.0, cos(k * 2.4) * 120.0)))
+	var balloon := Node3D.new()
+	SetPieces.balloon(balloon)
+	_stamp(balloon, high, false)
 
 
 func _colored(mesh: Mesh, spots: Array[Transform3D], colors: PackedColorArray, material: Material) -> void:

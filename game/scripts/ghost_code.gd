@@ -4,7 +4,7 @@ extends RefCounted
 ## how far to the side, twice or so a second. That packs into about a third of the space.
 
 const PAGE := "https://amruthwo.github.io/GeoKart/ghost.html#"
-const FORM := 3              ## the first byte. Raise it when this changes, or when roads or driving do, so old ghosts are recognized
+const FORM := 4              ## the first byte. Raise it when this changes, or when roads or driving do, so old ghosts are recognized
 const EVERY := 2             ## of a ghost's spots that are kept
 const ALONG := 0.4           ## meters
 const ASIDE := 0.2

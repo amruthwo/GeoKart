@@ -590,6 +590,9 @@ func _build_extras() -> void:
 
 ## Farms, plants and power lines out of town.
 func _build_country() -> void:
+	var region: String = track.city.get("region", "")
+	if Region.kit(region).has("wild") and Region.root(region) in ["anatolia", "savanna", "southwest"]:
+		_fly_balloons(18 if region == "cappadocia" else 5)
 	var spots := {}
 	for p: Array in track.real.get("country", []):
 		if not spots.has(p[0]):

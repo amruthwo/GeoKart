@@ -499,14 +499,15 @@ func _test_arrows() -> void:
 
 
 func _test_banking() -> void:
-	for name: String in ["test_loop", "las_vegas", "eze"]:
+	for name: String in ["test_loop", "las_vegas", "eze", "stelvio", "tianmen", "gotthard"]:
 		var track := Track.load_file("res://tracks/%s.json" % name)
 		var steepest := 0.0
 		var right_way := true
-		for i in track.size():
+		for i in range(2, track.size() - 2) if track.open else range(track.size()):
 			var bank := track.banks[i]
 			steepest = maxf(steepest, absf(bank))
 			var turn := track.rights[posmod(i - 2, track.size())].signed_angle_to(track.rights[(i + 2) % track.size()], Vector3.UP)
 			if absf(turn) > 0.25:
-				right_way = right_way and bank * turn > 0.0
-		check(right_way and steepest > 0.05 and steepest <= Track.MAX_BANK, "%s: corners bank inward, gently (%.1f degrees)" % [name, rad_to_deg(atan(steepest))])
+				# Real streets stay level where others meet them, and change over in the middle of an S.
+				right_way = right_way and (bank * turn > 0.0 or not track.real.is_empty() and absf(bank) < 0.035)
+		check(right_way and steepest > 0.05 and steepest < Track.MAX_BANK + 0.0001, "%s: corners bank inward, gently (%.1f degrees)" % [name, rad_to_deg(atan(steepest))])

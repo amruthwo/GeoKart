@@ -102,6 +102,15 @@ func _run() -> void:
 	old.save(Records.FILE)
 	Records._times = null
 	check(Records.ghost("rome", 1) == null and Records.best("rome", 1) == 0.0 and Records._times.get_value("before_04_laps", "rome/1") == 50.0, "times and ghosts from before 0.4 don't count")
+	# From 0.4, when some of the tracks had other roads.
+	Records.keep("rome", 1, 51.0, g)
+	Records.keep("stelvio", 1, 52.0, g)
+	Records._times.set_value("form", "era", 4)
+	Records._save()
+	Records._times = null
+	check(Records.best("rome", 1) == 51.0 and Records.ghost("rome", 1) != null, "times from 0.4 still count where the road is the same")
+	check(Records.best("stelvio", 1) == 0.0 and Records.ghost("stelvio", 1) == null and Records._times.get_value("before_041_laps", "stelvio/1") == 52.0 and FileAccess.file_exists(Records.OLDER_ROADS + "stelvio_1.ghost"), "and are kept aside where it's new")
+	Records.forget("rome")
 	# Coins are in the same file.
 	var coins := Shop.bank
 	Shop.bank = 777

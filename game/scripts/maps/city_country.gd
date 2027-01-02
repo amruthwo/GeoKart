@@ -8,6 +8,8 @@ const FOREST := 115.0             ## how far from the race trees grow
 const MOST_TREES := 9000       ## a long route has to share them out
 const MOST_BITS := 5000        ## so with grass and flowers
 const CROPS: Array[String] = ["corn", "tea", "lavender", "paddy", "vineyard", "sunflowers", "cotton", "wheat", "agave", "pumpkins", "hops", "barley", "rapeseed", "orchard", "olive"]
+## What people come to see in some places. They stand all over the land, not only beside the road.
+const WONDERS: Array[String] = ["chimney", "hoodoo", "butte", "arch", "sequoia", "joshua"]
 const SIGN_EVERY := 900.0      ## meters of freeway
 
 var _uses := {}                ## what the land is used for, by squares
@@ -103,6 +105,24 @@ func _farm(_n: int) -> void:
 						seen.get_or_add(kind, []).append(here)
 						break
 			run += long + _rng.randf_range(4.0, 40.0)
+	_raise_wonders(kinds.filter(func(k: String) -> bool: return k in WONDERS))
+
+
+## The fairy chimneys of Cappadocia, buttes and giant trees, larger the farther away they are.
+func _raise_wonders(kinds: Array) -> void:
+	if kinds.is_empty():
+		return
+	for side: float in [-1.0, 1.0]:
+		var run := 30.0
+		while run < _run[-1] - 30.0:
+			var kind: String = kinds[_rng.randi() % kinds.size()]
+			var out := _rng.randf_range(16.0, 95.0)
+			var middle: Vector2 = _beside_race(run, side, out)[0]
+			for m in _rng.randi_range(1, Details.GROUP.get(kind, 1)):
+				var p := middle + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.0, 4.5 * m)
+				if to_lap(p) > out * 0.7 and _stands(p, 5.0, 3.0):
+					_place_country(kind, p, _rng.randf() * TAU, 4.0, _rng.randf_range(0.9, 1.3) + out / 95.0)
+			run += _rng.randf_range(45.0, 85.0) * (2.5 if kind in Details.BIG else 1.0)
 
 
 func _place_country(kind: String, p: Vector2, turn: float, room: float, size := 1.0) -> void:
@@ -138,6 +158,8 @@ func _grow_country(_n: int) -> void:
 	const GAP := 6.0
 	var land: Dictionary = Lands.CLIMATES[Region.climate(place["region"])]
 	var thick: float = land["most"] / 3.0
+	# Forests so wide that the map doesn't mention them.
+	var forest := Region.kit(place["region"]).has("forest")
 	var groves := FastNoiseLite.new()
 	groves.frequency = 0.014
 	groves.seed = 3
@@ -156,6 +178,8 @@ func _grow_country(_n: int) -> void:
 			var use := _use_at(p)
 			if use == FIELD or use == BARE:
 				continue
+			if forest and use == OPEN and groves.get_noise_2dv(p) > -0.3:
+				use = WOODS
 			var hope := minf(thick, 1.0) * 0.8 if use == WOODS else thick * (0.3 if groves.get_noise_2dv(p) > 0.3 else 0.012)
 			if _rng.randf() > hope:
 				continue
@@ -163,11 +187,13 @@ func _grow_country(_n: int) -> void:
 			if d > FOREST or _rng.randf() > lerpf(1.0, 0.3, smoothstep(35.0, 90.0, d)):
 				continue
 			if _to_streets(p).y > 2.5 and _free(p, 2.5) and not ground.wet(p) and not _by_sight(p):
-				grown.append([_r(p.x), _r(p.y), _r(ground.ground(p)), _rng.randi() % 3])
-	var keep := float(MOST_TREES) / maxf(grown.size(), 1.0)
+				grown.append([d * _rng.randf_range(0.5, 1.5), [_r(p.x), _r(p.y), _r(ground.ground(p)), _rng.randi() % 3]])
+	# When there are too many, those closest to the road stay. They hide the rest.
+	if grown.size() > MOST_TREES:
+		grown.sort_custom(func(one: Array, two: Array) -> bool: return one[0] < two[0])
+		grown.resize(MOST_TREES)
 	for t: Array in grown:
-		if keep >= 1.0 or _rng.randf() < keep:
-			_trees.append(t)
+		_trees.append(t[1])
 	var small: Array = ["tuft", "rock", "tuft", "rock", "bush"] if land["most"] < 2 else ["tuft", "tuft", "wildflowers", "bush", "tuft", "wildflowers", "rock"]
 	var step := maxf(_run[-1] * 2.0 / MOST_BITS, 3.5)
 	var run := 10.0

@@ -47,6 +47,7 @@ class Squares:
 
 
 var place := {}
+var hairpins := false          ## whether some had to be opened
 var problem := ""               ## why there is no race, if there isn't
 var out := {}                   ## the finished track
 var ground := CityGround.new()
