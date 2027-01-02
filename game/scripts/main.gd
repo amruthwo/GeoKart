@@ -428,6 +428,8 @@ func _set_quality() -> void:
 		# One picture for the first 20 m, where the cars are, and one for everything beyond.
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		_sun.directional_shadow_split_1 = 0.1
+		# Trees up on a hillside are far from the road towards the sun, and their shadows count up close too.
+		_sun.directional_shadow_pancake_size = 350.0
 	Music.muffle(phase == Phase.PAUSED)
 	Engine.max_fps = 30 if light_detail or (phase == Phase.PAUSED and not _online) else (120 if _smooth else 60)
 

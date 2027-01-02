@@ -617,6 +617,9 @@ func _close_streets() -> void:
 	for c: Array in track.real["closures"]:
 		var at := Transform3D(_facing(Vector3(-c[3], 0, -c[4])), Vector3(c[0], c[1], c[2]))
 		var wide: float = c[5]
+		# The boards lean with the street, so those side by side meet. The posts stay upright.
+		var rise := UP * _slope_across(at, wide)
+		at.basis.x += rise
 		var count := roundi(wide / 0.62)
 		for row in 2:
 			for k in count:
@@ -640,6 +643,15 @@ func _close_streets() -> void:
 		m.set_shader_parameter("way", way)
 		quad.material = m
 		_multimesh(quad, arrows[way], Vector3.ZERO)
+
+
+## How much the street climbs along a barricade, for each meter.
+func _slope_across(at: Transform3D, wide: float) -> float:
+	if _streets == null or wide < 1.0:
+		return 0.0
+	var half := Vector2(at.basis.x.x, at.basis.x.z) * (wide / 2.0 - 0.3)
+	var middle := Vector2(at.origin.x, at.origin.z)
+	return clampf((_streets.ground(middle + half) - _streets.ground(middle - half)) / half.length() / 2.0, -0.35, 0.35)
 
 
 ## Traffic lights at the crossings, with the name of the street that crosses, the way that part of the world has them.
