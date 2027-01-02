@@ -430,6 +430,7 @@ func _set_quality() -> void:
 		_sun.directional_shadow_split_1 = 0.1
 		# Trees up on a hillside are far from the road towards the sun, and their shadows count up close too.
 		_sun.directional_shadow_pancake_size = 350.0
+		_sun.shadow_normal_bias = 4.0     # with less, the far picture draws fine stripes on sunny slopes
 	Music.muffle(phase == Phase.PAUSED)
 	Engine.max_fps = 30 if light_detail or (phase == Phase.PAUSED and not _online) else (120 if _smooth else 60)
 
